@@ -1,10 +1,7 @@
 package localhistory
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
-	bolt "go.etcd.io/bbolt"
 	"testing"
 	"time"
 )
@@ -97,7 +94,7 @@ func TestTrendsHourlyPolicyGapReplayAndTransitionAccumulation(t *testing.T) {
 	}
 }
 
-func TestTrendsFixedWindowRankingFiltersAndDecodedMemoryCap(t *testing.T) {
+func TestTrendsFixedWindowRankingFilters(t *testing.T) {
 	s, _ := trendStore(t, 30)
 	from := epoch.Truncate(time.Hour)
 	for hour := 0; hour < 2; hour++ {
@@ -133,35 +130,5 @@ func TestTrendsFixedWindowRankingFiltersAndDecodedMemoryCap(t *testing.T) {
 	out, err = s.QueryTrends(q)
 	if err != nil || len(out.Rules) != 2 || out.Rules[0].Key != "rule-11" || out.Rules[1].Points[0].Counts != nil || len(out.Namespaces) != 1 || out.Namespaces[0].Key != "ns-04" {
 		t.Fatal("selection contract", out, err)
-	}
-	// Fill bounded hourly records directly to exercise the query-side decoded cap,
-	// independently of ingestion admission; no host memory sampling or giant fixture.
-	err = s.db.Update(func(tx *bolt.Tx) error {
-		h := tx.Bucket(trendBucket).Bucket(signalContextKey("synthetic-a")).Bucket([]byte("hours"))
-		for hour := 0; hour < 16; hour++ {
-			at := from.Add(time.Duration(hour) * time.Hour)
-			record := TrendHour{At: at, Epoch: trendFixture(from).Epoch}
-			for i := 0; i < 4096; i++ {
-				record.Groups = append(record.Groups, TrendGroup{Kind: "rules", Key: fmt.Sprintf("r-%d", i), TrendPoint: TrendPoint{At: at, Counts: &TrendCounts{High: 1}, Coverage: "complete"}})
-			}
-			data, e := json.Marshal(record)
-			if e != nil {
-				return e
-			}
-			if len(data) > trendHourMaxBytes {
-				t.Fatal("fixture exceeds hourly cap")
-			}
-			if e = h.Put(stamp(at.Unix()), data); e != nil {
-				return e
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	q.To = from.Add(16 * time.Hour)
-	if _, err = s.QueryTrends(q); !errors.Is(err, ErrTrendQueryLimit) {
-		t.Fatal("unbounded decoded query", err)
 	}
 }

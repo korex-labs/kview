@@ -162,8 +162,16 @@ mutated, and missing/derived/stale evidence cannot prove disappearance.
 
 Boundaries include 1024 scopes, 32768 domains, 20000 compact signals, 4096 groups,
 8 MiB current evidence, 2 MiB per hour and 64 MiB retained trend payload per DB.
-Queries have a conservative 32 MiB decoded-memory budget and can reject large ranges
-with HTTP 422, code `history_query_limit`, and instructions to shorten the period.
+The reader scans one bbolt snapshot twice, starting at the single predecessor
+hour. The first pass collects the period catalog and accumulates Top scores
+from projected hourly values, including carry-forward in gaps. Explicit selections
+need catalog discovery but no candidate ranking. The second pass projects only
+severity and selected series into the response; it does not retain a window of
+hour documents. Only opt-in diagnostic reads decode hourly transition evidence.
+The conservative 32 MiB query budget covers distinct ranking identities, catalog,
+selected hourly output, requested evidence and transient hourly decoding together.
+An oversized working set or output can still return HTTP 422, code
+`history_query_limit`, with instructions to shorten the period.
 This is not a storage outage (503). The HTTP request context reaches the collector
 and store scans/projections through cancellable wrappers; existing context-free Go
 call sites remain valid. Cancellation is cooperative between bounded operations,
