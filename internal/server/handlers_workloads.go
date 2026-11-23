@@ -22,6 +22,20 @@ import (
 	"github.com/korex-labs/kview/v5/internal/stream"
 )
 
+// Never attach evidence for a replaced or edited parent or a Job that the
+// existing detail read can no longer confirm as active and controller-owned.
+func matchingScheduleBlock(summary dto.CronJobSummaryDTO, rows []dto.CronJobDTO) *dto.CronJobScheduleBlock {
+	if summary.UID == "" || summary.ResourceVersion == "" || summary.BlockingJobUID == "" {
+		return nil
+	}
+	for _, row := range rows {
+		if row.Name == summary.Name && row.Namespace == summary.Namespace && row.UID == summary.UID && row.ResourceVersion == summary.ResourceVersion && row.ScheduleBlock != nil && row.ScheduleBlock.JobUID == summary.BlockingJobUID {
+			return row.ScheduleBlock
+		}
+	}
+	return nil
+}
+
 func (s *Server) registerWorkloadRoutes(api chi.Router) {
 	api.Get("/namespaces/{ns}/pods/live", s.handlePodLive)
 	api.Get("/namespaces/{ns}/pods", func(w http.ResponseWriter, r *http.Request) {
@@ -618,6 +632,12 @@ func (s *Server) registerWorkloadRoutes(api chi.Router) {
 
 		detailSignals := []dto.NamespaceInsightSignalDTO{}
 		if det != nil {
+			if det.Summary.BlockingJobUID != "" {
+				if cached, ok := s.dp.CachedResourceSnapshot(active, ns, dataplane.ResourceKindCronJobs); ok {
+					rows, _ := cached.Items.([]dto.CronJobDTO)
+					det.Summary.ScheduleBlock = matchingScheduleBlock(det.Summary, rows)
+				}
+			}
 			det.Spec.MissingReferences = missingTemplateRefsFromDataplane(ctx, s.dp, active, ns, det.Spec.JobTemplate, det.Spec.Volumes)
 			signals := dataplane.AttachSignalMatchMetadata(dataplane.DetectCronJobDetailSignals(ns, *det), det.Metadata.Labels, det.Metadata.Annotations)
 			detailSignals = detailSignalsResponse(dataplane.ApplySignalPolicy(signals, s.dp.EffectivePolicy(active), active))

@@ -8,7 +8,13 @@ import { performanceDiagnosticsEnabled, recordListTiming } from "./performanceDi
 
 export type ListFetchReason = "initial" | "manual" | "refresh" | "revision" | "dataplane";
 
+export type LiveProjectionPoll<T> = {
+  eligible: (row: T) => boolean;
+  revision: (signal: AbortSignal) => Promise<string>;
+};
+
 type UseListQueryOptions<T> = {
+  liveProjectionPoll?: LiveProjectionPoll<T>;
   enabled?: boolean;
   /** Inputs that identify the backing list; changes trigger a fresh load and discard stale in-flight results. */
   queryKey?: unknown[];
@@ -46,6 +52,7 @@ type UseListQueryResult<T> = {
 };
 
 export default function useListQuery<T>({
+  liveProjectionPoll,
   enabled = true,
   queryKey,
   refreshSec,
@@ -350,6 +357,38 @@ export default function useListQuery<T>({
     foregroundRequestRef.current = null;
     setLoading(false);
   }, [abortWhenHidden, pageVisible]);
+
+  const projectionEligible = useMemo(() => !!liveProjectionPoll && fetchedRows.some(liveProjectionPoll.eligible),
+    [fetchedRows, liveProjectionPoll]);
+  useEffect(() => {
+    if (!enabled || !suspendPolling || !pageVisible || health === "unhealthy" || !projectionEligible || !liveProjectionPoll || revisionPollSec <= 0) return;
+    const generation = generationRef.current;
+    const controller = new AbortController();
+    let applied: string | undefined;
+    let busy = false;
+    const current = () => !controller.signal.aborted && generation === generationRef.current;
+    const tick = async () => {
+      if (busy || !current()) return;
+      busy = true;
+      try {
+        const marker = await liveProjectionPoll.revision(controller.signal);
+        if (!current() || marker === applied) return;
+        // Sample before rereading, even on the first probe. Never acknowledge a
+        // skipped or failed read. Publications after the sample remain pending.
+        const next = await runFetchItems(generation, "revision", controller);
+        if (!next || !current()) return;
+        setFetchedRows(next.rows);
+        setDataplaneMeta(next.dataplaneMeta ?? null);
+        setLastRefresh(new Date());
+        setError(null);
+        await syncRevisionMarker(generation, next);
+        applied = marker;
+      } catch { /* Keep displayed rows and retry on the next bounded probe. */ }
+      finally { busy = false; }
+    };
+    const timer = setInterval(() => void tick(), revisionPollSec * 1000);
+    return () => { clearInterval(timer); controller.abort(); };
+  }, [enabled, suspendPolling, pageVisible, health, projectionEligible, liveProjectionPoll, revisionPollSec, runFetchItems, syncRevisionMarker]);
 
   const externalRetryRef = useRef({ generation: -1, failures: 0, nextAt: 0 });
 

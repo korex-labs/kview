@@ -325,7 +325,7 @@ func defaultDashboardSignalSeverity(signalType string) string {
 	switch signalType {
 	case "abnormal_job", "abnormal_cronjob", "stale_transitional_helm_release", "pod_missing_secret_reference", "pod_image_pull_failure", "pod_crash_loop_waiting", "ingress_backend_service_missing", "ingress_backend_port_missing":
 		return "high"
-	case "empty_namespace", "long_running_job", "cronjob_no_recent_success", "hpa_needs_attention", "pod_unschedulable", "resource_quota_pressure", "pvc_needs_attention", "pvc_node_bound_storage", "pv_node_bound_storage", "service_no_matching_cached_pods", "service_no_ready_endpoints", "ingress_backend_no_ready_endpoints", "ingress_pending_address", "ingress_needs_attention", "container_near_limit", "node_resource_pressure", "pod_young_frequent_restarts", "deployment_unavailable", "deployment_missing_template_reference", "daemonset_missing_template_reference", "statefulset_missing_template_reference", "replicaset_missing_template_reference", "job_missing_template_reference", "cronjob_missing_template_reference":
+	case "empty_namespace", "long_running_job", "cronjob_no_recent_success", "cronjob_schedule_blocked", "hpa_needs_attention", "pod_unschedulable", "resource_quota_pressure", "pvc_needs_attention", "pvc_node_bound_storage", "pv_node_bound_storage", "service_no_matching_cached_pods", "service_no_ready_endpoints", "ingress_backend_no_ready_endpoints", "ingress_pending_address", "ingress_needs_attention", "container_near_limit", "node_resource_pressure", "pod_young_frequent_restarts", "deployment_unavailable", "deployment_missing_template_reference", "daemonset_missing_template_reference", "statefulset_missing_template_reference", "replicaset_missing_template_reference", "job_missing_template_reference", "cronjob_missing_template_reference":
 		return "medium"
 	default:
 		return "low"
@@ -388,7 +388,7 @@ var dashboardSignalDefinitions = map[string]dashboardSignalDefinition{
 		Label:           "Abnormal jobs",
 		FilterLabel:     "Job failures",
 		SummaryCounter:  "abnormal_jobs",
-		CalculatedData:  "failed status or failed attempts observed",
+		CalculatedData:  "failed terminal status observed",
 		LikelyCause:     "The job probably has failing pods, image/config problems, missing dependencies, or logic that exits unsuccessfully.",
 		SuggestedAction: "Open the job and pod logs, inspect events, and fix the failing input, dependency, or image issue before rerunning.",
 		Priority:        2,
@@ -413,6 +413,7 @@ var dashboardSignalDefinitions = map[string]dashboardSignalDefinition{
 		SuggestedAction: "Review recent job history, concurrency policy, schedule, and pod failures. Reduce overlap or fix the underlying job failure before the backlog grows.",
 		Priority:        3,
 	},
+	"cronjob_schedule_blocked": {Type: "cronjob_schedule_blocked", Label: "Job active past scheduled time", FilterLabel: "Job active past scheduled time", SummaryCounter: "abnormal_cronjobs", CalculatedData: "A Forbid CronJob still has an active Job after a scheduled run was due.", LikelyCause: "The previous Job is still active; inspect its Pods for a reason.", SuggestedAction: "Inspect the active Job and its pending Pod before changing concurrency policy.", Priority: 3},
 	"cronjob_no_recent_success": {
 		Type:            "cronjob_no_recent_success",
 		Label:           "CronJobs without recent success",

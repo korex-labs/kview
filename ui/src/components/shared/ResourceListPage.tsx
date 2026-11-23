@@ -21,7 +21,7 @@ import {
   gridVisibleColumnDefinitionsSelector,
   useGridApiRef,
 } from "@mui/x-data-grid";
-import useListQuery, { type ListFetchReason } from "../../utils/useListQuery";
+import useListQuery, { type ListFetchReason, type LiveProjectionPoll } from "../../utils/useListQuery";
 import { defaultRevisionPollSec } from "../../utils/dataplaneRevisionPoll";
 import useEmptyListAccessCheck from "../../utils/useEmptyListAccessCheck";
 import useListFilters from "../../utils/useListFilters";
@@ -314,6 +314,7 @@ export type ResourceListPageProps<TRow extends { id: string }> = {
   };
   /** Full dataplane-backed refetch cadence while toolbar refresh remains Off. Default 0: revision changes drive refetches. */
   dataplaneRefreshSec?: number;
+  liveProjectionPoll?: LiveProjectionPoll<TRow>;
   externalRevision?: string;
   suspendPolling?: boolean;
   onSnapshotRevision?: (revision?: string) => void;
@@ -356,6 +357,7 @@ export default function ResourceListPage<TRow extends { id: string }>({
   skipEmptyAccessCheck = false,
   dataplaneRevisionPoll,
   dataplaneRefreshSec,
+  liveProjectionPoll,
   externalRevision,
   suspendPolling,
   onSnapshotRevision,
@@ -586,6 +588,7 @@ export default function ResourceListPage<TRow extends { id: string }>({
     enabled,
     externalRevision,
     suspendPolling,
+    liveProjectionPoll,
     abortWhenHidden: suspendPolling,
     queryKey: [token, activeContext, namespace ?? "", effectiveResourceLabel, fetchRows],
     refreshSec,

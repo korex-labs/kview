@@ -28,6 +28,7 @@ var dashboardSignalDetectors = []dashboardSignalDetector{
 	{Type: "abnormal_job", Detect: detectAbnormalJobSignals},
 	{Type: "long_running_job", Detect: detectLongRunningJobSignals},
 	{Type: "abnormal_cronjob", Detect: detectAbnormalCronJobSignals},
+	{Type: "cronjob_schedule_blocked", Detect: detectCronJobScheduleBlocked},
 	{Type: "cronjob_no_recent_success", Detect: detectCronJobNoRecentSuccessSignals},
 	{Type: "hpa_needs_attention", Detect: detectHPANeedsAttentionSignals},
 	{Type: "stale_transitional_helm_release", Detect: detectStaleTransitionalHelmReleaseSignals},
@@ -220,9 +221,9 @@ func detectAbnormalJobSignals(_ time.Time, ns string, s dashboardSnapshotSet) []
 	var out []ClusterDashboardSignal
 	for _, j := range EnrichJobListItemsForAPI(s.jobs.Items) {
 		if j.NeedsAttention {
-			f := dashboardSignalItem("abnormal_job", "Job", ns, j.Name, "high", 90, "Job is failed or has failed attempts.", "high", "jobs")
+			f := dashboardSignalItem("abnormal_job", "Job", ns, j.Name, "high", 90, "Job has failed.", "high", "jobs")
 			f.ActualData = fmt.Sprintf("status %s, active %d, succeeded %d, failed %d", j.Status, j.Active, j.Succeeded, j.Failed)
-			f.CalculatedData = "failed attempts or failed terminal status observed"
+			f.CalculatedData = "failed terminal status observed"
 			out = append(out, f)
 		}
 	}

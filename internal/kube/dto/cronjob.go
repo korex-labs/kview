@@ -1,7 +1,25 @@
 package dto
 
+// ScheduleBlock is computed from current observations and never cached as source data.
+type CronJobScheduleBlock struct {
+	JobName          string `json:"jobName"`
+	JobUID           string `json:"jobUID"`
+	JobStartedAt     int64  `json:"jobStartedAt"`
+	MissedScheduleAt int64  `json:"missedScheduleAt"`
+	// With unknown controller timezone this is a proven upper bound, not a local occurrence.
+	MissedScheduleBy bool   `json:"missedScheduleBy,omitempty"`
+	PodName          string `json:"podName,omitempty"`
+	PodUID           string `json:"podUID,omitempty"`
+	PodReason        string `json:"podReason,omitempty"`
+}
 type CronJobDTO struct {
-	UID                         string `json:"uid,omitempty"`
+	ScheduleBlock               *CronJobScheduleBlock `json:"scheduleBlock,omitempty"`
+	ActiveJobName               string                `json:"-"`
+	ActiveJobUID                string                `json:"-"`
+	TimeZone                    string                `json:"-"`
+	StartingDeadlineSeconds     *int64                `json:"-"`
+	ResourceVersion             string                `json:"-"`
+	UID                         string                `json:"uid,omitempty"`
 	ResourceRelationshipCarrier `json:"-"`
 	Name                        string            `json:"name"`
 	Namespace                   string            `json:"namespace"`
@@ -33,18 +51,22 @@ type CronJobDetailsDTO struct {
 }
 
 type CronJobSummaryDTO struct {
-	Name               string `json:"name"`
-	Namespace          string `json:"namespace"`
-	Schedule           string `json:"schedule"`
-	ScheduleHint       string `json:"scheduleHint,omitempty"`
-	TimeZone           string `json:"timeZone,omitempty"`
-	ConcurrencyPolicy  string `json:"concurrencyPolicy,omitempty"`
-	Suspend            bool   `json:"suspend"`
-	Active             int32  `json:"active"`
-	LastScheduleTime   int64  `json:"lastScheduleTime,omitempty"`
-	LastSuccessfulTime int64  `json:"lastSuccessfulTime,omitempty"`
-	LastRunStatus      string `json:"lastRunStatus,omitempty"`
-	AgeSec             int64  `json:"ageSec"`
+	BlockingJobUID     string                `json:"-"`
+	ScheduleBlock      *CronJobScheduleBlock `json:"scheduleBlock,omitempty"`
+	UID                string                `json:"-"`
+	ResourceVersion    string                `json:"-"`
+	Name               string                `json:"name"`
+	Namespace          string                `json:"namespace"`
+	Schedule           string                `json:"schedule"`
+	ScheduleHint       string                `json:"scheduleHint,omitempty"`
+	TimeZone           string                `json:"timeZone,omitempty"`
+	ConcurrencyPolicy  string                `json:"concurrencyPolicy,omitempty"`
+	Suspend            bool                  `json:"suspend"`
+	Active             int32                 `json:"active"`
+	LastScheduleTime   int64                 `json:"lastScheduleTime,omitempty"`
+	LastSuccessfulTime int64                 `json:"lastSuccessfulTime,omitempty"`
+	LastRunStatus      string                `json:"lastRunStatus,omitempty"`
+	AgeSec             int64                 `json:"ageSec"`
 }
 
 type CronJobPolicyDTO struct {

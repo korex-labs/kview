@@ -121,6 +121,23 @@ that the shell has terminated.
 
 ## Jobs And Cron Jobs
 
+In **Cron Jobs**, **Active · 1 Job** (or **Active · N Jobs**) counts active Jobs;
+by itself, a long run does not prove a missed schedule. **Suspended** means new
+scheduled runs are paused. **Schedule overdue** means cached evidence shows a
+Job active past a later scheduled time. This suggests a possible overlap, not
+proof that the `Forbid` controller skipped a run.
+
+In **Overview**, compare **Active Job started**, **Scheduled time**, **Last
+schedule**, and **Last success**. When the controller’s time zone is unknown,
+**Scheduled time (estimated upper bound)** means an occurrence was due no later
+than that time; it is not the exact scheduled time. Use the **Active Job** or
+**Pod** chip to open that object's Resource Map in the same context and namespace.
+Pod evidence is optional. A name without a verified identity is not a link.
+
+In **Jobs**, **Failed attempts** counts failed Pods, not failed Jobs. An active
+Job can still be **Running** after a failed attempt. Check **Health & Conditions**
+for a `Failed=True` condition before treating the Job as terminally failed.
+
 Job drawers include **Rerun**. This creates a fresh Job from the selected Job's
 pod template. CronJob drawers include **Run now**. This creates a one-off Job
 from the selected CronJob's job template. CronJob drawers also include
@@ -221,7 +238,10 @@ Live updates list snapshots, not every source of evidence in a drawer. Metrics
 have their own sampling cadence and may lag behind resource status. Details,
 related resources, logs, and **Events** retain their separate loading behavior.
 In particular, **Cron Jobs** Live follows the CronJob resource and its status;
-Kubernetes Events and event-derived schedule warnings are not streamed. The
+Kubernetes Events and event-derived schedule warnings are not streamed. For active,
+unsuspended CronJobs the visible list also checks cached Job and Pod evidence.
+Changes or expiry can update the row without a CronJob event; this does not start
+a Job or Pod watch or request fresh data from Kubernetes. The
 separate **Open debug run** workflow described above is unchanged.
 
 Live does not promise every intermediate Kubernetes state or zero latency. To

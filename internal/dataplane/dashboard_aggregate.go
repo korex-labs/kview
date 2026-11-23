@@ -291,6 +291,7 @@ func buildSnapshotSetForNamespace(plane *clusterPlane, ns string, thresholds res
 	lrSnap, lrOK := plane.lrStore.getCached(ns)
 	podMetricsSnap, podMetricsOK := plane.podMetricsStore.getCached(ns)
 	return dashboardSnapshotSet{
+		scheduleEvidenceTTL:    scheduleTTL(plane.currentPolicy()),
 		restartThreshold:       thresholds.PodRestartCount,
 		pods:                   podsSnap,
 		podsOK:                 podsOK && podsSnap.Err == nil,
@@ -347,6 +348,7 @@ func buildSnapshotSetForNamespace(plane *clusterPlane, ns string, thresholds res
 }
 
 type dashboardSnapshotSet struct {
+	scheduleEvidenceTTL scheduleTTLs
 	// restartThreshold is the minimum restart count to raise a pod restart signal.
 	// Set from policy.Signals.Detectors.PodRestarts.RestartCount.
 	restartThreshold int32

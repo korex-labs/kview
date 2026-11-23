@@ -12,6 +12,9 @@ import {
   TableBody,
 } from "@mui/material";
 import { useConnectionState } from "../../../connectionState";
+import { useActiveContext } from "../../../activeContext";
+import ScheduleBlockEvidence from "./ScheduleBlockEvidence";
+import { scheduleOverlapEvidence, type CronJobState } from "./cronJobStatus";
 import JobDrawer from "../jobs/JobDrawer";
 import SecretDrawer from "../secrets/SecretDrawer";
 import ConfigMapDrawer from "../configmaps/ConfigMapDrawer";
@@ -62,15 +65,13 @@ type CronJobDetails = {
 
 type EventDTO = ResourceWarningEvent;
 
-type CronJobSummary = {
+type CronJobSummary = CronJobState & {
   name: string;
   namespace: string;
   schedule: string;
   scheduleHint?: string;
   timeZone?: string;
   concurrencyPolicy?: string;
-  suspend: boolean;
-  active: number;
   lastScheduleTime?: number;
   lastSuccessfulTime?: number;
   lastRunStatus?: string;
@@ -152,13 +153,20 @@ function formatDuration(seconds?: number) {
   return fmtAge(seconds, "detail");
 }
 
-export default function CronJobDrawer(props: {
+type CronJobDrawerProps = {
   open: boolean;
   onClose: () => void;
   token: string;
   namespace: string;
   cronJobName: string | null;
-}) {
+};
+
+export default function CronJobDrawer(props: CronJobDrawerProps) {
+  const context = useActiveContext();
+  return <CronJobDrawerContent key={JSON.stringify([context, props.token, props.namespace, props.cronJobName, props.open])} {...props} context={context} />;
+}
+
+function CronJobDrawerContent(props: CronJobDrawerProps & { context: string }) {
   const { retryNonce } = useConnectionState();
   const [tab, setTab] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -176,7 +184,8 @@ export default function CronJobDrawer(props: {
   const name = props.cronJobName;
 
   useEffect(() => {
-    if (!props.open || !name) return;
+    if (!props.open || !name || !props.context) return;
+    const controller = new AbortController();
 
     setTab(0);
     setErr("");
@@ -193,18 +202,23 @@ export default function CronJobDrawer(props: {
       const result = await fetchNamespacedResourceDetailWithWarnings<CronJobDetails>({
         token: props.token,
         namespace: ns,
+        contextName: props.context,
+        signal: controller.signal,
         resource: "cronjobs",
         name,
       });
+      if (controller.signal.aborted) return;
       setDetails(result.item);
       setDetailSignals(result.detailSignals);
       setEvents(result.warningEvents);
     })()
-      .catch((e) => setErr(String(e)))
-      .finally(() => setLoading(false));
-  }, [props.open, name, ns, props.token, retryNonce, refreshNonce]);
+      .catch((e) => { if (!controller.signal.aborted) setErr(String(e)); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [props.context, props.open, name, ns, props.token, retryNonce, refreshNonce]);
 
   const summary = details?.summary;
+  const block = summary && summary.namespace === ns && summary.name === name ? scheduleOverlapEvidence(summary) : undefined;
   const policy = details?.policy;
   const allJobs = details?.allJobs || [];
   const metadata = details?.metadata;
@@ -308,6 +322,11 @@ export default function CronJobDrawer(props: {
                     onJumpToEvents={() => setTab(3)}
                     onJumpToSpec={() => setTab(2)}
                   />
+
+                  {summary && block && (
+                    <ScheduleBlockEvidence block={block} namespace={ns} token={props.token}
+                      lastScheduleTime={summary.lastScheduleTime} lastSuccessfulTime={summary.lastSuccessfulTime} />
+                  )}
 
                   <Section
                       title="Key policy state"

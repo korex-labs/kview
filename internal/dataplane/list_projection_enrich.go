@@ -284,9 +284,6 @@ func jobListSignals(j dto.JobDTO) (bucket string, needsAttention bool) {
 	case "Running":
 		return deployBucketProgressing, false
 	default:
-		if j.Failed > 0 {
-			return deployBucketDegraded, true
-		}
 		if j.Active > 0 {
 			return deployBucketProgressing, false
 		}

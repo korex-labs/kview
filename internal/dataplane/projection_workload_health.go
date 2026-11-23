@@ -158,9 +158,7 @@ func rollupJobs(items []dto.JobDTO) dto.WorkloadKindHealthRollupDTO {
 		case "Running":
 			r.Progressing++
 		default:
-			if j.Failed > 0 {
-				r.Degraded++
-			} else if j.Active > 0 {
+			if j.Active > 0 {
 				r.Progressing++
 			} else {
 				r.Degraded++
@@ -233,7 +231,7 @@ func WorkloadProblematicCandidates(
 		if len(out) >= limit {
 			return out
 		}
-		if j.Status == "Failed" || j.Failed > 0 {
+		if j.Status == "Failed" {
 			out = append(out, dto.ProblematicResource{Kind: "Job", Name: j.Name, Reason: j.Status})
 		}
 	}

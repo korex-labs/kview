@@ -69,6 +69,7 @@ func MapPodListItems(pods []corev1.Pod, latestEvents map[string]dto.EventBriefDT
 			Labels:                      p.Labels,
 			Annotations:                 p.Annotations,
 			LabelsObserved:              true,
+			Terminating:                 p.DeletionTimestamp != nil,
 			Node:                        p.Spec.NodeName,
 			Phase:                       string(p.Status.Phase),
 			Ready:                       FmtReady(readyCount, totalCount),

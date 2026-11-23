@@ -1,7 +1,8 @@
 package dto
 
 type PodListItemDTO struct {
-	UID string `json:"uid,omitempty"`
+	Terminating bool   `json:"-"`
+	UID         string `json:"uid,omitempty"`
 	// CreatedAt is the Pod object's creation time, not the list fetch time.
 	CreatedAt                   int64 `json:"createdAt,omitempty"`
 	ResourceRelationshipCarrier `json:"-"`

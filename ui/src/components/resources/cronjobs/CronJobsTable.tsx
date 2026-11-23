@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { Chip, Tooltip } from "@mui/material";
 import { GridColDef } from "@mui/x-data-grid";
 import { apiGetWithContext } from "../../../api";
@@ -16,14 +16,14 @@ import ListSignalChip from "../../shared/ListSignalChip";
 import StatusChip from "../../shared/StatusChip";
 import { dataplaneRevisionFetcher, defaultRevisionPollSec } from "../../../utils/dataplaneRevisionPoll";
 
-type CronJob = {
+import { cronJobStatus, type CronJobState } from "./cronJobStatus";
+
+type CronJob = CronJobState & {
   uid?: string;
   name: string;
   namespace: string;
   schedule: string;
   scheduleHint?: string;
-  suspend: boolean;
-  active: number;
   lastScheduleTime?: number;
   lastSuccessfulTime?: number;
   ageSec: number;
@@ -54,10 +54,13 @@ const columns: GridColDef<Row>[] = [
   {
     field: "listStatus",
     headerName: "Status",
-    width: 140,
+    width: 165,
     renderCell: (p) => {
       const status = String(p.row.listStatus || "");
-      return <StatusChip label={status || "-"} color={statusChipColor(status)} />;
+      if (p.row.active > 0 && !p.row.suspend) {
+        return <Chip size="small" label={status} color={status === "Schedule overdue" ? "warning" : "success"} />;
+      }
+      return <StatusChip label={status} color={statusChipColor(status)} />;
     },
   },
   {
@@ -129,6 +132,16 @@ export default function CronJobsTable({
   const liveOptions = { token, contextName: activeContext, namespace, resource: "cronjobs" as const, enabled: liveEnabled };
   const live = useResourceLive(liveOptions);
   const { appliedRevision, onSnapshotRevision } = useResourceLiveSnapshot(liveOptions);
+  const liveProjectionPoll = useMemo(() => ({
+    eligible: (row: Row) => !row.suspend && row.active === 1,
+    revision: async (signal: AbortSignal) => {
+      const q = new URLSearchParams({ kind: "cronjobs", namespace });
+      const res = await apiGetWithContext<{ projectionRevision?: string }>(
+        `/api/dataplane/revision?${q}`, token, activeContext, { signal },
+      );
+      return res.projectionRevision ?? "unknown";
+    },
+  }), [token, activeContext, namespace]);
   const getRowInstance = useCallback((row: Row) => row.uid, []);
   const fetchRows = useCallback(async (contextName?: string, reason?: ListFetchReason, signal?: AbortSignal) => {
     // Ordinary automatic reads retain their existing cache policy.
@@ -142,7 +155,7 @@ export default function CronJobsTable({
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     const items = res.items || [];
     return {
-      rows: items.map((cj) => ({ ...cj, id: `${cj.namespace}/${cj.name}` })),
+      rows: items.map((cj) => ({ ...cj, listStatus: cronJobStatus(cj), id: `${cj.namespace}/${cj.name}` })),
       dataplaneMeta: dataplaneListMetaFromResponse({ meta: res.meta, observed: res.observed }),
     };
   }, [token, namespace]);
@@ -152,6 +165,7 @@ export default function CronJobsTable({
       token={token}
       columns={columns}
       fetchRows={fetchRows}
+      liveProjectionPoll={liveEnabled && activeContext ? liveProjectionPoll : undefined}
       suspendPolling={liveEnabled}
       externalRevision={liveEnabled && live.update?.revision ? String(live.update.revision) : undefined}
       onSnapshotRevision={onSnapshotRevision}
