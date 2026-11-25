@@ -3,20 +3,20 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTerminalSession } from "../../../sessionsApi";
-import { apiGet } from "../../../api";
+import { apiGet, apiGetWithContext } from "../../../api";
 import { ActiveContextProvider } from "../../../activeContext";
 import { UserSettingsProvider } from "../../../settingsContext";
 import KeyboardProvider from "../../../keyboard/KeyboardProvider";
 import { defaultKeyboardSettings } from "../../../settings";
 import PodDrawer from "./PodDrawer";
 
-vi.mock("../../../api", async (original) => ({ ...await original<typeof import("../../../api")>(), apiGet: vi.fn() }));
+vi.mock("../../../api", async (original) => ({ ...await original<typeof import("../../../api")>(), apiGet: vi.fn(), apiGetWithContext: vi.fn() }));
 vi.mock("../../../utils/useResourceSignals", () => ({ default: () => [] }));
 vi.mock("../../metrics/useMetricsStatus", () => ({ useMetricsStatus: () => null, isMetricsUsable: () => false }));
 vi.mock("../../shared/ResourceTags", () => ({ ResourceDrawerTags: () => null }));
 vi.mock("../../shared/ResourceMacros", () => ({ ResourceDrawerMacros: () => null }));
 vi.mock("../../shared/ResourceDynamicLinks", () => ({ default: () => null }));
-vi.mock("../../shared/ResourceIdentityDrawer", () => ({ default: () => null }));
+vi.mock("../persistentvolumeclaims/PVCActions", () => ({ default: () => null }));
 vi.mock("../../shared/ResourceMapPanel", () => ({ default: () => <div>Map content</div> }));
 vi.mock("../../shared/CodeBlock", () => ({ default: ({ code }: { code: string }) => <pre>{code}</pre> }));
 vi.mock("../../shared/YamlEditDialog", () => ({ default: () => null }));
@@ -41,6 +41,63 @@ function Harness() {
 }
 
 afterEach(() => { cleanup(); localStorage.clear(); vi.clearAllMocks(); });
+
+it("automatically matches loaded Pod labels on Overview without another Pod read", async () => {
+  vi.mocked(apiGet).mockResolvedValue({ active: "test", item: details });
+  vi.mocked(apiGetWithContext).mockResolvedValue({ active: "test", items: [{
+    name: "navigation-budget", namespace: "prod", uid: "budget-uid", selector: { matchLabels: { app: "navigation-fixture" } },
+    disruptionsAllowed: 0, generation: 1, observedGeneration: 1,
+  }] });
+  render(<Harness />);
+  await screen.findByRole("button", { name: "navigation-budget" });
+  expect(screen.queryByRole("button", { name: "Load budgets" })).toBeNull();
+  expect(vi.mocked(apiGet).mock.calls.map(c => c[0])).toEqual(["/api/namespaces/prod/pods/api"]);
+  expect(vi.mocked(apiGetWithContext).mock.calls.filter(([path]) => path.includes("poddisruptionbudgets")).map(c => c.slice(0, 3)))
+    .toEqual([["/api/poddisruptionbudgets?namespace=prod", "test", "test"]]);
+});
+
+it("opens the declared PVC from Resources in the Pod namespace without fetching storage to discover it", async () => {
+  const claimPath = "/api/namespaces/prod/persistentvolumeclaims/data-claim";
+  vi.mocked(apiGet).mockImplementation(async path => {
+    if (path === claimPath) return { active: "test", item: { summary: { name: "data-claim", namespace: "prod", phase: "Bound" } } };
+    if (path.startsWith(`${claimPath}/events`)) return { items: [] };
+    if (path !== "/api/namespaces/prod/pods/api") throw Error(`Unexpected path: ${path}`);
+    return { active: "test", item: { ...details, resources: { volumes: [
+      { name: "disk", type: "PVC", source: "data-claim" }, { name: "alias", type: "PVC", source: "data-claim" },
+      { name: "config", type: "ConfigMap", source: "not-a-claim" },
+    ] } } };
+  });
+  await act(async () => { render(<Harness />); });
+  expect(screen.queryByText("Storage · Persistent volume claims")).toBeNull();
+  expect(screen.queryByText("not-a-claim")).toBeNull();
+  expect(vi.mocked(apiGet).mock.calls.map(c => c[0])).toEqual(["/api/namespaces/prod/pods/api"]);
+  fireEvent.click(screen.getByRole("tab", { name: "Resources" }));
+  fireEvent.click(screen.getAllByRole("button", { name: "data-claim" })[0]);
+  const pvc = await screen.findByTestId("drawer-persistentvolumeclaims");
+  expect(await within(pvc).findByText("No conditions reported for this PVC.")).toBeTruthy();
+  expect(apiGet).toHaveBeenCalledWith(claimPath, "test", expect.objectContaining({ headers: { "X-Kview-Context": "test" } }));
+  fireEvent.click(within(pvc).getByRole("button", { name: "Close drawer" }));
+  const origin = within(screen.getByTestId("drawer-pods"));
+  expect(origin.getByRole("tab", { name: "Resources" }).getAttribute("aria-selected")).toBe("true");
+  expect(origin.getAllByRole("button", { name: "data-claim" })).toHaveLength(2);
+  expect(origin.getByText("not-a-claim")).toBeTruthy();
+});
+
+
+
+it("opens only the named PriorityClass and returns to the Pod overview", async () => {
+  vi.mocked(apiGet).mockResolvedValue({ item: { ...details, lifecycle: { priorityClass: "batch-priority" } } });
+  vi.mocked(apiGetWithContext).mockImplementation(async path => path.startsWith("/api/priorityclasses/") ? { active: "test", item: { name: "batch-priority", uid: "class-a", value: 0, globalDefault: false, preemptionPolicy: "Never" } } : { items: [] });
+  await act(async () => { render(<Harness />); });
+  const link = screen.getByRole("button", { name: "batch-priority" });
+  expect(vi.mocked(apiGetWithContext).mock.calls.some(([path]) => path.startsWith("/api/priorityclasses"))).toBe(false);
+  fireEvent.click(link);
+  await screen.findByText("PriorityClass: batch-priority");
+  expect(await screen.findByText("Never")).toBeTruthy();
+  expect(apiGetWithContext).toHaveBeenCalledWith("/api/priorityclasses/batch-priority", "test", "test", { signal: expect.anything() });
+  fireEvent.click(within(screen.getByTestId("drawer-policy")).getByRole("button", { name: "Close drawer" }));
+  expect(await screen.findByRole("button", { name: "batch-priority" })).toBeTruthy();
+});
 
 describe("PodDrawer terminal launch", () => {
   it.each([0, 1, 2])("keeps selection only when needed (%s running containers)", async (count) => {
@@ -109,7 +166,7 @@ describe("PodDrawer Object navigation", () => {
           expect(floatingLabel.getAttribute("data-shrink")).toBe("true");
           const style = getComputedStyle(floatingLabel);
           expect(style.position).toBe("absolute");
-          expect(style.transformOrigin).toBe("top left");
+          expect(["top left", "left top"]).toContain(style.transformOrigin);
           const translate = style.transform.match(/translate\([^,]+,\s*(-?[\d.]+)px\)/);
           expect(translate).not.toBeNull();
           const labelTop = parseFloat(style.top) + Number(translate![1]);

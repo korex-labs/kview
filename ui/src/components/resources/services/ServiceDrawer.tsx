@@ -22,6 +22,7 @@ import CableIcon from "@mui/icons-material/Cable";
 import { apiGetWithContext, toApiError, type ApiError } from "../../../api";
 import { useConnectionState } from "../../../connectionState";
 import IngressDrawer from "../ingresses/IngressDrawer";
+import NodeDrawer from "../nodes/NodeDrawer";
 import PodDrawer from "../pods/PodDrawer";
 import NamespaceDrawer from "../namespaces/NamespaceDrawer";
 import { fmtAge, valueOrDash } from "../../../utils/format";
@@ -40,6 +41,7 @@ import EventsList from "../../shared/EventsList";
 import EventsPanel from "../../shared/EventsPanel";
 import CodeBlock from "../../shared/CodeBlock";
 import ServiceActions from "./ServiceActions";
+import ServiceEndpointTable, { type ServiceEndpoints } from "./ServiceEndpointTable";
 import { createPortForwardSession } from "../../../sessionsApi";
 import RightDrawer from "../../layout/RightDrawer";
 import ResourceDrawerShell from "../../shared/ResourceDrawerShell";
@@ -91,19 +93,6 @@ type ServicePort = {
 type ServiceTraffic = {
   externalTrafficPolicy?: string;
   loadBalancerIngress?: string[];
-};
-
-type ServiceEndpoints = {
-  ready: number;
-  notReady: number;
-  pods?: ServiceEndpointPod[];
-};
-
-type ServiceEndpointPod = {
-  name: string;
-  namespace: string;
-  node?: string;
-  ready: boolean;
 };
 
 type ServiceIngress = {
@@ -198,7 +187,8 @@ export default function ServiceDrawer(props: {
   const ns = props.namespace;
   const name = props.serviceName;
 
-  const ingressIdentity = JSON.stringify([contextName, props.token, ns, name, retryNonce]);
+  const [drawerNode, setDrawerNode] = useState<{ name: string; serviceIdentity: string } | null>(null);
+  const serviceIdentity = JSON.stringify([contextName, props.token, ns, name, retryNonce]);
   const { loading, details, events, error: err, refresh } = useNamespacedResourceDrawerDetail<ServiceDetails>({
     open: props.open && !offline,
     token: props.token,
@@ -208,6 +198,7 @@ export default function ServiceDrawer(props: {
     retryNonce,
     onReset: () => {
       setTab(0);
+      setDrawerNode(null);
       setDrawerPod(null);
       setDrawerPodNs("");
       setIngresses([]);
@@ -226,7 +217,7 @@ export default function ServiceDrawer(props: {
   // Latch demand for this exact identity: tab navigation must not refetch or
   // cancel a pending inventory read. Only its own lifecycle invalidates it.
   useEffect(() => {
-    if (!props.open || !name || offline || ingressesRequestedFor !== ingressIdentity) {
+    if (!props.open || !name || offline || ingressesRequestedFor !== serviceIdentity) {
       setIngressesLoading(false);
       return;
     }
@@ -250,7 +241,7 @@ export default function ServiceDrawer(props: {
         if (!controller.signal.aborted) setIngressesLoading(false);
       });
     return () => controller.abort();
-  }, [props.open, name, ns, props.token, contextName, ingressIdentity, ingressesRequestedFor, offline]);
+  }, [props.open, name, ns, props.token, contextName, serviceIdentity, ingressesRequestedFor, offline]);
 
   const summary = details?.summary;
   const resourceSignals = useResourceSignals({
@@ -388,10 +379,10 @@ export default function ServiceDrawer(props: {
           <>
             <Tabs value={tab} onChange={(_, v) => {
               setTab(v);
-              if (v === 1) setIngressesRequestedFor(ingressIdentity);
+              if (v === 1) setIngressesRequestedFor(serviceIdentity);
             }}>
               <Tab data-keyboard-action-id="drawer.tab.overview" icon={<DetailTabIcon label="Overview" />} iconPosition="start" label="Overview" />
-              <Tab data-keyboard-action-id="drawer.tab.pods" icon={<DetailTabIcon label="Pods" />} iconPosition="start" label="Pods" />
+              <Tab data-keyboard-action-id="drawer.tab.endpoints" icon={<DetailTabIcon label="Networking" />} iconPosition="start" label="Endpoints" />
               <Tab data-keyboard-action-id="drawer.tab.events" icon={<DetailTabIcon label="Events" />} iconPosition="start" label="Events" />
               <Tab data-keyboard-action-id="drawer.tab.metadata" icon={<DetailTabIcon label="Metadata" />} iconPosition="start" label="Metadata" />
               <Tab data-keyboard-action-id="drawer.tab.yaml" icon={<DetailTabIcon label="YAML" />} iconPosition="start" label="YAML" />
@@ -516,43 +507,17 @@ export default function ServiceDrawer(props: {
               {/* INVENTORY */}
               {tab === 1 && (
                 <Box className="kview-native-scrollbar" sx={drawerTabContentSx}>
-                  <Section title="Endpoint Pods">
+                  <Section title="EndpointSlice backends">
                     <Box sx={panelBoxSx}>
-                      {(details?.endpoints?.pods || []).length === 0 ? (
-                        <EmptyState message="No endpoints found for this Service." />
-                      ) : (
-                        <Table size="small">
-                          <TableHead>
-                            <TableRow>
-                              <TableCell>Pod</TableCell>
-                              <TableCell>Namespace</TableCell>
-                              <TableCell>Node</TableCell>
-                              <TableCell>Ready</TableCell>
-                            </TableRow>
-                          </TableHead>
-                          <TableBody>
-                            {(details?.endpoints?.pods || []).map((p, idx) => (
-                              <TableRow
-                                key={`${p.namespace}/${p.name}-${idx}`}
-                                hover
-                                onClick={() => {
-                                  if (!p.name) return;
-                                  setDrawerPod(p.name);
-                                  setDrawerPodNs(p.namespace || ns);
-                                }}
-                                sx={{ cursor: p.name ? "pointer" : "default" }}
-                              >
-                                <TableCell>{valueOrDash(p.name)}</TableCell>
-                                <TableCell>{valueOrDash(p.namespace)}</TableCell>
-                                <TableCell>{valueOrDash(p.node)}</TableCell>
-                                <TableCell>
-                                  <Chip size="small" label={p.ready ? "Ready" : "Not Ready"} color={p.ready ? "success" : "warning"} />
-                                </TableCell>
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      )}
+                      <ServiceEndpointTable
+                        endpoints={details?.endpoints}
+                        namespace={ns}
+                        onOpenNode={name => setDrawerNode({ name, serviceIdentity })}
+                        onOpenPod={(name, namespace) => {
+                          setDrawerPod(name);
+                          setDrawerPodNs(namespace);
+                        }}
+                      />
                     </Box>
                   </Section>
 
@@ -642,6 +607,9 @@ export default function ServiceDrawer(props: {
                 />
               )}
             </Box>
+            {props.open && !offline && drawerNode?.serviceIdentity === serviceIdentity && (
+              <NodeDrawer open nodeName={drawerNode.name} token={props.token} onClose={() => setDrawerNode(null)} />
+            )}
             <PodDrawer
               open={!!drawerPod}
               onClose={() => setDrawerPod(null)}

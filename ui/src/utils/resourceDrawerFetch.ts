@@ -68,19 +68,26 @@ export async function fetchClusterResourceDetailWithWarnings<TDetails>({
   token,
   resource,
   name,
+  contextName,
+  signal,
   apiGetFn = apiGet,
 }: {
   token: string;
   resource: string;
   name: string;
+  contextName?: string;
+  signal?: AbortSignal;
   apiGetFn?: ApiGetFn;
 }): Promise<ClusterResourceDetailFetchResult<TDetails>> {
   const encodedName = encodeURIComponent(name);
   const basePath = `/api/${resource}/${encodedName}`;
+  const options = { signal, ...(contextName !== undefined ? {
+    headers: contextName ? { "X-Kview-Context": contextName } : undefined, useDefaultContext: false,
+  } : {}) };
 
   const [detail, events] = await Promise.all([
-    apiGetFn<DetailResponseWithSignals<TDetails>>(basePath, token),
-    apiGetFn<ApiListResponse<ResourceWarningEvent>>(`${basePath}/events?limit=5&type=Warning`, token),
+    apiGetFn<DetailResponseWithSignals<TDetails>>(basePath, token, options),
+    apiGetFn<ApiListResponse<ResourceWarningEvent>>(`${basePath}/events?limit=5&type=Warning`, token, options),
   ]);
 
   return {

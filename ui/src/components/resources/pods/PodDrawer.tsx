@@ -1,3 +1,6 @@
+import PodBudgets from "../poddisruptionbudgets/PodBudgets";
+import ClassReference from "../inspection/ClassReference";
+import StorageLink from "../storage/StorageLink";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
@@ -137,6 +140,7 @@ type PodDetails = {
 // pod_succeeded_with_issues) alongside the item so the Overview tab can
 // merge them with snapshot-level signals from useResourceSignals.
 type PodDetailsResponse = ApiItemResponse<PodDetails> & {
+  active?: string;
   detailSignals?: DashboardSignalItem[];
 };
 
@@ -452,6 +456,7 @@ function PodDrawerContent(props: PodDrawerProps) {
   const [tab, setTab] = useState(0);
   const [detailRefreshNonce, setDetailRefreshNonce] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [detailContext, setDetailContext] = useState("");
   const [details, setDetails] = useState<PodDetails | null>(null);
   const [detailSignals, setDetailSignals] = useState<DashboardSignalItem[]>([]);
   const [err, setErr] = useState("");
@@ -873,6 +878,7 @@ function PodDrawerContent(props: PodDrawerProps) {
       );
       if (cancelled) return;
       const item: PodDetails | null = det?.item ?? null;
+      setDetailContext(det?.active ?? "");
       setDetails(item);
       setDetailSignals(Array.isArray(det?.detailSignals) ? det.detailSignals : []);
 
@@ -1052,6 +1058,7 @@ function PodDrawerContent(props: PodDrawerProps) {
   }, [renderedLogs, following]);
 
   const summary = details?.summary;
+
   const knownPodPortOptions = useMemo<PortForwardOption[]>(() => {
     const opts: PortForwardOption[] = [];
     const seen = new Set<string>();
@@ -1558,12 +1565,18 @@ function PodDrawerContent(props: PodDrawerProps) {
 
                   <HealthConditionsPanel conditions={details?.conditions || []} />
 
+
+
+                  {props.open && name && summary && <PodBudgets token={props.token} namespace={ns} name={name} uid={summary.uid}
+                    labels={!offline && activeContext === detailContext && summary.name === name && summary.namespace === ns && summary.uid && details?.metadata
+                      ? details.metadata.labels ?? {} : undefined} />}
+
                   <Section title="Lifecycle & Scheduling" dividerPlacement="content">
                       <KeyValueTable
                         columns={2}
                         rows={[
                           { label: "Restart Policy", value: details?.lifecycle?.restartPolicy },
-                          { label: "Priority Class", value: details?.lifecycle?.priorityClass },
+                          { label: "Priority Class", value: <ClassReference token={props.token} resource="priorityclasses" name={details?.lifecycle?.priorityClass} /> },
                           { label: "Preemption Policy", value: details?.lifecycle?.preemptionPolicy },
                           { label: "Affinity", value: details?.lifecycle?.affinitySummary },
                         ]}
@@ -1687,6 +1700,8 @@ function PodDrawerContent(props: PodDrawerProps) {
                                         color={secretSignal ? "warning" : undefined}
                                         title={secretSignal?.reason || secretSignal?.calculatedData || `Secret ${v.source}`}
                                       />
+                                    ) : v.type === "PVC" && v.source ? (
+                                      <StorageLink resource="persistentvolumeclaims" token={props.token} namespace={ns} name={v.source} />
                                     ) : (
                                       valueOrDash(v.source)
                                     )}

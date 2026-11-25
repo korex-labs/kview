@@ -1,3 +1,5 @@
+import { useActiveContext } from "../../../activeContext";
+import StorageLink from "../storage/StorageLink";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Box,
@@ -131,13 +133,21 @@ function formatExpression(expr: LabelSelectorExpression) {
   return `${expr.key} ${expr.operator} (${values})`.trim();
 }
 
-export default function PersistentVolumeClaimDrawer(props: {
+type Props = {
   open: boolean;
   onClose: () => void;
   token: string;
   namespace: string;
   persistentVolumeClaimName: string | null;
-}) {
+};
+
+export default function PersistentVolumeClaimDrawer(props: Props) {
+  const context = useActiveContext();
+  if (!props.open || !props.persistentVolumeClaimName) return null;
+  return <DrawerSession key={JSON.stringify([context, props.token, props.persistentVolumeClaimName, props.namespace])} {...props} context={context} />;
+}
+
+function DrawerSession(props: Props & { context: string }) {
   const { retryNonce } = useConnectionState();
   const [tab, setTab] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -152,7 +162,9 @@ export default function PersistentVolumeClaimDrawer(props: {
 
   useEffect(() => {
     if (!props.open || !name) return;
+    if (!props.context) { setErr("Select a context first."); return; }
 
+    const controller = new AbortController();
     setTab(0);
     setErr("");
     setDetails(null);
@@ -163,17 +175,21 @@ export default function PersistentVolumeClaimDrawer(props: {
 
     fetchNamespacedResourceDetailWithWarnings<PersistentVolumeClaimDetails>({
       token: props.token,
+      contextName: props.context,
+      signal: controller.signal,
       namespace: ns,
       resource: "persistentvolumeclaims",
       name,
     })
       .then((res) => {
+        if (controller.signal.aborted) return;
         setDetails(res.item);
         setEvents(res.warningEvents);
       })
-      .catch((e) => setErr(String(e)))
-      .finally(() => setLoading(false));
-  }, [props.open, name, ns, props.token, retryNonce]);
+      .catch((e) => { if (!controller.signal.aborted) setErr(String(e)); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [props.open, name, ns, props.token, props.context, retryNonce]);
 
   const summary = details?.summary;
   const spec = details?.spec;
@@ -206,7 +222,7 @@ export default function PersistentVolumeClaimDrawer(props: {
         label: "Status",
         value: <StatusChip label={valueOrDash(summary?.phase)} color={pvcPhaseChipColor(summary?.phase)} />,
       },
-      { label: "Storage Class", value: valueOrDash(summary?.storageClassName) },
+      { label: "Storage Class", value: <StorageLink resource="storageclasses" token={props.token} name={summary?.storageClassName} /> },
       { label: "Volume Mode", value: valueOrDash(summary?.volumeMode) },
       { label: "Access Modes", value: formatAccessModes(summary?.accessModes) },
       { label: "Requested", value: valueOrDash(summary?.requestedStorage) },
@@ -227,7 +243,7 @@ export default function PersistentVolumeClaimDrawer(props: {
       { label: "Age", value: fmtAge(summary?.ageSec) },
       { label: "Created", value: summary?.createdAt ? fmtTs(summary.createdAt) : "-" },
     ],
-    [summary, volumeName, pvAccess.allowed]
+    [props.token, summary, volumeName, pvAccess.allowed]
   );
 
   const selectorLabels = Object.entries(spec?.selector?.matchLabels || {});
@@ -371,7 +387,7 @@ export default function PersistentVolumeClaimDrawer(props: {
               {/* EVENTS */}
               {tab === 2 && (
                 <Box className="kview-native-scrollbar" sx={{ display: "flex", flexDirection: "column", gap: 1, height: "100%", overflow: "auto" }}>
-                  <EventsPanel endpoint={`/api/namespaces/${encodeURIComponent(ns)}/persistentvolumeclaims/${encodeURIComponent(name || "")}/events`} token={props.token} emptyMessage="No events found for this PVC." />
+                  <EventsPanel contextName={props.context} endpoint={`/api/namespaces/${encodeURIComponent(ns)}/persistentvolumeclaims/${encodeURIComponent(name || "")}/events`} token={props.token} emptyMessage="No events found for this PVC." />
                 </Box>
               )}
 

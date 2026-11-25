@@ -78,6 +78,9 @@ const RolesTable = React.lazy(() => import("./components/resources/roles/RolesTa
 const RoleBindingsTable = React.lazy(() => import("./components/resources/rolebindings/RoleBindingsTable"));
 const ClusterRolesTable = React.lazy(() => import("./components/resources/clusterroles/ClusterRolesTable"));
 const ClusterRoleBindingsTable = React.lazy(() => import("./components/resources/clusterrolebindings/ClusterRoleBindingsTable"));
+const BudgetTable = React.lazy(() => import("./components/resources/poddisruptionbudgets/BudgetTable"));
+const ControlPlaneTable = React.lazy(() => import("./components/resources/inspection/ControlPlaneTable"));
+const StorageTable = React.lazy(() => import("./components/resources/storage/StorageTable"));
 const PersistentVolumesTable = React.lazy(() => import("./components/resources/persistentvolumes/PersistentVolumesTable"));
 const PersistentVolumeClaimsTable = React.lazy(
   () => import("./components/resources/persistentvolumeclaims/PersistentVolumeClaimsTable"),
@@ -703,6 +706,9 @@ function AppInner() {
                   {section === "rolebindings" && namespace ? <RoleBindingsTable token={token} namespace={namespace} /> : null}
                   {section === "clusterroles" ? <ClusterRolesTable token={token} /> : null}
                   {section === "clusterrolebindings" ? <ClusterRoleBindingsTable token={token} /> : null}
+                  {section === "poddisruptionbudgets" && namespace ? <BudgetTable token={token} namespace={namespace} /> : null}
+                  {section === "apiservices" || section === "validatingwebhookconfigurations" || section === "mutatingwebhookconfigurations" ? <ControlPlaneTable key={section} resource={section} token={token} /> : null}
+                  {section === "storageclasses" || section === "volumeattachments" ? <StorageTable key={section} resource={section} token={token} /> : null}
                   {section === "persistentvolumes" ? <PersistentVolumesTable token={token} /> : null}
                   {section === "persistentvolumeclaims" && namespace ? (
                     <PersistentVolumeClaimsTable token={token} namespace={namespace} />

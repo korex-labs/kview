@@ -253,6 +253,16 @@ read-only mode and does not support Windows Pods or static/mirror Pods. A
 positive permission check only enables the workflow; Kubernetes RBAC, admission,
 image pulling, kubelet state, and the container runtime make the final decision.
 
+## Inspect storage and disruption budgets
+
+In **Resources → Volumes**, select a PVC in the **Source** column to inspect it in the Pod's namespace.
+
+**Overview → Disruption budgets** automatically shows budgets that match the loaded Pod’s labels. Select a budget to inspect its selector and controller status, then close the drawer to return to the results.
+
+## Inspect a Pod’s priority class
+
+In **Overview → Lifecycle & Scheduling**, select **Priority Class** to read its numeric value, global default flag, preemption policy, and description. Without a named class there is no link. Closing the class returns to the Pod; reading it requires permission to get that cluster-scoped PriorityClass.
+
 ## Related Settings
 
 - **Smart Filters**

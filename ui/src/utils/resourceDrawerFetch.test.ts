@@ -13,6 +13,16 @@ describe("resource drawer fetch helpers", () => {
     }
   });
 
+  it("binds PV detail and warning reads to the same context and cancellation", async () => {
+    const apiGetFn = vi.fn().mockResolvedValue({});
+    const signal = new AbortController().signal;
+    await fetchClusterResourceDetailWithWarnings({ token: "t", resource: "persistentvolumes", name: "data", contextName: "fixture", signal, apiGetFn });
+    const options = { headers: { "X-Kview-Context": "fixture" }, useDefaultContext: false, signal };
+    expect(apiGetFn.mock.calls).toEqual([
+      ["/api/persistentvolumes/data", "t", options], ["/api/persistentvolumes/data/events?limit=5&type=Warning", "t", options],
+    ]);
+  });
+
   it("fetches detail and warning events in parallel with encoded paths", async () => {
     const calls: string[] = [];
     const apiGetFn = async <T>(path: string): Promise<T> => {

@@ -45,8 +45,9 @@ endpoints, backend readiness, hosts, TLS, and related pods or workloads.
 
 ## Policy
 
-Policy views include Network Policies, ResourceQuotas, and LimitRanges. They
-show namespace traffic policy, resource quota usage, default/min/max limits,
+Policy views include Network Policies, ResourceQuotas, LimitRanges, and Pod
+Disruption Budgets. Use the budget view to inspect voluntary eviction allowances.
+The other policy views show namespace traffic policy, resource quota usage, default/min/max limits,
 and the selectors or rules that influence workload admission and connectivity.
 
 ## Configuration
@@ -63,9 +64,10 @@ bindings across namespaced and cluster-scoped RBAC.
 
 ## Storage
 
-Storage views include Persistent Volume Claims and Persistent Volumes. They show
-phase, capacity, storage class, binding state, related workloads, and attention
-signals for low-confidence unused resources.
+Use Persistent Volume Claims and Persistent Volumes to inspect binding and
+capacity. Open Storage Classes for provisioning policy and Volume Attachments
+for attachment state and target Nodes. See **Storage** for the Pod-to-volume
+investigation workflow.
 
 ## Helm
 
@@ -79,6 +81,18 @@ for deleting one eligible history Secret, not a rollback or uninstall.
 Extension views include Custom Resource Definitions, namespaced custom
 resources, and cluster-scoped custom resources. These views help discover and
 inspect CRDs without requiring kview-specific code for each custom kind.
+
+Under **Extensions**, open **API Services** to see which API groups and versions
+are registered locally and which route to a Service. Select a row for the
+reported availability condition, reason, and message. **Unknown** is not the
+same as `False`.
+
+**Validating Webhook Configurations** and **Mutating Webhook Configurations**
+show a webhook count per configuration. Select a configuration to inspect each
+webhook’s admission rules, failure policy, and destination. URL destinations
+show the origin only. These views read configuration, not traffic: kview does
+not contact the destination, test admission, or infer an outage. Lists require
+cluster-scoped list permission; opening a row separately requires get.
 
 ## Permission And Data Notes
 

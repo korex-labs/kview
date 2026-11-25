@@ -120,6 +120,7 @@ export default function NodeDrawer(props: {
 
   useEffect(() => {
     if (!props.open || !name || offline) return;
+    const controller = new AbortController();
 
     setTab(0);
     setErr("");
@@ -129,12 +130,14 @@ export default function NodeDrawer(props: {
     setLoading(true);
 
     (async () => {
-      const det = await apiGetWithContext<ApiItemResponse<NodeDetails>>(`/api/nodes/${encodeURIComponent(name)}`, props.token, activeContext);
+      const det = await apiGetWithContext<ApiItemResponse<NodeDetails>>(`/api/nodes/${encodeURIComponent(name)}`, props.token, activeContext, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       const item: NodeDetails | null = det?.item ?? null;
       setDetails(item);
     })()
-      .catch((e) => setErr(String(e)))
-      .finally(() => setLoading(false));
+      .catch((e) => { if (!controller.signal.aborted) setErr(String(e)); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
   }, [props.open, name, props.token, activeContext, retryNonce, offline]);
 
   const summary = details?.summary;

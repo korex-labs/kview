@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fixedResourceIdentityRegistry, resolveResourceDrawerIdentity } from "./resourceMapIdentity";
 
 const expected = {
+  poddisruptionbudgets: ["policy", "v1", "PodDisruptionBudget", "namespaced"],
   pods: ["", "v1", "Pod", "namespaced"],
   deployments: ["apps", "v1", "Deployment", "namespaced"],
   jobs: ["batch", "v1", "Job", "namespaced"],
