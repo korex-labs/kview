@@ -212,7 +212,7 @@ Update documentation when changing:
 - setup or tooling
 - user-facing views, controls, actions, settings, or troubleshooting behavior
 
-Keep documentation aligned with current behavior.
+Keep documentation aligned with current behavior. Keep iteration plans and agent handoffs outside the repository. Record lasting decisions in the relevant product or architecture document; reserve `docs/ROADMAP.md` for open priorities, not completed work.
 
 End-user documentation lives in `docs/user/` and is consumed by in-app Help.
 When adding or changing a user-facing feature:
