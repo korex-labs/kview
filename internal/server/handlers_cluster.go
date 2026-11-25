@@ -22,6 +22,9 @@ import (
 )
 
 func (s *Server) registerClusterResourceRoutes(api chi.Router) {
+	s.registerControlInspectionRoutes(api)
+	s.registerStorageRoutes(api)
+	s.registerPDBRoutes(api)
 	api.Get("/nodes", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), ctxTimeoutList)
 		defer cancel()

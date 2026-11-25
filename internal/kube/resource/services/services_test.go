@@ -1,6 +1,7 @@
 package services
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -193,6 +194,17 @@ func TestEndpointSliceTargetPodNamePrefersReady(t *testing.T) {
 
 	if got := EndpointSliceTargetPodName(slices); got != "preferred" {
 		t.Fatalf("EndpointSliceTargetPodName() = %q, want preferred", got)
+	}
+}
+
+func TestServiceEndpointsRowLimit(t *testing.T) {
+	slice := discoveryv1.EndpointSlice{}
+	for i := maxServiceEndpointRows; i >= 0; i-- {
+		slice.Endpoints = append(slice.Endpoints, discoveryv1.Endpoint{Addresses: []string{fmt.Sprintf("backend-%04d.example", i)}})
+	}
+	got := serviceEndpoints([]discoveryv1.EndpointSlice{slice})
+	if len(got.Rows) != maxServiceEndpointRows || !got.Truncated || got.Coverage != "partial" || *got.Ready != maxServiceEndpointRows+1 || got.Rows[0].Addresses[0] != "backend-0000.example" {
+		t.Fatalf("limit: rows=%d truncated=%v coverage=%s ready=%v", len(got.Rows), got.Truncated, got.Coverage, got.Ready)
 	}
 }
 

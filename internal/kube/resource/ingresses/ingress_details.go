@@ -35,8 +35,9 @@ func GetIngressDetails(ctx context.Context, c *cluster.Clients, namespace, name 
 	}
 
 	className := ingressClassName(ing.Spec.IngressClassName, ing.Annotations)
-	if className == "" {
-		className = defaultIngressClassName(ctx, c)
+	classRef := ""
+	if ing.Spec.IngressClassName != nil {
+		classRef = *ing.Spec.IngressClassName
 	}
 
 	hosts := collectIngressHosts(ing)
@@ -52,6 +53,7 @@ func GetIngressDetails(ctx context.Context, c *cluster.Clients, namespace, name 
 		Name:             ing.Name,
 		Namespace:        ing.Namespace,
 		IngressClassName: className,
+		IngressClassRef:  classRef,
 		Addresses:        addresses,
 		Hosts:            hosts,
 		TLSCount:         int32(len(ing.Spec.TLS)),

@@ -40,6 +40,7 @@ type IngressDetailsDTO struct {
 }
 
 type IngressSummaryDTO struct {
+	IngressClassRef  string            `json:"ingressClassRef"`
 	Name             string            `json:"name"`
 	Namespace        string            `json:"namespace"`
 	IngressClassName string            `json:"ingressClassName"`
