@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/korex-labs/kview/v5/internal/kube/dto"
+	"github.com/korex-labs/kview/v5/internal/kube/resource/horizontalpodautoscalers"
 )
 
 const (
@@ -356,10 +357,10 @@ func EnrichHorizontalPodAutoscalerListItemsForAPI(items []dto.HorizontalPodAutos
 	}
 	out := make([]dto.HorizontalPodAutoscalerDTO, len(items))
 	for i := range items {
-		hpa := items[i]
-		hpa.ListStatus = hpaListStatus(hpa)
+		hpa := horizontalpodautoscalers.WithScalingHealth(items[i])
+		hpa.ListStatus = hpa.HealthBucket
 		if hpa.NeedsAttention {
-			hpa.ListSignalSeverity, _ = hpaSignalSeverityAndScore(hpa)
+			hpa.ListSignalSeverity = hpaAttentionSeverity
 			hpa.ListSignalCount = 1
 		} else {
 			hpa.ListSignalSeverity, hpa.ListSignalCount = listSignalOK, 0
@@ -367,19 +368,6 @@ func EnrichHorizontalPodAutoscalerListItemsForAPI(items []dto.HorizontalPodAutos
 		out[i] = hpa
 	}
 	return out
-}
-
-func hpaListStatus(hpa dto.HorizontalPodAutoscalerDTO) string {
-	if hpa.HealthBucket == deployBucketDegraded {
-		severity, _ := hpaSignalSeverityAndScore(hpa)
-		if severity == "low" {
-			if hpa.CurrentReplicas != hpa.DesiredReplicas {
-				return deployBucketProgressing
-			}
-			return deployBucketHealthy
-		}
-	}
-	return hpa.HealthBucket
 }
 
 // EnrichServiceListItemsForAPI returns a shallow copy with endpoint and exposure hints.

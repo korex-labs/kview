@@ -2,11 +2,47 @@ package horizontalpodautoscalers
 
 import (
 	"testing"
+	"time"
 
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
+
+func TestHPAScalingHealth(t *testing.T) {
+	for _, tc := range []struct {
+		name, condition, status, reason, want string
+	}{
+		{"steady at maximum", "", "", "", ""},
+		{"upper cap", "ScalingLimited", "True", "TooManyReplicas", "scale-up limited by maxReplicas: TooManyReplicas"},
+		{"lower bound", "ScalingLimited", "True", "TooFewReplicas", ""},
+		{"rate limited", "ScalingLimited", "True", "ScaleUpLimit", ""},
+		{"inactive limit", "ScalingLimited", "False", "TooManyReplicas", ""},
+		{"unknown limit", "ScalingLimited", "Unknown", "TooManyReplicas", ""},
+		{"metric failure", "ScalingActive", "False", "FailedGetResourceMetric", "scaling is inactive: FailedGetResourceMetric"},
+		{"target failure", "AbleToScale", "False", "FailedGetScale", "unable to scale: FailedGetScale"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hpa := autoscalingv2.HorizontalPodAutoscaler{}
+			hpa.Spec.MaxReplicas = 1 // min defaults to one
+			hpa.Spec.ScaleTargetRef = autoscalingv2.CrossVersionObjectReference{Kind: "Deployment", Name: "api"}
+			hpa.Status.CurrentReplicas, hpa.Status.DesiredReplicas = 1, 1
+			if tc.condition != "" {
+				hpa.Status.Conditions = []autoscalingv2.HorizontalPodAutoscalerCondition{{
+					Type: autoscalingv2.HorizontalPodAutoscalerConditionType(tc.condition), Status: corev1.ConditionStatus(tc.status), Reason: tc.reason,
+				}}
+			}
+			row := summarizeHPA(hpa, time.Now())
+			if tc.want == "" {
+				if row.NeedsAttention || row.HealthBucket != "healthy" || len(row.AttentionReasons) != 0 {
+					t.Fatalf("unexpected attention: %+v", row)
+				}
+			} else if !row.NeedsAttention || row.HealthBucket != "degraded" || len(row.AttentionReasons) != 1 || row.AttentionReasons[0] != tc.want {
+				t.Fatalf("want %q: %+v", tc.want, row)
+			}
+		})
+	}
+}
 
 func TestHPAMetricsUseSpecWhenStatusIsEmpty(t *testing.T) {
 	utilization := int32(5000)

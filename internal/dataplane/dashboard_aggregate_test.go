@@ -324,47 +324,40 @@ func TestAggregateClusterDashboard_PodAndDeploymentFailureSignals(t *testing.T) 
 	}
 }
 
-func TestDetectHPASignalsPinnedMaxIsLowSeverity(t *testing.T) {
-	items := detectHPANeedsAttentionSignals(time.Now(), "app", dashboardSnapshotSet{
-		hpasOK: true,
-		hpas: HPAsSnapshot{Items: []dto.HorizontalPodAutoscalerDTO{{
-			Name:             "api",
-			Namespace:        "app",
-			MinReplicas:      1,
-			MaxReplicas:      1,
-			CurrentReplicas:  1,
-			DesiredReplicas:  1,
-			NeedsAttention:   true,
-			AttentionReasons: []string{"replicas are pinned at maxReplicas"},
-		}}},
-	})
-	if len(items) != 1 {
-		t.Fatalf("expected one HPA signal, got %d", len(items))
+func TestHPALegacySnapshotRowsRegistryAndFallbackAgree(t *testing.T) {
+	const payload = `{"Meta":{"ObservedAt":"2025-01-01T00:00:00Z"},"Items":[
+		{"name":"steady","scaleTargetRef":{"kind":"Deployment","name":"api"},"minReplicas":1,"maxReplicas":1,"currentReplicas":1,"desiredReplicas":1,"healthBucket":"degraded","needsAttention":true,"attentionReasons":["replicas are pinned at maxReplicas"]},
+		{"name":"limited","scaleTargetRef":{"kind":"Deployment","name":"api"},"maxReplicas":4,"currentReplicas":3,"desiredReplicas":4,"conditions":[{"type":"ScalingLimited","status":"True","reason":"TooManyReplicas"}]},
+		{"name":"metric","scaleTargetRef":{"kind":"Deployment","name":"api"},"maxReplicas":2,"currentReplicas":2,"desiredReplicas":2,"needsAttention":true,"attentionReasons":["replicas are pinned at maxReplicas","scaling is inactive: FailedGetResourceMetric"],"conditions":[{"type":"ScalingActive","status":"False","reason":"FailedGetResourceMetric"}]}
+	]}`
+	plane := &clusterPlane{hpaStore: newNamespacedSnapshotStore[HPAsSnapshot]()}
+	if err := hydratePersistedNamespacedSnapshotInto(&plane.hpaStore, "apps", []byte(payload), 0); err != nil {
+		t.Fatal(err)
 	}
-	if items[0].Severity != "low" {
-		t.Fatalf("expected pinned max to be low severity, got %+v", items[0])
+	snap, ok := peekNamespacedSnapshot(&plane.hpaStore, "apps")
+	if !ok || len(snap.Items) != 3 {
+		t.Fatalf("missing hydrated HPAs: %+v", snap)
 	}
-}
-
-func TestDetectHPASignalsFailuresStayMediumSeverity(t *testing.T) {
-	items := detectHPANeedsAttentionSignals(time.Now(), "app", dashboardSnapshotSet{
-		hpasOK: true,
-		hpas: HPAsSnapshot{Items: []dto.HorizontalPodAutoscalerDTO{{
-			Name:             "api",
-			Namespace:        "app",
-			MinReplicas:      2,
-			MaxReplicas:      5,
-			CurrentReplicas:  1,
-			DesiredReplicas:  2,
-			NeedsAttention:   true,
-			AttentionReasons: []string{"current replicas are below minReplicas"},
-		}}},
-	})
-	if len(items) != 1 {
-		t.Fatalf("expected one HPA signal, got %d", len(items))
+	registered := map[string][]ClusterDashboardSignal{}
+	for _, signal := range detectDashboardSignals(time.Now(), "apps", dashboardSnapshotSet{hpas: snap, hpasOK: true}) {
+		if signal.SignalType == "hpa_needs_attention" {
+			registered[signal.Name] = append(registered[signal.Name], signal)
+		}
 	}
-	if items[0].Severity != "medium" {
-		t.Fatalf("expected HPA failure to be medium severity, got %+v", items[0])
+	want := map[string]string{"steady": "", "limited": "scale-up limited by maxReplicas: TooManyReplicas", "metric": "scaling is inactive: FailedGetResourceMetric"}
+	for _, row := range EnrichHorizontalPodAutoscalerListItemsForAPI(snap.Items) {
+		reason := want[row.Name]
+		signals := registered[row.Name]
+		fallback := fallbackNamespaceSignals(time.Now(), "apps", "HorizontalPodAutoscaler", row.Name, plane)
+		if reason == "" {
+			if row.NeedsAttention || len(row.AttentionReasons) != 0 || row.ListStatus != "healthy" || row.ListSignalSeverity != listSignalOK || row.ListSignalCount != 0 || len(signals) != 0 || len(fallback) != 0 {
+				t.Fatalf("unexpected attention: row=%+v registry=%+v fallback=%+v", row, signals, fallback)
+			}
+			continue
+		}
+		if !row.NeedsAttention || len(row.AttentionReasons) != 1 || row.AttentionReasons[0] != reason || row.ListStatus != "degraded" || row.ListSignalSeverity != "medium" || row.ListSignalCount != 1 || len(signals) != 1 || signals[0].Severity != row.ListSignalSeverity || signals[0].ActualData != reason || len(fallback) != 1 || fallback[0].Severity != row.ListSignalSeverity || fallback[0].Reason != reason {
+			t.Fatalf("want %q: row=%+v registry=%+v fallback=%+v", reason, row, signals, fallback)
+		}
 	}
 }
 
@@ -518,8 +511,8 @@ func TestServiceSelectorEvidenceSeparatesNoMatchFromNoReadyEndpoints(t *testing.
 			return value
 		}(),
 	} {
-		if got := detectServiceConnectivitySignals(time.Now(), "apps", candidate); len(got) != 0 {
-			t.Fatalf("%s emitted connectivity signal: %+v", name, got)
+		if got := detectServiceConnectivitySignals(time.Now(), "apps", candidate); len(got) != 1 || got[0].SignalType != "service_no_ready_endpoints" || strings.Contains(got[0].ActualData, "Pods") {
+			t.Fatalf("%s should report only the independently observed empty endpoints: %+v", name, got)
 		}
 	}
 }

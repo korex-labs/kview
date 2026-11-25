@@ -65,8 +65,8 @@ type canonicalSourceEvidence struct {
 // node placement. Active population continues to use the Dashboard unchanged.
 var canonicalDependencyKinds = map[string]string{
 	"scheduleCronJob": "ScheduleCronJob", "scheduleJob": "ScheduleJob",
-	"podSelectorEvidence": "PodSelectorEvidence",
-	"pods":                "Pod", "deps": "Deployment", "ds": "DaemonSet", "sts": "StatefulSet", "rs": "ReplicaSet", "jobs": "Job", "cjs": "CronJob", "hpas": "HorizontalPodAutoscaler", "svcs": "Service", "ings": "Ingress", "pvcs": "PersistentVolumeClaim", "pvs": "PersistentVolume", "cms": "ConfigMap", "secs": "Secret", "sas": "ServiceAccount", "roles": "Role", "roleBindings": "RoleBinding", "helm": "HelmRelease", "quotas": "ResourceQuota", "podMetrics": "PodMetrics",
+	"podSelectorEvidence": "PodSelectorEvidence", "endpointEvidence": "EndpointEvidence", "backendEvidence": "BackendEvidence", "portEvidence": "PortEvidence",
+	"pods": "Pod", "deps": "Deployment", "ds": "DaemonSet", "sts": "StatefulSet", "rs": "ReplicaSet", "jobs": "Job", "cjs": "CronJob", "hpas": "HorizontalPodAutoscaler", "svcs": "Service", "ings": "Ingress", "pvcs": "PersistentVolumeClaim", "pvs": "PersistentVolume", "cms": "ConfigMap", "secs": "Secret", "sas": "ServiceAccount", "roles": "Role", "roleBindings": "RoleBinding", "helm": "HelmRelease", "quotas": "ResourceQuota", "podMetrics": "PodMetrics",
 }
 
 func (projection canonicalDashboardProjection) domainEvidence(ns, rule string) canonicalSourceEvidence {
@@ -243,6 +243,19 @@ func (m *manager) canonicalDashboardSignals(p *clusterPlane, _ NamespaceSnapshot
 			canonicalSnapshotIdentity(&out, s.hpas, s.hpasOK, ns, "HorizontalPodAutoscaler")
 			canonicalSnapshotIdentity(&out, s.svcs, s.svcsOK, ns, "Service")
 			canonicalSnapshotIdentity(&out, s.ings, s.ingsOK, ns, "Ingress")
+			// Successful primary LISTs do not prove auxiliary endpoint, port or route observation.
+			connectivitySource := func(source, dest string, partial bool) {
+				e := out.sources[canonicalKey(ns, source)]
+				if partial {
+					e.known, e.priorComplete, e.status = false, false, "source-partial"
+				}
+				out.sources[canonicalKey(ns, dest)] = e
+			}
+			connectivitySource("Service", "EndpointEvidence", slices.ContainsFunc(s.svcs.Items, func(v dto.ServiceListItemDTO) bool {
+				return v.Type != "ExternalName" && v.EndpointCoverage != "complete"
+			}))
+			connectivitySource("Service", "PortEvidence", slices.ContainsFunc(s.svcs.Items, func(v dto.ServiceListItemDTO) bool { return !v.PortsObserved }))
+			connectivitySource("Ingress", "BackendEvidence", slices.ContainsFunc(s.ings.Items, func(v dto.IngressListItemDTO) bool { return !v.BackendsObserved }))
 			canonicalSnapshotIdentity(&out, s.pvcs, s.pvcsOK, ns, "PersistentVolumeClaim")
 			canonicalSnapshotIdentity(&out, s.pvs, s.pvsOK, "", "PersistentVolume")
 			canonicalSnapshotIdentity(&out, s.cms, s.cmsOK, ns, "ConfigMap")

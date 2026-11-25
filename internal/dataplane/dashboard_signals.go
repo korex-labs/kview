@@ -69,6 +69,11 @@ func (s *dashboardSignalStore) Add(items ...ClusterDashboardSignal) {
 			continue
 		}
 		s.byResource[key] = append(s.byResource[key], item)
+		for _, ingress := range item.affectedIngresses {
+			related := key
+			related.kind, related.name = "Ingress", ingress
+			s.byResource[related] = append(s.byResource[related], item)
+		}
 	}
 }
 
@@ -223,7 +228,7 @@ func applySignalPolicy(items []ClusterDashboardSignal, policy DataplanePolicy, c
 		item.SignalPriority = effective.priority
 		out = append(out, item)
 	}
-	return out
+	return groupBackendIssues(out)
 }
 
 // ApplySignalPolicy applies the active global/context signal overrides to
@@ -430,7 +435,7 @@ var dashboardSignalDefinitions = map[string]dashboardSignalDefinition{
 		FilterLabel:     "HPA scaling issue",
 		SummaryCounter:  "hpa_warnings",
 		CalculatedData:  "HPA status condition or replica bounds need attention",
-		LikelyCause:     "The autoscaler may be unable to read metrics, unable to reach its scale target, pinned at maxReplicas, or below minReplicas.",
+		LikelyCause:     "The autoscaler may be unable to read metrics, unable to reach its scale target, limited by maxReplicas during scale-up, or below minReplicas.",
 		SuggestedAction: "Inspect HPA conditions, metric targets, and the referenced workload. Check metrics-server/custom metrics health before changing replica bounds.",
 		Priority:        4,
 	},
@@ -490,7 +495,7 @@ var dashboardSignalDefinitions = map[string]dashboardSignalDefinition{
 		FilterLabel:     "No ready endpoints",
 		SummaryCounter:  "service_warnings",
 		CalculatedData:  "0 ready endpoints",
-		LikelyCause:     "The service selector may not match any ready pods, or all selected pods are currently not ready.",
+		LikelyCause:     "No ready address was observed for this Service.",
 		SuggestedAction: "Inspect the service endpoints and selector labels, then open the selected workloads or pods to restore ready backends.",
 		Priority:        6,
 	},
@@ -500,8 +505,8 @@ var dashboardSignalDefinitions = map[string]dashboardSignalDefinition{
 		FilterLabel:     "No matching cached Pods",
 		SummaryCounter:  "service_warnings",
 		CalculatedData:  "Service selector matches 0 cached Pods with complete Pod coverage",
-		LikelyCause:     "The Service selector labels likely differ from the labels on the intended workload Pods.",
-		SuggestedAction: "Compare the Service selector with workload template and Pod labels, then correct the selector or labels.",
+		LikelyCause:     "No observed Pod matches the Service selector.",
+		SuggestedAction: "Compare the Service selector with the observed Pod labels.",
 		Priority:        6,
 	},
 	"ingress_pending_address": {
@@ -550,7 +555,7 @@ var dashboardSignalDefinitions = map[string]dashboardSignalDefinition{
 		FilterLabel:     "Backend has no ready endpoints",
 		SummaryCounter:  "ingress_warnings",
 		CalculatedData:  "backend Service has 0 ready endpoints with complete EndpointSlice observation",
-		LikelyCause:     "The backend Service exists and exposes the requested port, but its selected workloads are absent or not ready.",
+		LikelyCause:     "The referenced Service port exists, but no ready endpoint address was observed.",
 		SuggestedAction: "Inspect the backend Service selector, Pods, workloads, and EndpointSlices to restore ready endpoints.",
 		Priority:        4,
 	},

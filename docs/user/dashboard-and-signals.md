@@ -384,9 +384,16 @@ failures. A Service selector mismatch requires complete cached Pod label
 coverage. A no-ready-endpoints signal requires a successful EndpointSlice
 observation. Ingress backend checks require complete cached Service coverage and
 distinguish a missing Service, a missing named or numeric Service port, and a
-backend with no ready endpoints. **Actual data** shows the selector or Ingress
-route and backend identity; **Calculated data** shows the cache coverage and
-matching/endpoint result used for the diagnosis.
+backend with no ready endpoints. A Service with both ready and unready endpoints
+is not reported as having none ready. Routes affected by the same backend are
+grouped by Service, with a total and up to five examples. No published endpoints
+is different from published endpoints that are all unready; neither observation
+alone identifies a failing readiness probe.
+
+An HPA at its maximum replica count is not by itself a scaling issue, even when
+both limits are one. An upper-limit signal requires the controller to report
+`ScalingLimited=True` with `TooManyReplicas`. Metric and scale-target failures
+are reported independently.
 
 Per-signal exclusion rules in **Settings → Dataplane → Signals** can suppress
 known noisy resources by name, namespace, label, or annotation. Suppression is
