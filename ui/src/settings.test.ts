@@ -418,7 +418,7 @@ describe("user settings", () => {
         columnVisibilityModel: {},
         columnWidths: {},
         dashboardSnapshot: {
-          signalFilter: "severity:high",
+          signalFilter: "severity:high,namespace:prod",
           signalFilters: ["severity:high", "namespace:prod"],
           signalsQuery: "api",
           signalsSort: "last_seen_desc",

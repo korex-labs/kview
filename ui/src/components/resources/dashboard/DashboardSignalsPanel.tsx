@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Box,
   Button,
@@ -13,7 +13,6 @@ import {
   TablePagination,
   TableRow,
   TableSortLabel,
-  TextField,
   Typography,
 } from "@mui/material";
 import SearchOutlinedIcon from "@mui/icons-material/SearchOutlined";
@@ -24,7 +23,7 @@ import type {
   DashboardSignalsPanel as DashboardSignalsPanelData,
 } from "../../../types/api";
 import InfoHint from "../../shared/InfoHint";
-import ScopedCountChip, { activeChipSx } from "../../shared/ScopedCountChip";
+import ScopedCountChip from "../../shared/ScopedCountChip";
 import StatusChip from "../../shared/StatusChip";
 import OverflowTooltip from "../../shared/OverflowTooltip";
 import SignalActions from "../../shared/SignalActions";
@@ -39,8 +38,7 @@ import {
   signalSeverityColor,
 } from "../../shared/signalFormat";
 import type { InspectTarget } from "./dashboardTypes";
-import type { SxProps, Theme } from "@mui/material/styles";
-import { getDashboardSignalFilterCategoryPolicy } from "../../../utils/k8sResources";
+import SignalFilterToolbar from "./SignalFilterToolbar";
 import type { ListResourceKey } from "../../../utils/k8sResources";
 import { useActiveContext } from "../../../activeContext";
 import { dispatchApplyFocusedResourceView } from "../../../focusedResourceViews";
@@ -152,6 +150,8 @@ function signalHasFocusHint(signal: DashboardSignalItem): signal is DashboardSig
 function signalFilterLabel(filter: string): string {
   if (isTagSignalFilter(filter)) return filter.slice(4);
   switch (filter) {
+    case "namespace_recent:all": return "Recent: All";
+    case "namespace_favourite:all": return "Favourites: All";
     case "top": return "Top priority";
     case "newest": return "Newest";
     case "open": return "Open";
@@ -165,57 +165,6 @@ function signalFilterLabel(filter: string): string {
       if (filter.startsWith("namespace:")) return filter.slice(10);
       return compactKindLabel(filter);
   }
-}
-
-function signalFilterGroupLabel(category?: string): string {
-  return getDashboardSignalFilterCategoryPolicy(category).label;
-}
-
-function signalFilterGroupOrder(category?: string): number {
-  return getDashboardSignalFilterCategoryPolicy(category).order;
-}
-
-function groupedSignalFilters(
-  filters: DashboardSignalFilter[],
-): Array<{ category: string; label: string; filters: DashboardSignalFilter[] }> {
-  const byCategory = new Map<string, DashboardSignalFilter[]>();
-  for (const filter of filters) {
-    const category = filter.category || "other";
-    byCategory.set(category, [...(byCategory.get(category) || []), filter]);
-  }
-  return Array.from(byCategory.entries())
-    .sort(([a], [b]) => signalFilterGroupOrder(a) - signalFilterGroupOrder(b))
-    .map(([category, items]) => ({ category, label: signalFilterGroupLabel(category), filters: items }));
-}
-
-function signalFilterColor(filter: DashboardSignalFilter): "error" | "warning" | "info" | "default" {
-  if (filter.count <= 0) return "default";
-  if (filter.severity === "high") return "error";
-  if (filter.severity === "medium") return "warning";
-  if (filter.severity === "low") return "info";
-  return "default";
-}
-
-function signalFilterSeverityRow(filter: DashboardSignalFilter): "high" | "medium" | "low" {
-  if (filter.severity === "high") return "high";
-  if (filter.severity === "medium") return "medium";
-  return "low";
-}
-
-function signalFilterRows(filters: DashboardSignalFilter[]): DashboardSignalFilter[][] {
-  const rows: Record<"high" | "medium" | "low", DashboardSignalFilter[]> = {
-    high: [],
-    medium: [],
-    low: [],
-  };
-  for (const filter of filters) {
-    rows[signalFilterSeverityRow(filter)].push(filter);
-  }
-  return [rows.high, rows.medium, rows.low].filter((row) => row.length > 0);
-}
-
-function hideSignalFilterWhenZero(filter: DashboardSignalFilter): boolean {
-  return filter.category === "signal_type" || filter.category === "kind" || filter.category === "namespace";
 }
 
 function fallbackSignalFilters(panel: DashboardSignalsPanelData | undefined, topCount: number): DashboardSignalFilter[] {
@@ -262,62 +211,6 @@ const signalTableSx = {
     fontWeight: 700,
   },
 };
-
-const filterMeasureSx = {
-  position: "absolute",
-  top: 0,
-  left: 0,
-  width: "100%",
-  height: 0,
-  overflow: "hidden",
-  visibility: "hidden",
-  pointerEvents: "none",
-  display: "flex",
-  flexWrap: "nowrap",
-  gap: 0.75,
-};
-
-const filterFlatRowsSx = {
-  display: "flex",
-  flexWrap: "nowrap",
-  gap: 0.75,
-  maxWidth: "100%",
-  overflow: "hidden",
-};
-
-const filterSplitRowsSx = {
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "stretch",
-  gap: 0.75,
-};
-
-const filterRowSx = {
-  display: "flex",
-  flexWrap: "wrap",
-  gap: 0.75,
-  maxWidth: "100%",
-};
-
-const compactFilterGridSx = {
-  display: "grid",
-  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), max-content))",
-  alignItems: "start",
-  columnGap: 2,
-  rowGap: 1,
-  maxWidth: "100%",
-};
-
-const filterGroupsSx = {
-  display: "flex",
-  flexDirection: "column",
-  gap: 1,
-};
-
-const filterChipSx = {
-  flexShrink: 0,
-  maxWidth: { xs: "100%", sm: "none" },
-} satisfies SxProps<Theme>;
 
 const statusCellSx = { pl: 0, width: 212, whiteSpace: "nowrap" };
 const kindCellSx = { width: { xs: 116, lg: 132, xl: 148 } };
@@ -377,128 +270,6 @@ function derivedFilterMatches(row: DerivedSignalRow, filter: string): boolean {
   }
 }
 
-function FilterChip({
-  filter,
-  label,
-  count,
-  color = "default",
-  customColor,
-  hideWhenZero = false,
-  selected,
-  onSelect,
-}: {
-  filter: string;
-  label?: string;
-  count: number;
-  color?: "error" | "warning" | "info" | "default";
-  customColor?: string;
-  hideWhenZero?: boolean;
-  selected: boolean;
-  onSelect: (filter: string) => void;
-}) {
-  if (hideWhenZero && count <= 0 && !selected) return null;
-  const customSx = /^#[0-9a-fA-F]{6}$/.test(customColor || "")
-    ? {
-        "--scoped-chip-bg": `${customColor}22`,
-        "--scoped-chip-fg": customColor,
-        "--scoped-chip-border": `${customColor}99`,
-        ...(selected ? { border: `2px solid ${customColor}` } : {}),
-      }
-    : {};
-  const sx = selected ? { ...filterChipSx, ...activeChipSx(color), ...customSx } : { ...filterChipSx, ...customSx };
-  return (
-    <ScopedCountChip
-      size="small"
-      color={color}
-      variant={selected ? "filled" : "outlined"}
-      label={label || signalFilterLabel(filter)}
-      count={count}
-      onClick={() => onSelect(filter)}
-      sx={sx}
-    />
-  );
-}
-
-function SignalFilterGroup({
-  category,
-  label,
-  filters,
-  selectedFilters,
-  combinedMode,
-  onSelect,
-}: {
-  category: string;
-  label: string;
-  filters: DashboardSignalFilter[];
-  selectedFilters: string[];
-  combinedMode: boolean;
-  onSelect: (filter: string) => void;
-}) {
-  const measureRef = useRef<HTMLDivElement | null>(null);
-  const [splitBySeverity, setSplitBySeverity] = useState(false);
-
-  useLayoutEffect(() => {
-    const node = measureRef.current;
-    if (!node) return;
-
-    const updateSplit = () => {
-      setSplitBySeverity(node.scrollWidth > node.clientWidth + 1);
-    };
-
-    updateSplit();
-
-    if (typeof ResizeObserver === "undefined") {
-      window.addEventListener("resize", updateSplit);
-      return () => window.removeEventListener("resize", updateSplit);
-    }
-
-    const resizeObserver = new ResizeObserver(updateSplit);
-    resizeObserver.observe(node);
-    return () => resizeObserver.disconnect();
-  }, [filters, selectedFilters]);
-
-  const renderFilter = (filter: DashboardSignalFilter) => {
-    const selected = selectedFilters.includes(filter.id);
-    return (
-      <FilterChip
-        key={filter.id}
-        filter={filter.id}
-        label={filter.label}
-        count={filter.count}
-        color={signalFilterColor(filter)}
-        customColor={filter.color}
-        hideWhenZero={hideSignalFilterWhenZero(filter) || (combinedMode && filter.category !== "tag" && filter.count <= 0)}
-        selected={selected}
-        onSelect={onSelect}
-      />
-    );
-  };
-
-  return (
-    <Box sx={{ position: "relative" }}>
-      <Typography variant="caption" color="text.secondary" sx={{ display: "block",  mb: 0.5  }}>
-        {label}
-      </Typography>
-      <Box ref={measureRef} aria-hidden="true" sx={filterMeasureSx}>
-        {filters.map(renderFilter)}
-      </Box>
-      {splitBySeverity ? (
-        <Box sx={filterSplitRowsSx}>
-          {signalFilterRows(filters).map((row) => (
-            <Box key={`${category}-${signalFilterSeverityRow(row[0])}`} sx={filterRowSx}>
-              {row.map(renderFilter)}
-            </Box>
-          ))}
-        </Box>
-      ) : (
-        <Box sx={filterFlatRowsSx}>
-          {filters.map(renderFilter)}
-        </Box>
-      )}
-    </Box>
-  );
-}
-
 // ---- exported component --------------------------------------------------
 
 type Props = {
@@ -519,6 +290,7 @@ type Props = {
   restartElevatedThreshold?: number;
   onInspect: (target: InspectTarget) => void;
   derived?: DerivedData;
+  facetsStale?: boolean;
   loading?: boolean;
 };
 
@@ -539,6 +311,7 @@ export default function DashboardSignalsPanel({
   onSignalsRowsPerPageChange,
   onInspect,
   derived,
+  facetsStale = false,
   loading = false,
 }: Props) {
   const activeContext = useActiveContext();
@@ -652,9 +425,6 @@ export default function DashboardSignalsPanel({
         ]
       : []),
   ];
-  const filterGroups = groupedSignalFilters(quickFilters);
-  const compactFilterGroups = filterGroups.filter((group) => getDashboardSignalFilterCategoryPolicy(group.category).compact);
-  const stackedFilterGroups = filterGroups.filter((group) => !getDashboardSignalFilterCategoryPolicy(group.category).compact);
   const selectedFilterLabel =
     activeDirectSignalFilters.length > 0
       ? activeDirectSignalFilters
@@ -671,7 +441,7 @@ export default function DashboardSignalsPanel({
         <InfoHint
           title={
             signalPanel?.note ||
-            "Click a chip to filter the list. Top priority is capped; category chips show all matching cached-scope signals."
+            "Choose a filter to narrow the list. Top priority is capped; category counts reflect matching cached-scope signals."
           }
         />
         {suppressedTotal > 0 ? (
@@ -690,53 +460,11 @@ export default function DashboardSignalsPanel({
         ) : null}
       </Box>
 
-      <Box sx={sectionSx}>
-        <Typography variant="caption" color="text.secondary" sx={{ display: "block",  mb: 1  }}>
-          Filter direct and derived cached-scope signals by severity, kind, signal, namespace, or derived source.
-        </Typography>
-        <Box sx={filterGroupsSx}>
-          {compactFilterGroups.length > 0 ? (
-            <Box sx={compactFilterGridSx}>
-              {compactFilterGroups.map((group) => (
-                <SignalFilterGroup
-                  key={group.category}
-                  category={group.category}
-                  label={group.label}
-                  filters={group.filters}
-                  selectedFilters={selectedSignalFilters}
-                  combinedMode={combinedSignalFilters && !derivedFilter}
-                  onSelect={onSignalFilterChange}
-                />
-              ))}
-            </Box>
-          ) : null}
-          {stackedFilterGroups.map((group) => (
-            <SignalFilterGroup
-              key={group.category}
-              category={group.category}
-              label={group.label}
-              filters={group.filters}
-              selectedFilters={selectedSignalFilters}
-              combinedMode={combinedSignalFilters && !derivedFilter}
-              onSelect={onSignalFilterChange}
-            />
-          ))}
-        </Box>
-      </Box>
-
       <Box sx={{ ...sectionSx, flex: 1 }}>
-        <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, mb: 1 }}>
-          <TextField
-            size="small"
-            label="Search signals"
-            value={signalsQuery}
-            onChange={(e) => {
-              onSignalsQueryChange(e.target.value);
-              onSignalsPageChange(0);
-            }}
-            placeholder="name, kind, namespace..."
-            sx={{ minWidth: { xs: "100%", sm: 280 } }}
-          />
+        <SignalFilterToolbar facetsStale={facetsStale} filters={quickFilters} selected={selectedSignalFilters}
+          combined={combinedSignalFilters} labelFor={signalFilterLabel} onSelect={onSignalFilterChange}
+          query={signalsQuery} onQuery={query => { onSignalsQueryChange(query); onSignalsPageChange(0); }} />
+        <Box sx={{ my: 1 }}>
           <Typography variant="caption" color="text.secondary" sx={{ flex: 1 }}>
             {loading
               ? "Loading matching signals..."

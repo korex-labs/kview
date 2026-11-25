@@ -22,6 +22,7 @@ type Props = {
   signalsRowsPerPage: number;
   onSignalsRowsPerPageChange: (rows: number) => void;
   onInspect: (target: InspectTarget) => void;
+  facetsStale: boolean;
   loading: boolean;
 };
 
@@ -43,6 +44,7 @@ export default function DashboardSignalsTab({
   signalsRowsPerPage,
   onSignalsRowsPerPageChange,
   onInspect,
+  facetsStale,
   loading,
 }: Props) {
   const signalPanel = item.signals;
@@ -109,6 +111,7 @@ export default function DashboardSignalsTab({
         onSignalsRowsPerPageChange={onSignalsRowsPerPageChange}
         onInspect={onInspect}
         derived={item.derived}
+        facetsStale={facetsStale}
         loading={loading}
       />
     </>

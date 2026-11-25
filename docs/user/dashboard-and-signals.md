@@ -277,16 +277,24 @@ explicit checkbox change in the chosen settings scope controls consent.
 
 ## Main Controls
 
-- **Signal chips**: filter the signals table by priority, newest detections,
-  severity, acknowledgement state, tags, kind, signal, namespace, or
-  derived signal source.
+- **Signal filters**: use the High, Medium, and Low counters directly, or open
+  **Priority / source**, **Kind**, **Signal**, or **Namespace**. **More filters**
+  includes status and tags. On narrow screens, **Filters** holds the secondary
+  choices. Each chooser summarizes its active selection; open it to see all
+  selected values and their counts. Search inside a long chooser to find a
+  choice without changing the table search. Counts describe matching cached
+  signals across pages. In combined mode, facet counts respect the search and
+  filters in other groups, so you can see which choices still match. While
+  counts update, stale facet choices cannot be added. **More filters**
+  hides unselected status and tag options with zero matches; selected
+  options stay available to remove even when their count is zero.
   Common Kubernetes kinds use their established compact names in the dashboard,
   such as **HPA**, **PVC**, **PV**, and **SA**; filtering and navigation still use
   the canonical Kubernetes kind internally.
 - **Signal search**: narrows visible signals by text.
 - **Signal sorting**: changes signal order by priority, severity, resource, or
   seen timestamps.
-- **Saved view**: save and reapply the current dashboard signal chips, search
+- **Saved view**: save and reapply the current dashboard signal filters, search
   text, sort order, and rows per page from the dashboard header. Dashboard
   saved views live in the same saved-view collection as resource list views, so
   the selector can jump from the dashboard to a saved resource list and resource
@@ -311,25 +319,26 @@ explicit checkbox change in the chosen settings scope controls consent.
 
 ## Optional Behavior
 
-By default, selecting a signal chip replaces the active filter.
+By default, selecting a signal filter replaces the active filter.
 
-When **Combined dashboard signal filters** is enabled, non-derived signal chips
-can be selected together. kview sends the selected filters as one combined
-signal query and narrows the remaining chip choices to the matching signal set.
+When **Combined dashboard signal filters** is enabled, check or uncheck direct
+filters to update the table immediately. The chooser stays open; there is no
+Apply step. Multiple kinds, signal types, or namespace choices match **any**
+selection within that group, and selections across groups must **all** match.
 
-The **Top priority** chip follows the dashboard signal limit. The **Newest**
-chip follows the newest signal limit and shows the most recently detected
-signals first unless another signal sort is selected.
+Use **Priority / source** for **Top priority** (capped by the dashboard signal
+limit), **Newest** (capped by the newest signal limit), or available derived
+sources. Newest shows the most recently detected signals first unless another
+signal sort is selected.
 
-When **Dashboard favourite namespace filters** is enabled, the dashboard
-includes signal chips for namespaces marked as favourites in the active context.
+**Namespace** brings together top problem namespaces and, when enabled, the
+active context’s favourites and recently visited namespaces. A namespace in
+more than one list is a single choice. A star marks a favourite and a clock marks a recent namespace. **Favourites: All** and **Recent: All**
+select their respective sets, not every namespace.
 
-When **Dashboard recent namespace filters** is enabled, the dashboard includes
-signal chips for recently visited namespaces in the active context.
-
-When **Resource Tags** are enabled, the dashboard can include tag chips for
-tagged resources that have signals in the loaded signal set. Tag filtering is
-local to kview settings and never writes tags to Kubernetes resources.
+When **Resource Tags** are enabled, **More filters** includes tags for resources
+with signals in the loaded set. Tag filtering is local to kview settings and
+never writes tags to Kubernetes resources.
 
 Dashboard refresh cadence is configured under **Dataplane**. Wide and
 diagnostic dataplane profiles apply a minimum refresh floor so broad dashboard
@@ -341,7 +350,7 @@ a tag, or newest Helm-related signals. Use the save action to create or update
 a dashboard saved view in a dialog, the clear action to leave the selected saved
 view and reset dashboard signal controls, and the delete action to remove the
 selected dashboard saved view after confirmation. Broader dashboard policy, such as combined filter
-behavior, favourite and recent namespace chips, refresh cadence, and signal
+behavior, favourite and recent namespace choices, refresh cadence, and signal
 limits, remains normal Settings/Profile behavior.
 
 ## Signals

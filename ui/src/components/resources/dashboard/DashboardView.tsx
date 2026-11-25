@@ -1,3 +1,4 @@
+import { selectDashboardSignalFilter, normalizeSignalFilters } from "../../../dashboardSignalFilters";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
@@ -367,8 +368,6 @@ export default function DashboardView(props: Props) {
   const [signalsError, setSignalsError] = useState<DashboardTabError | null>(null);
   const [dataplaneError, setDataplaneError] = useState<DashboardTabError | null>(null);
   const [retryRevision, setRetryRevision] = useState(0);
-  const [signalFilter, setSignalFilter] = useState(initialSignalViewState.snapshot.signalFilter);
-  const [signalFilters, setSignalFilters] = useState<string[]>(initialSignalViewState.snapshot.signalFilters);
   const [signalsQuery, setSignalsQuery] = useState(initialSignalViewState.snapshot.signalsQuery);
   const [signalsSort, setSignalsSort] = useState(initialSignalViewState.snapshot.signalsSort);
   const [signalsPage, setSignalsPage] = useState(0);
@@ -394,11 +393,19 @@ export default function DashboardView(props: Props) {
   const dashboardRefreshSec = settings.dataplane.global.dashboard.refreshSec;
   const dashboardProfile = settings.dataplane.global.profile;
   const combinedSignalFilters = settings.appearance.dashboardCombinedSignalFilters;
+  const [signalFilters, setSignalFilters] = useState(() => combinedSignalFilters
+    ? initialSignalViewState.snapshot.signalFilters
+    : initialSignalViewState.snapshot.signalFilters.slice(0, 1));
+  const signalFilter = combinedSignalFilters ? signalFilters.join(",") : signalFilters[0];
   const resourceTagsSignature = settings.resourceTags.enabled ? JSON.stringify(settings.resourceTags) : "";
   const effectiveDashboardRefreshSec =
     dashboardRefreshSec > 0 && (dashboardProfile === "wide" || dashboardProfile === "diagnostic")
       ? Math.max(dashboardRefreshSec, DASHBOARD_PROFILE_REFRESH_FLOOR_SEC)
       : dashboardRefreshSec;
+  // Rows can stay visible during narrowing, but only matching facet counts are actionable.
+  const facetKey = JSON.stringify([signalFilter, combinedSignalFilters, signalsQuery, favouriteNamespaceFilterParam,
+    recentNamespaceFilterParam, resourceTagsSignature, signalExclusionsRevision, activeSignalSuppressionsRevision]);
+  const [acceptedFacetKey, setAcceptedFacetKey] = useState("");
   const deferredSignalsQuery = useDeferredValue(signalsQuery);
   const dashboardDataScope = `${activeContext || ""}:${props.token}`;
   const visibleSignalsData = signalsDataScope === dashboardDataScope ? signalsData : null;
@@ -437,8 +444,8 @@ export default function DashboardView(props: Props) {
     if (!snapshot) return;
     setActiveDashboardTab("signals");
     persistDashboardTab("signals");
-    setSignalFilter(snapshot.signalFilter);
-    setSignalFilters(snapshot.signalFilters);
+    const filters = normalizeSignalFilters(snapshot.signalFilters, snapshot.signalFilter);
+    setSignalFilters(combinedSignalFilters ? filters : filters.slice(0, 1));
     setSignalsQuery(snapshot.signalsQuery);
     setSignalsSort(snapshot.signalsSort);
     setSignalsRowsPerPage(snapshot.signalsRowsPerPage);
@@ -476,7 +483,6 @@ export default function DashboardView(props: Props) {
 
   const clearDashboardSignalProfile = () => {
     const defaults = defaultDashboardSignalViewSnapshot();
-    setSignalFilter(defaults.signalFilter);
     setSignalFilters(defaults.signalFilters);
     setSignalsQuery(defaults.signalsQuery);
     setSignalsSort(defaults.signalsSort);
@@ -555,6 +561,7 @@ export default function DashboardView(props: Props) {
       if (tab === "signals") {
         setSignalsData(response as ApiDashboardSignalsResponse | null);
         setSignalsDataScope(loadScope);
+        setAcceptedFacetKey(response ? facetKey : "");
       } else {
         setDataplaneData(response as ApiDashboardDataplaneResponse | null);
         setDataplaneDataScope(loadScope);
@@ -589,9 +596,8 @@ export default function DashboardView(props: Props) {
         setTabData(null);
       }
       try {
-        const requestedSignalFilters = combinedSignalFilters ? signalFilters : [signalFilter];
         const params = new URLSearchParams({
-          signalsFilter: requestedSignalFilters.join(","),
+          signalsFilter: signalFilter,
           signalsQ: deferredSignalsQuery,
           signalsSort,
           signalsOffset: String(signalsPage * signalsRowsPerPage),
@@ -714,11 +720,11 @@ export default function DashboardView(props: Props) {
     activeDashboardTab,
     effectiveDashboardRefreshSec,
     deferredSignalsQuery,
+    facetKey,
     dashboardViewReady,
     health,
     pageVisible,
     signalFilter,
-    signalFilters,
     combinedSignalFilters,
     signalsSort,
     signalsPage,
@@ -735,30 +741,18 @@ export default function DashboardView(props: Props) {
   ]);
 
   const selectSignalFilter = (filter: string) => {
-    const isDerived = filter.startsWith("derived");
-    const nextFilters = combinedSignalFilters && !isDerived
-      ? signalFilters.includes(filter)
-        ? signalFilters.filter((item) => item !== filter)
-        : [...signalFilters.filter((item) => item !== "top" && !item.startsWith("derived")), filter]
-      : [filter];
-    const normalizedFilters = nextFilters.length > 0 ? nextFilters : ["top"];
-    const nextFilter = normalizedFilters.join(",");
-    if (nextFilter !== signalFilter) setSignalsLoading(true);
-    setSignalFilters(normalizedFilters);
-    setSignalFilter(combinedSignalFilters && !isDerived ? nextFilter : filter);
+    const filters = selectDashboardSignalFilter(signalFilters, filter, combinedSignalFilters);
+    if (filters.join(",") !== signalFilter) setSignalsLoading(true);
+    setSignalFilters(filters);
     setSignalsPage(0);
   };
 
   useEffect(() => {
-    if (combinedSignalFilters) return;
-    const firstFilter = signalFilters[0] || signalFilter || "top";
-    if (signalFilter !== firstFilter) {
-      setSignalFilter(firstFilter);
+    if (!combinedSignalFilters && signalFilters.length > 1) {
+      setSignalFilters(signalFilters.slice(0, 1));
+      setSignalsPage(0);
     }
-    if (signalFilters.length !== 1 || signalFilters[0] !== firstFilter) {
-      setSignalFilters([firstFilter]);
-    }
-  }, [combinedSignalFilters, signalFilter, signalFilters]);
+  }, [combinedSignalFilters, signalFilters]);
 
   const retryActiveDashboardTab = () => {
     delete responseCacheRef.current[activeDashboardTab];
@@ -891,6 +885,7 @@ export default function DashboardView(props: Props) {
               signalsRowsPerPage={signalsRowsPerPage}
               onSignalsRowsPerPageChange={setSignalsRowsPerPage}
               onInspect={setInspectTarget}
+              facetsStale={acceptedFacetKey !== facetKey}
               loading={signalsLoading}
             />
           ) : null}

@@ -967,7 +967,7 @@ func TestSummarizeDashboardSignalsFiltersByAutoResourceTags(t *testing.T) {
 	}
 }
 
-func TestSummarizeDashboardSignalsCombinesFiltersAndNarrowsChips(t *testing.T) {
+func TestSummarizeDashboardSignalsCombinedOptionsRespectOtherDimensions(t *testing.T) {
 	summary := summarizeDashboardSignals([]ClusterDashboardSignal{
 		dashboardSignalItem("abnormal_job", "Job", "team-a", "api-migrate", "high", 95, "Job failed recently.", "high", "jobs"),
 		dashboardSignalItem("empty_secret", "Secret", "team-a", "empty-secret", "low", 35, "Secret has no data keys.", "high", "secrets"),
@@ -986,10 +986,67 @@ func TestSummarizeDashboardSignalsCombinesFiltersAndNarrowsChips(t *testing.T) {
 		t.Fatalf("expected high severity count to narrow to the combined match: %+v", summary.Filters)
 	}
 	if !dashboardSignalFilterExists(summary.Filters, "kind:Job", "Job", 1) {
-		t.Fatalf("expected Job kind count to narrow to the combined match: %+v", summary.Filters)
+		t.Fatalf("expected only the high Job in the option count: %+v", summary.Filters)
 	}
-	if dashboardSignalFilterExists(summary.Filters, "kind:Service", "Service", 1) {
-		t.Fatalf("did not expect nonmatching Service filter in narrowed filters: %+v", summary.Filters)
+	if dashboardSignalFilterExists(summary.Filters, "kind:Service", "Service", 1) || !dashboardSignalFilterExists(summary.Filters, "medium", "Medium severity", 1) {
+		t.Fatalf("expected no Service candidate but a medium Job alternative: %+v", summary.Filters)
+	}
+}
+
+func TestSummarizeDashboardSignalsContextualNamespaceCandidates(t *testing.T) {
+	signals := []ClusterDashboardSignal{
+		{Kind: "HelmRelease", Name: "sync-one", Namespace: "west", Severity: "high"},
+		{Kind: "HelmRelease", Name: "sync-two", Namespace: "east", Severity: "high", Acknowledged: true},
+		{Kind: "HelmRelease", Name: "other", Namespace: "hidden", Severity: "high"},
+		{Kind: "HelmRelease", Name: "sync-low", Namespace: "south", Severity: "low"},
+	}
+	// Fill the global top five with namespaces that do not match the kind.
+	for i := 0; i < 6; i++ {
+		signals = append(signals, ClusterDashboardSignal{Kind: "Job", Name: "sync-job", Namespace: fmt.Sprintf("aaa-%d", i), Severity: "high"})
+	}
+	opts := ClusterDashboardListOptions{SignalsCombined: true, SignalsFilter: "high,kind:HelmRelease", SignalsQuery: "SYNC", SignalsLimit: 1, SignalsOffset: 1, SignalsFavouriteNamespaces: []string{"west", "south"}, SignalsRecentNamespaces: []string{"east", "hidden"}, ResourceTags: ClusterDashboardResourceTagsOptions{Enabled: true, Context: "kind", InheritNamespaceTags: true, Definitions: []ClusterDashboardResourceTagDefinition{{ID: "tagged"}}, Assignments: map[string][]string{"kind/namespaces//west": {"tagged"}, "kind/namespaces//south": {"tagged"}}}}
+	got := summarizeDashboardSignals(signals, 1, opts)
+	if got.ItemsTotal != 2 || len(got.Items) != 1 || got.Total != len(signals) {
+		t.Fatalf("filtered page=%v total=%d global=%d", got.Items, got.ItemsTotal, got.Total)
+	}
+	if ids := dashboardSignalFilterIDsByCategory(got.Filters, "namespace"); !reflect.DeepEqual(ids, []string{"namespace:east", "namespace:west"}) {
+		t.Fatalf("namespace candidates: %v", ids)
+	}
+	for _, tc := range []struct {
+		id, label string
+		count     int
+	}{{"namespace_favourite:all", "All", 1}, {"namespace_recent:all", "All", 1}, {"namespace:south", "south", 0}, {"open", "Open", 1}, {"acknowledged", "Acknowledged", 1}, {"tag:tagged", "tagged", 1}} {
+		if !dashboardSignalFilterExists(got.Filters, tc.id, tc.label, tc.count) {
+			t.Errorf("missing contextual %s count %d", tc.id, tc.count)
+		}
+	}
+	opts.SignalsFilter += ",namespace:west,namespace:east"
+	opts.SignalsOffset = 0
+	opts.SignalsLimit = 10
+	got = summarizeDashboardSignals(signals, 1, opts)
+	if got.ItemsTotal != 2 || len(got.Items) != 2 || got.Items[0].Namespace == got.Items[1].Namespace {
+		t.Fatalf("OR page: %+v", got.Items)
+	}
+}
+
+func TestSummarizeDashboardSignalsCombinedDimensions(t *testing.T) {
+	signals := []ClusterDashboardSignal{
+		{Kind: "Pod", Name: "pod-a", Namespace: "a", SignalType: "restart", Severity: "high"},
+		{Kind: "Job", Name: "job-b", Namespace: "b", SignalType: "failed", Severity: "high"},
+		{Kind: "Job", Namespace: "a", SignalType: "failed", Severity: "low"},
+		{Kind: "Service", Namespace: "b", SignalType: "failed", Severity: "high"},
+		{Kind: "Pod", Namespace: "c", SignalType: "restart", Severity: "high"},
+		{Kind: "Job", Namespace: "b", SignalType: "other", Severity: "high"},
+	}
+	opts := ClusterDashboardListOptions{SignalsFilter: "kind:Pod,kind:Job,high,namespace:a,namespace:b,signal:restart,signal:failed", SignalsCombined: true, SignalsOffset: 1, SignalsLimit: 1}
+	got := summarizeDashboardSignals(signals, 1, opts)
+	if got.ItemsTotal != 2 || len(got.Items) != 1 || (got.Items[0].Name != "pod-a" && got.Items[0].Name != "job-b") || !dashboardSignalFilterExists(got.Filters, "high", "High severity", 2) {
+		t.Fatalf("unexpected filtered page or option count: %+v", got)
+	}
+	opts.SignalsCombined = false
+	got = summarizeDashboardSignals(signals, 1, opts)
+	if got.ItemsFilter != "kind:Pod" || got.ItemsTotal != 2 || got.Items[0].Kind != "Pod" {
+		t.Fatalf("single mode should apply only first filter: %+v", got)
 	}
 }
 

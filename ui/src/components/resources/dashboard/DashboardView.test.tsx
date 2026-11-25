@@ -25,12 +25,17 @@ vi.mock("./DashboardSignalsPanel", () => ({
   default: (props: {
     signalFilter: string;
     signalFilters: string[];
+    facetsStale: boolean;
+    onSignalsQueryChange: (query: string) => void;
+    signalPanel?: { total?: number };
     signalsQuery: string;
     signalsSort: string;
     signalsRowsPerPage: number;
   }) => (
     <div>
       Signals panel
+      <input aria-label="Dashboard query" value={props.signalsQuery} onChange={e => props.onSignalsQueryChange(e.target.value)} />
+      <span data-testid="facet-state">{props.facetsStale ? "stale" : props.signalPanel?.total}</span>
       <span data-testid="dashboard-signal-state">
         {JSON.stringify({
           signalFilter: props.signalFilter,
@@ -532,7 +537,31 @@ describe("DashboardView sections", () => {
     expect((document.getElementById("dashboard-panel-dataplane") as HTMLElement).hidden).toBe(false);
   }, 20_000);
 
-  it("opens Signals when applying a pending dashboard saved view", async () => {
+  it("only enables facets from the latest narrowing request", async () => {
+    const pending = new Map<string, (response: ApiDashboardClusterResponse) => void>();
+    apiGet.mockImplementation((path: string) => {
+      const query = new URL(path, "http://localhost").searchParams.get("signalsQ");
+      return query ? new Promise(resolve => pending.set(query, resolve)) : Promise.resolve(readyDashboardResponse());
+    });
+    renderDashboard();
+    const input = await screen.findByLabelText("Dashboard query");
+    for (const query of ["api", "api-red"]) {
+      fireEvent.change(input, { target: { value: query } });
+      await waitFor(() => expect(pending.has(query)).toBe(true));
+      expect(screen.getByTestId("facet-state").textContent).toBe("stale");
+    }
+    const latest = readyDashboardResponse();
+    latest.item!.signals!.total = 7;
+    await act(async () => pending.get("api-red")!(latest));
+    expect(screen.getByTestId("facet-state").textContent).toBe("7");
+    await act(async () => pending.get("api")!(readyDashboardResponse()));
+    expect(screen.getByTestId("facet-state").textContent).toBe("7");
+  });
+
+  it.each([false, true])("opens a pending multi-filter Saved View with combined mode %s", async (combined) => {
+    localStorage.setItem("kview:userSettings:v1", JSON.stringify({
+      v: 2, appearance: { dashboardCombinedSignalFilters: combined },
+    }));
     localStorage.setItem("kview:dashboardTab:v1", "dataplane");
     sessionStorage.setItem("kview:savedResourceView:pending", JSON.stringify({
       id: "pending-signals",
@@ -546,8 +575,8 @@ describe("DashboardView sections", () => {
       columnVisibilityModel: {},
       columnWidths: {},
       dashboardSnapshot: {
-        signalFilter: "severity:high",
-        signalFilters: ["severity:high"],
+        signalFilter: "kind:Pod",
+        signalFilters: ["kind:Pod", "kind:Job", "high"],
         signalsQuery: "api",
         signalsSort: "last_seen_desc",
         signalsRowsPerPage: 25,
@@ -560,7 +589,14 @@ describe("DashboardView sections", () => {
     await waitFor(() => expect(screen.getByRole("tab", { name: "Signals" }).getAttribute("aria-selected")).toBe("true"));
     expect(screen.getByText("Signals panel")).toBeTruthy();
     expect(apiGet).toHaveBeenCalledTimes(1);
-    expect(String(apiGet.mock.calls[0][0])).toContain("/api/dashboard/signals?");
+    const params = new URL(String(apiGet.mock.calls[0][0]), "http://localhost").searchParams;
+    const filters = combined ? ["kind:Pod", "kind:Job", "high"] : ["kind:Pod"];
+    expect(params.get("signalsFilter")).toBe(filters.join(","));
+    expect(params.get("signalsCombined")).toBe(combined ? "true" : null);
+    expect(params.get("signalsOffset")).toBe("0");
+    expect(JSON.parse(screen.getByTestId("dashboard-signal-state").textContent || "{}")).toMatchObject({
+      signalFilter: filters.join(","), signalFilters: filters,
+    });
     expect(localStorage.getItem("kview:dashboardTab:v1")).toBe("signals");
     expect(sessionStorage.getItem("kview:savedResourceView:pending")).toBeNull();
   }, 20_000);
