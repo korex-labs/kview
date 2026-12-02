@@ -233,7 +233,10 @@ To check collection after enabling:
 Open **Dashboard → History** to read stored history for the active context.
 Collection and identity consent default OFF. Open **Settings → Dataplane → History**
 and choose **Global defaults** or **This context**. Choose **History retention**
-(30 or 90 days), enable collection and **Enable signal history**. Changes autosave
+(30 or 90 days) and **Retained size (MiB)** (64–2048, default 256 per context),
+then enable collection and **Enable signal history**. The first limit reached
+bounds retained hours; discarded observations cannot be reconstructed. The size
+limit applies to retained payload, not the physical database file. Changes autosave
 and are read back before confirmation. Global edits affect inheritors; context edits
 override only changed fields. **Reset to global defaults** removes context overrides.
 New contexts inherit explicit global defaults. No config copying or restart is needed.

@@ -5,15 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	bolt "go.etcd.io/bbolt"
 	"time"
+
+	bolt "go.etcd.io/bbolt"
 )
 
 var trendBucket = []byte("signal-trends-v1")
 
 const trendStateMaxBytes = 8 << 20
 const trendHourMaxBytes = 2 << 20
-const trendRetainedMaxBytes = 64 << 20
+const trendRetainedMaxBytes = DefaultMaxRetainedMiB << 20
 
 // Account conservatively for strings, structs and query indexes, not just JSON.
 const trendQueryMemoryBudget = 32 << 20
@@ -36,6 +37,12 @@ func decodeTrend(v []byte, out any, limit int) error {
 // Prune commits independently of admission, so a full store can recover. No old
 // bucket is touched; logical accounting includes current compact evidence + hours.
 func (s *Store) pruneTrends(at time.Time) error {
+	if err := s.expireTrends(at); err != nil {
+		return err
+	}
+	return s.applyTrendBudget(s.managedContext)
+}
+func (s *Store) expireTrends(at time.Time) error {
 	return s.db.Update(func(tx *bolt.Tx) error {
 		root := tx.Bucket(trendBucket)
 		if root == nil {
@@ -52,8 +59,9 @@ func (s *Store) pruneTrends(at time.Time) error {
 				return nil
 			}
 			cutoff := stamp(at.Add(-time.Duration(s.retention) * 24 * time.Hour).Truncate(time.Hour).Unix())
+			before := retained
 			c := h.Cursor()
-			for key, value := c.First(); key != nil && bytes.Compare(key, cutoff) < 0; key, value = c.Next() {
+			for key, value := c.First(); key != nil && bytes.Compare(key, cutoff) < 0; key, value = c.First() {
 				retained -= int64(len(value))
 				if e := c.Delete(); e != nil {
 					return e
@@ -103,6 +111,14 @@ func (s *Store) pruneTrends(at time.Time) error {
 					return err
 				}
 			}
+			// Legacy contexts have no subtotal until their first budget operation.
+			if raw := b.Get(contextBytesKey); raw != nil && retained != before {
+				n := number(raw) + retained - before
+				if n < 0 {
+					return errors.New("invalid trend accounting")
+				}
+				return b.Put(contextBytesKey, stamp(n))
+			}
 			return nil
 		})
 		if returnErr != nil {
@@ -120,7 +136,7 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 	if e := batch.Validate(); e != nil {
 		return e
 	}
-	if e := s.pruneTrends(batch.At); e != nil {
+	if e := s.expireTrends(batch.At); e != nil {
 		return e
 	}
 	return s.db.Update(func(tx *bolt.Tx) error {
@@ -128,7 +144,8 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 		if root == nil || string(root.Get([]byte("schema"))) != "1" {
 			return errors.New("trends unavailable")
 		}
-		if e := historyDiskGuard(tx.Size()); e != nil {
+		freeBytes := int64(s.db.Stats().FreePageN) * int64(s.db.Info().PageSize)
+		if e := historyDiskGuard(tx.Size(), freeBytes, s.trendBudget()); e != nil {
 			return e
 		}
 		key := signalContextKey(batch.Context)
@@ -278,9 +295,18 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 		if len(current) > trendStateMaxBytes || len(payload) > trendHourMaxBytes {
 			return errors.New("trend payload cap")
 		}
-		retained := number(root.Get([]byte("bytes"))) + int64(len(current)-len(b.Get([]byte("current")))+len(payload)-len(h.Get(hk)))
-		if batch.FullProjection && retained > trendRetainedMaxBytes {
-			// The global retained-byte budget may have less headroom than
+		previous, e := contextRetainedBytes(b)
+		if e != nil {
+			return e
+		}
+		limit := s.trendBudget()
+		retained := previous + int64(len(current)-len(b.Get([]byte("current")))+len(payload)-len(h.Get(hk)))
+		retained, e = rotatePriorHours(h, hk, retained, limit)
+		if e != nil {
+			return e
+		}
+		if batch.FullProjection && retained > limit {
+			// The retained-byte budget may have less headroom than
 			// the per-context state budget. Drop comparators, never active rows.
 			for i := range next.Domains {
 				d := &next.Domains[i]
@@ -297,7 +323,7 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 		}
 		// Optional evidence uses only headroom left by the canonical append.
 		// Include its JSON field envelope in both exact budgets.
-		budget := min(int64(trendHourMaxBytes-len(payload)), int64(trendRetainedMaxBytes)-retained) - int64(len(`,"transitionEvidence":`))
+		budget := min(int64(trendHourMaxBytes-len(payload)), limit-retained) - int64(len(`,"transitionEvidence":`))
 		hour.TransitionEvidence = fitTransitionHour(evidence, int(budget))
 		if hour.TransitionEvidence != nil {
 			withEvidence, err := json.Marshal(hour)
@@ -314,12 +340,12 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 				return err
 			}
 			extra := int64(len(withObservations) - len(current))
-			if len(withObservations) <= trendStateMaxBytes && retained+extra <= trendRetainedMaxBytes {
+			if len(withObservations) <= trendStateMaxBytes && retained+extra <= limit {
 				current = withObservations
 				retained += extra
 			}
 		}
-		if retained < 0 || retained > trendRetainedMaxBytes {
+		if retained < 0 || retained > limit {
 			return errors.New("trend retained byte cap")
 		}
 		if e = b.Put([]byte("current"), current); e != nil {
@@ -328,7 +354,7 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 		if e = h.Put(hk, payload); e != nil {
 			return e
 		}
-		return root.Put([]byte("bytes"), stamp(retained))
+		return putContextBytes(root, b, previous, retained)
 	})
 }
 func (s *Store) QueryTrends(q TrendQuery) (TrendResponse, error) {

@@ -22,11 +22,14 @@ func TestHistoryDisabledAndCancellation(t *testing.T) {
 	source := &publicationCollectorSource{namespaces: []string{"alpha"}, active: map[string]bool{}, revision: map[string]uint64{}}
 	ctx, cancel := context.WithCancel(context.Background())
 	dir := filepath.Join(t.TempDir(), "history")
-	c, err := StartManaged(ctx, Config{Enabled: true, SignalHistory: true, SignalEpoch: "epoch", QueryContext: "synthetic-a", Directory: dir, RetentionDays: 30}, source)
+	c, err := StartManaged(ctx, Config{Enabled: true, SignalHistory: true, SignalEpoch: "epoch", QueryContext: "synthetic-a", Directory: dir, RetentionDays: 30, MaxRetainedMiB: 384}, source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
+	if c.store.trendBudget() != 384<<20 {
+		t.Fatal("collector ignored retained limit")
+	}
 	waitPublicationCollection(t, c, func(out TrendResponse) bool { return publicationHigh(out) == 0 })
 	cancel()
 	select {

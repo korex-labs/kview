@@ -337,6 +337,11 @@ changed fields. **Reset to global defaults** removes this context's overrides.
   signal population after Dashboard policy filters, including Node and namespace
   signals. Dataplane enrichment controls upstream cached data, not a separate
   History filter. History never makes additional Kubernetes reads.
+- **Retained size (MiB)** limits retained signal payload per context (default
+  256 MiB; whole numbers from 64 to 2048). Press Enter or leave the field to
+  save. The age or size limit can remove older hours, whichever is reached
+  first. Raising either limit cannot restore them. The database file includes
+  overhead and need not shrink when hours are removed.
 - Edits autosave after a short pause and confirm server readback. Rapid edits are
   serialized; conflicts keep your latest edits for explicit **Retry settings** or
   **Discard edits**. Opening the tab never saves, enables or resets consent.

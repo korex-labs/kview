@@ -35,6 +35,7 @@ it("autosaves two edits once, reads back exact context, and never sends identity
   const state = backend(); await mount();
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("button", { name: /Save history/ })).toBeNull();
+  expect(screen.queryByRole("spinbutton", { name: /Retained size/ })).toBeNull(); // Legacy server: no unsupported size edit.
   fireEvent.click(toggle());
   fireEvent.mouseDown(screen.getByRole("combobox", { name: /History retention/ }));
   fireEvent.click(screen.getByRole("option", { name: "90 days" }));
@@ -45,6 +46,18 @@ it("autosaves two edits once, reads back exact context, and never sends identity
   expect(fetchMock.mock.calls.every(([path, init]) => path === "/api/history/settings" && new Headers(init.headers).get("X-Kview-Context") === props.context)).toBe(true);
   expect(screen.queryByRole("checkbox", { name: /Include Node|Cluster aggregate/ })).toBeNull();
   expect(screen.getByText("Stores resource names, namespaces, UIDs, node membership and signal transitions on this server.")).toBeTruthy();
+});
+it.each(["global", "context"])("validates retained MiB and confirms only the size edit in %s scope", async scope => {
+  const state = settings(); Object.assign(state.global, { maxRetainedMiB: 256 }); Object.assign(state.policy, { maxRetainedMiB: 256 });
+  backend(state); await mount({ scope });
+  const input = screen.getByRole("spinbutton", { name: /Retained size/ }) as HTMLInputElement;
+  for (const value of ["", "63", "64.5", "2049"]) {
+    fireEvent.change(input, { target: { value } }); fireEvent.blur(input); await tick();
+    expect(input.getAttribute("aria-invalid")).toBe("true"); expect(posts()).toHaveLength(0);
+  }
+  fireEvent.change(input, { target: { value: "513" } }); fireEvent.blur(input); await tick();
+  expect(body()).toEqual({ scope, revision: 0, globalRevision: 0, maxRetainedMiB: 513 });
+  expect(input.value).toBe("513"); expect(onSaved).toHaveBeenCalledOnce();
 });
 it("coalesces rapid checkbox toggles without a redundant POST", async () => {
   backend(); await mount(); fireEvent.click(toggle()); fireEvent.click(toggle()); await tick(); expect(posts()).toHaveLength(0);

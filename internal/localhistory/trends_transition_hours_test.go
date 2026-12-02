@@ -235,7 +235,11 @@ func TestTransitionHoursLegacyOpenPruneAndAccounting(t *testing.T) {
 			var legacy []byte
 			if err := s.db.Update(func(tx *bolt.Tx) error {
 				root := tx.Bucket(trendBucket)
-				hours := root.Bucket(signalContextKey(b.Context)).Bucket([]byte("hours"))
+				contextBucket := root.Bucket(signalContextKey(b.Context))
+				if err := contextBucket.Delete(contextBytesKey); err != nil {
+					return err
+				} // pre-subtotal schema
+				hours := contextBucket.Bucket([]byte("hours"))
 				key := stamp(epoch.Unix())
 				old := hours.Get(key)
 				var h TrendHour

@@ -6,21 +6,24 @@ import { SettingField, SettingRow, SettingSection, ScopeTag } from "./shared";
 import SettingsIcon from "./SettingsIcon";
 import { apiGetWithContext, apiPostWithContext } from "../../api";
 
-type Values = { signalHistory: boolean; enabled: boolean; retentionDays: 30 | 90 };
+type Values = { signalHistory: boolean; enabled: boolean; retentionDays: 30 | 90; maxRetainedMiB?: number };
 type Policy = Values & { signalEpoch?: string; revision: number };
 type Settings = { collectionFailures?: { context: string; error: string; errorCode: string }[]; signalHistoryCapability?: { available: boolean }; context: string; policy: Policy; global: Values; globalRevision: number; override: Partial<Values>; editable: boolean; error: string; collector: { enabled: boolean } };
 type Scope = "global" | "context";
 type Props = { token: string; context: string; scope?: Scope; onSaved?: () => void };
-const fields = ["enabled", "signalHistory", "retentionDays"] as const;
+const fields = ["enabled", "signalHistory", "retentionDays", "maxRetainedMiB"] as const;
+function validSize(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 64 && value <= 2048;
+}
 function validValues(p: Values | undefined) {
-  return p && typeof p.enabled === "boolean" && typeof p.signalHistory === "boolean" && [30, 90].includes(p.retentionDays);
+  return p && typeof p.enabled === "boolean" && typeof p.signalHistory === "boolean" && [30, 90].includes(p.retentionDays) && (p.maxRetainedMiB === undefined || validSize(p.maxRetainedMiB));
 }
 function parseSettings(raw: unknown, context: string): Settings {
   const v = raw as Settings | null;
   if (!v || v.context !== context || !validValues(v.policy) || !validValues(v.global) ||
     !Number.isSafeInteger(v.policy.revision) || v.policy.revision < 0 || !Number.isSafeInteger(v.globalRevision) || v.globalRevision < 0 ||
     !v.override || typeof v.override !== "object" || Array.isArray(v.override) ||
-    Object.entries(v.override).some(([key, value]) => !fields.includes(key as typeof fields[number]) || (key === "retentionDays" ? ![30, 90].includes(value as number) : typeof value !== "boolean")) ||
+    Object.entries(v.override).some(([key, value]) => !fields.includes(key as typeof fields[number]) || (key === "maxRetainedMiB" ? !validSize(value) : key === "retentionDays" ? ![30, 90].includes(value as number) : typeof value !== "boolean")) ||
     (v.collectionFailures !== undefined && (!Array.isArray(v.collectionFailures) || v.collectionFailures.some(f => !f || typeof f.context !== "string" || typeof f.error !== "string" || typeof f.errorCode !== "string"))) ||
     typeof v.editable !== "boolean" || typeof v.error !== "string" || typeof v.collector?.enabled !== "boolean") {
     throw new Error("Invalid or mismatched history settings response.");
@@ -35,6 +38,7 @@ export default function HistorySettings({ scope = "context", ...props }: Props) 
 function SettingsForm({ token, context, scope = "context", onSaved }: Props) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [draft, setDraft] = useState<Values | null>(null);
+  const [sizeText, setSizeText] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("Loading history settings…");
   const [wake, setWake] = useState(0);
@@ -122,7 +126,7 @@ function SettingsForm({ token, context, scope = "context", onSaved }: Props) {
     try {
       const next = await read(controller);
       if (!alive.current || controller.signal.aborted) return;
-      if (discard) { pending.current = {}; reset.current = false; }
+      if (discard) { setSizeText(null); pending.current = {}; reset.current = false; }
       publish(next); setError(""); setStatus(discard ? "" : "Unsaved changes");
     } catch { if (alive.current && !controller.signal.aborted) setError("Could not load history settings. Your edits are kept. Retry settings."); }
     finally { if (alive.current && !controller.signal.aborted) { busy.current = false; setWake(v => v + 1); } }
@@ -134,7 +138,7 @@ function SettingsForm({ token, context, scope = "context", onSaved }: Props) {
     hint="Autosaved on this server, separately from browser profiles. Records the full Dashboard signal population after Dashboard policy filters, without additional Kubernetes reads or writes. Global defaults apply to inheriting contexts, including new contexts; custom fields override them."
     actions={scope === "context" && settings && <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
       <ScopeTag state={Object.keys(settings.override).length ? "overridden" : "inherited"} />
-      <AppIconButton tooltip="Reset to global defaults" label="Reset to global defaults" disabled={disabled} onClick={() => { pending.current = {}; reset.current = true; setDraft(settings.global); setStatus("Unsaved changes"); setWake(v => v + 1); }}>
+      <AppIconButton tooltip="Reset to global defaults" label="Reset to global defaults" disabled={disabled} onClick={() => { setSizeText(null); pending.current = {}; reset.current = true; setDraft(settings.global); setStatus("Unsaved changes"); setWake(v => v + 1); }}>
         <RestartAltIcon fontSize="inherit" />
       </AppIconButton>
     </Box>}
@@ -170,6 +174,20 @@ function SettingsForm({ token, context, scope = "context", onSaved }: Props) {
           </TextField>
         </SettingField>
       </Box>
+      {draft.maxRetainedMiB !== undefined && <Box sx={{ maxWidth: 220 }}>
+        <SettingField label="Retained size (MiB)" hint="Per-context limit for retained payload, not database file size. Lowering it can discard older hours. Enter a whole number from 64 to 2048.">
+          <TextField type="number" size="small" fullWidth disabled={disabled}
+            value={sizeText ?? draft.maxRetainedMiB} slotProps={{ htmlInput: { min: 64, max: 2048, step: 1 } }}
+            error={sizeText !== null && !validSize(Number(sizeText))}
+            helperText={sizeText !== null && !validSize(Number(sizeText)) ? "Enter a whole number from 64 to 2048." : undefined}
+            onChange={event => setSizeText(event.target.value)}
+            onKeyDown={event => { if (event.key === "Enter") (event.target as HTMLInputElement).blur(); }}
+            onBlur={() => {
+              if (sizeText === null || !validSize(Number(sizeText))) return;
+              edit("maxRetainedMiB", Number(sizeText)); setSizeText(null);
+            }} />
+        </SettingField>
+      </Box>}
     </>}
     <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
       {settings && <Typography variant="caption" color="text.secondary">Collection · {context}: {settings.collector.enabled ? "running" : settings.policy.enabled ? "requested but not running" : "off"}</Typography>}

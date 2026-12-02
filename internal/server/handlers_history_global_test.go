@@ -47,12 +47,20 @@ func TestHistoryGlobalDefaultsSparseOverridesAndReset(t *testing.T) {
 			t.Fatalf("%d: %s", w.Code, w.Body.String())
 		}
 	}
+	for _, invalid := range []any{0, 63, 2049, 64.5, nil, "256"} {
+		for _, scope := range []string{"global", "context"} {
+			save("test-context", scope, map[string]any{"maxRetainedMiB": invalid}, 400)
+		}
+	}
+	if s.historySettings.Revision != 0 || s.historyPolicy("test-context").Revision != 0 {
+		t.Fatal("invalid size changed revisions")
+	}
 	// Unrelated retention edits cannot imply consent.
-	save("test-context", "global", map[string]any{"retentionDays": 90}, 200)
+	save("test-context", "global", map[string]any{"retentionDays": 90, "maxRetainedMiB": 2048}, 200)
 	if s.historyPolicy("synthetic-b").SignalHistory || len(s.historyCollectors) != 0 {
 		t.Fatal("implicit consent")
 	}
-	save("synthetic-b", "context", map[string]any{"retentionDays": 30}, 200)
+	save("synthetic-b", "context", map[string]any{"retentionDays": 30, "maxRetainedMiB": 64}, 200)
 	save("test-context", "global", map[string]any{"enabled": true, "signalHistory": true}, 200)
 	a, b := s.historyPolicy("test-context"), s.historyPolicy("synthetic-b")
 	if !a.Enabled || !b.Enabled || a.RetentionDays != 90 || b.RetentionDays != 30 || a.SignalEpoch == "" || b.SignalEpoch == "" || a.SignalEpoch == b.SignalEpoch {
@@ -62,6 +70,16 @@ func TestHistoryGlobalDefaultsSparseOverridesAndReset(t *testing.T) {
 		t.Fatal("inheritors not reconciled")
 	}
 	bCollector := s.historyCollectors["synthetic-b"]
+	originalCollector, identity := s.historyCollectors["test-context"], s.historySettings.Contexts["test-context"]
+	save("test-context", "global", map[string]any{"maxRetainedMiB": 512}, 200)
+	if s.historyCollectors["test-context"] == originalCollector || s.historySettings.Contexts["test-context"] != identity || s.historyCollectors["synthetic-b"] != bCollector || s.historyPolicy("synthetic-b").MaxRetainedMiB != 64 {
+		t.Fatal("size edit did not safely reconfigure inheritor")
+	}
+	var dto historySettingsDTO
+	w := historySettingsRequest(h, "GET", "synthetic-b", "")
+	if err := json.Unmarshal(w.Body.Bytes(), &dto); err != nil || dto.Global.MaxRetainedMiB != 512 || dto.Override.MaxRetainedMiB == nil || *dto.Override.MaxRetainedMiB != 64 || dto.Policy.MaxRetainedMiB != 64 {
+		t.Fatal(w.Body.String(), err)
+	}
 	save("test-context", "global", map[string]any{"retentionDays": 30}, 200)
 	if s.historyCollectors["synthetic-b"] != bCollector {
 		t.Fatal("isolated override restarted")
@@ -80,7 +98,7 @@ func TestHistoryGlobalDefaultsSparseOverridesAndReset(t *testing.T) {
 		t.Fatal("stale defaults accepted", w.Code)
 	}
 	save("synthetic-b", "context", map[string]any{"reset": true}, 200)
-	if len(s.historySettings.ContextOverrides) != 0 || s.historyPolicy("synthetic-b").RetentionDays != 90 || !s.historyPolicy("synthetic-b").SignalHistory {
+	if len(s.historySettings.ContextOverrides) != 0 || s.historyPolicy("synthetic-b").MaxRetainedMiB != 512 || s.historyPolicy("synthetic-b").RetentionDays != 90 || !s.historyPolicy("synthetic-b").SignalHistory {
 		t.Fatal("reset did not inherit")
 	}
 	if s.historyPolicy("test-context").SignalEpoch != a.SignalEpoch || s.historyPolicy("synthetic-b").SignalEpoch != b.SignalEpoch {
@@ -172,7 +190,7 @@ func TestHistoryGlobalOtherInheritorFailure(t *testing.T) {
 func TestHistoryGlobalInitialInheritanceRestartAndNewContext(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "history")
 	settings := localhistory.DefaultSettings()
-	settings.Global = localhistory.Defaults{Enabled: true, SignalHistory: true, RetentionDays: 90}
+	settings.Global.Enabled, settings.Global.SignalHistory, settings.Global.RetentionDays = true, true, 90
 	if err := localhistory.SaveSettings(dir, settings); err != nil {
 		t.Fatal(err)
 	}

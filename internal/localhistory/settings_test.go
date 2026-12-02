@@ -11,7 +11,7 @@ import (
 )
 
 func testPolicies() map[string]Policy {
-	return map[string]Policy{"synthetic-a": {Enabled: true, RetentionDays: 30, Revision: 1}, "synthetic-b": {RetentionDays: 90, Revision: 4}}
+	return map[string]Policy{"synthetic-a": {Enabled: true, RetentionDays: 30, MaxRetainedMiB: 512, Revision: 1}, "synthetic-b": {RetentionDays: 90, MaxRetainedMiB: DefaultMaxRetainedMiB, Revision: 4}}
 }
 func TestHistorySettingsPrivateAtomicRoundTrip(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "history")
@@ -52,7 +52,7 @@ func TestHistorySettingsPrivateAtomicRoundTrip(t *testing.T) {
 			t.Fatal("failed save changed old state", e)
 		}
 	}
-	p["synthetic-a"] = Policy{RetentionDays: 90, Revision: 2}
+	p["synthetic-a"] = Policy{RetentionDays: 90, MaxRetainedMiB: DefaultMaxRetainedMiB, Revision: 2}
 	if e := SavePolicies(dir, p); e != nil {
 		t.Fatal(e)
 	}
@@ -147,22 +147,77 @@ func TestHistorySettingsRejectUnsafeFiles(t *testing.T) {
 		}
 	}
 }
+func TestHistorySettingsInvalidRetainedSize(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "history")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"0", "63", "2049", "64.5", "null", `"256"`} {
+		for _, where := range []string{"global", "override"} {
+			global, override := `"retentionDays":30`, ``
+			size := `"maxRetainedMiB":` + value
+			if where == "global" {
+				global += "," + size
+			} else {
+				override = size
+			}
+			raw := `{"global":{` + global + `},"contextOverrides":{"a":{` + override + `}},"contexts":{"a":{}}}`
+			if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(raw), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadSettings(dir); err == nil {
+				t.Fatalf("accepted %s %s", where, value)
+			}
+		}
+	}
+}
+
+func TestHistorySettingsLegacyRetainedSize(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "history")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	const legacy = `{"global":{"enabled":true,"signalHistory":true,"retentionDays":90},"revision":7,"contexts":{"a":{"signalEpoch":"existing","binding":5,"revision":1},"b":{"signalEpoch":"another","binding":6,"revision":3}},"contextOverrides":{"b":{"enabled":false}}}`
+	path := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(path, []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := LoadSettings(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := s.Effective("a"), s.Effective("b")
+	if a.MaxRetainedMiB != 256 || b.MaxRetainedMiB != 256 || s.ContextOverrides["b"].MaxRetainedMiB != nil || !a.Enabled || b.Enabled || !a.SignalHistory || !b.SignalHistory || a.SignalEpoch != "existing" || s.Contexts["b"].Binding != 6 || s.Revision != 7 {
+		t.Fatal(s)
+	}
+	if raw, err := os.ReadFile(path); err != nil || string(raw) != legacy {
+		t.Fatal("load rewrote legacy policy", err)
+	}
+	if err := SaveSettings(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadSettings(dir)
+	if err != nil || !reflect.DeepEqual(got, s) {
+		t.Fatal(got, err)
+	}
+}
+
 func TestHistorySettingsGlobalLimitsIncludeDisabled(t *testing.T) {
 	p := map[string]Policy{}
 	for i := 0; i < MaxScopes; i++ {
-		p[fmt.Sprintf("synthetic-%03d", i)] = Policy{RetentionDays: 30}
+		p[fmt.Sprintf("synthetic-%03d", i)] = Policy{RetentionDays: 30, MaxRetainedMiB: DefaultMaxRetainedMiB}
 	}
 	if e := validatePolicies(p); e != nil {
 		t.Fatal(e)
 	}
-	p["extra"] = Policy{RetentionDays: 30}
+	p["extra"] = Policy{RetentionDays: 30, MaxRetainedMiB: DefaultMaxRetainedMiB}
 	if e := validatePolicies(p); e == nil {
 		t.Fatal("context limit bypassed")
 	}
 	// Per-field valid but serialized map exceeds the bounded persistence envelope.
 	p = map[string]Policy{}
 	for i := 0; i < MaxScopes; i++ {
-		p[fmt.Sprintf("%03d", i)+strings.Repeat("x", 500)] = Policy{RetentionDays: 30}
+		p[fmt.Sprintf("%03d", i)+strings.Repeat("x", 500)] = Policy{RetentionDays: 30, MaxRetainedMiB: DefaultMaxRetainedMiB}
 	}
 	if e := SavePolicies(filepath.Join(t.TempDir(), "history"), p); e == nil {
 		t.Fatal("oversize settings accepted")

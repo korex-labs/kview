@@ -60,13 +60,14 @@ func (f historyStartFailure) message() string {
 // historySettingsMutation excludes server-owned identity and retired scope controls.
 // Optional policy fields preserve sparse intent; revisions and scope are mandatory.
 type historySettingsMutation struct {
-	Enabled        *bool   `json:"enabled"`
-	SignalHistory  *bool   `json:"signalHistory"`
-	RetentionDays  *int    `json:"retentionDays"`
-	Revision       *uint64 `json:"revision"`
-	Scope          string  `json:"scope"`
-	GlobalRevision *uint64 `json:"globalRevision"`
-	Reset          bool    `json:"reset"`
+	MaxRetainedMiB localhistory.RetainedSizeInput `json:"maxRetainedMiB"`
+	Enabled        *bool                          `json:"enabled"`
+	SignalHistory  *bool                          `json:"signalHistory"`
+	RetentionDays  *int                           `json:"retentionDays"`
+	Revision       *uint64                        `json:"revision"`
+	Scope          string                         `json:"scope"`
+	GlobalRevision *uint64                        `json:"globalRevision"`
+	Reset          bool                           `json:"reset"`
 }
 
 // InitializeLocalHistory restores saved consent. Failure disables only History;
@@ -143,7 +144,7 @@ func (s *Server) startHistoryPolicy(name string, p localhistory.Policy) error {
 		return errors.New("history source unavailable")
 	}
 	sum := sha256.Sum256([]byte(name))
-	c := localhistory.Config{Binding: strconv.FormatUint(s.historySettings.Contexts[name].Binding, 10), SignalHistory: p.SignalHistory, SignalEpoch: p.SignalEpoch, Enabled: true, Directory: filepath.Join(s.historyDirectory, hex.EncodeToString(sum[:])), RetentionDays: p.RetentionDays, QueryContext: name}
+	c := localhistory.Config{Binding: strconv.FormatUint(s.historySettings.Contexts[name].Binding, 10), SignalHistory: p.SignalHistory, SignalEpoch: p.SignalEpoch, Enabled: true, Directory: filepath.Join(s.historyDirectory, hex.EncodeToString(sum[:])), RetentionDays: p.RetentionDays, MaxRetainedMiB: p.MaxRetainedMiB, QueryContext: name}
 	h, err := localhistory.StartManaged(s.historyParent, c, source)
 	if err != nil {
 		s.historyFailures[name] = classifyHistoryStartFailure(err)
@@ -166,7 +167,7 @@ func (s *Server) historyPolicy(name string) localhistory.Policy {
 	if s.historySettings != nil {
 		return s.historySettings.Effective(name)
 	}
-	return localhistory.Policy{RetentionDays: 30}
+	return localhistory.DefaultSettings().Effective(name)
 }
 func (s *Server) historySettingsIdentity(w http.ResponseWriter, r *http.Request) (string, bool) {
 	name := r.Header.Get("X-Kview-Context")
@@ -297,6 +298,7 @@ func (s *Server) saveHistorySettings(w http.ResponseWriter, r *http.Request) {
 		writeErrorResponse(w, 409, "history settings changed; review server state before retrying")
 		return
 	}
+	size := input.MaxRetainedMiB.MiB
 	next := old.Clone()
 	if input.Scope == "global" {
 		if input.Enabled != nil {
@@ -307,6 +309,9 @@ func (s *Server) saveHistorySettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if input.RetentionDays != nil {
 			next.Global.RetentionDays = *input.RetentionDays
+		}
+		if size != nil {
+			next.Global.MaxRetainedMiB = *size
 		}
 		next.Revision++
 	} else {
@@ -334,7 +339,13 @@ func (s *Server) saveHistorySettings(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		if o.Enabled == nil && o.SignalHistory == nil && o.RetentionDays == nil {
+		if size != nil {
+			o.MaxRetainedMiB = size
+			if *size == next.Global.MaxRetainedMiB {
+				o.MaxRetainedMiB = nil
+			}
+		}
+		if o.MaxRetainedMiB == nil && o.Enabled == nil && o.SignalHistory == nil && o.RetentionDays == nil {
 			delete(next.ContextOverrides, name)
 		} else {
 			next.ContextOverrides[name] = o
@@ -369,7 +380,7 @@ func (s *Server) saveHistorySettings(w http.ResponseWriter, r *http.Request) {
 		p := next.Effective(c)
 		before := old.Effective(c)
 		// Revision-only saves and unrelated global edits do not restart workers.
-		if before.Enabled == p.Enabled && before.SignalHistory == p.SignalHistory && before.RetentionDays == p.RetentionDays && before.SignalEpoch == p.SignalEpoch && s.historyFailures[c] == "" {
+		if before.Enabled == p.Enabled && before.SignalHistory == p.SignalHistory && before.RetentionDays == p.RetentionDays && before.MaxRetainedMiB == p.MaxRetainedMiB && before.SignalEpoch == p.SignalEpoch && s.historyFailures[c] == "" {
 			continue
 		}
 		s.historyCollectors[c].Close()

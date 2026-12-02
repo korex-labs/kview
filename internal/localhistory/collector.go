@@ -15,11 +15,12 @@ type Scope struct {
 	Namespace string `json:"namespace"`
 }
 type Config struct {
-	SignalHistory bool   `json:"signalHistory"`
-	SignalEpoch   string `json:"signalEpoch,omitempty"`
-	Enabled       bool   `json:"enabled"`
-	Directory     string `json:"directory"`
-	RetentionDays int    `json:"retentionDays"`
+	MaxRetainedMiB int    `json:"maxRetainedMiB,omitempty"`
+	SignalHistory  bool   `json:"signalHistory"`
+	SignalEpoch    string `json:"signalEpoch,omitempty"`
+	Enabled        bool   `json:"enabled"`
+	Directory      string `json:"directory"`
+	RetentionDays  int    `json:"retentionDays"`
 	// Server-owned managed context; never accepted from startup JSON.
 	QueryContext string `json:"-"`
 	// A nonempty binding is issued by the settings owner and survives process restart.
@@ -31,6 +32,11 @@ const MaxScopes = 128
 const MaxDatabaseBytes int64 = 512 << 20
 
 func (c Config) Validate() error {
+	if c.MaxRetainedMiB != 0 {
+		if err := validateMaxRetainedMiB(c.MaxRetainedMiB); err != nil {
+			return err
+		}
+	}
 	if c.SignalHistory && (c.QueryContext == "" || c.SignalEpoch == "" || len(c.SignalEpoch) > 128 || !validIdentity(c.SignalEpoch, false)) {
 		return errors.New("signal history requires managed exact-context consent and signalEpoch")
 	}
@@ -106,9 +112,19 @@ func start(parent context.Context, c Config, source PublicationTrendSource, mana
 	if err != nil {
 		return nil, err
 	}
+	store.managedContext = c.QueryContext
+	if c.MaxRetainedMiB != 0 {
+		store.retainedLimit = int64(c.MaxRetainedMiB) << 20
+	}
 	ctx, cancel := context.WithCancel(parent)
 	v := &Collector{store: store, config: c, source: source, cancel: cancel, done: make(chan struct{}), status: CollectorStatus{Enabled: true, AdapterVersion: AdapterVersion, RetentionDays: c.RetentionDays, SampleSeconds: SampleSeconds}}
 	if err := v.bindPublications(); err != nil {
+		cancel()
+		_ = store.Close()
+		return nil, err
+	}
+	if err := store.applyTrendBudget(c.QueryContext); err != nil {
+		v.publicationRelease()
 		cancel()
 		_ = store.Close()
 		return nil, err

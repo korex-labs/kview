@@ -118,7 +118,11 @@ func TestTransitionHoursIncompleteLegacyAppendReopen(t *testing.T) {
 	// Simulate a pre-instrumentation writer, maintaining exact retained bytes.
 	if err := s.db.Update(func(tx *bolt.Tx) error {
 		root := tx.Bucket(trendBucket)
-		hours := root.Bucket(signalContextKey(first.Context)).Bucket([]byte("hours"))
+		contextBucket := root.Bucket(signalContextKey(first.Context))
+		if err := contextBucket.Delete(contextBytesKey); err != nil {
+			return err
+		} // pre-subtotal schema
+		hours := contextBucket.Bucket([]byte("hours"))
 		key := stamp(epoch.Unix())
 		old := hours.Get(key)
 		var h TrendHour
@@ -212,8 +216,9 @@ func TestTransitionHoursCapacityDoesNotRejectMainAppend(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.db.Update(func(tx *bolt.Tx) error {
-				return tx.Bucket(trendBucket).Put([]byte("bytes"), stamp(trendRetainedMaxBytes-canonicalDelta-headroom))
+			if err := s.db.View(func(tx *bolt.Tx) error {
+				s.retainedLimit = number(tx.Bucket(trendBucket).Get([]byte("bytes"))) + canonicalDelta + headroom
+				return nil
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -231,7 +236,7 @@ func TestTransitionHoursCapacityDoesNotRejectMainAppend(t *testing.T) {
 			if out.Severity[0].Points[0].ConfirmedChanges != 1 {
 				t.Fatal(out)
 			}
-			if out.Diagnostics.RetainedBytes > trendRetainedMaxBytes {
+			if out.Diagnostics.RetainedBytes > s.trendBudget() {
 				t.Fatal("cap exceeded")
 			}
 			if headroom == 0 && len(out.TransitionHours) != 0 {
@@ -240,19 +245,7 @@ func TestTransitionHoursCapacityDoesNotRejectMainAppend(t *testing.T) {
 			if headroom != 0 {
 				return
 			}
-			// Release the synthetic retained-cap pressure, as pruning would, and
-			// prove later evidence cannot claim the omitted part of this hour.
-			if err := s.db.Update(func(tx *bolt.Tx) error {
-				root := tx.Bucket(trendBucket)
-				b := root.Bucket(signalContextKey(first.Context))
-				total := int64(len(b.Get([]byte("current"))))
-				if err := b.Bucket([]byte("hours")).ForEach(func(_, v []byte) error { total += int64(len(v)); return nil }); err != nil {
-					return err
-				}
-				return root.Put([]byte("bytes"), stamp(total))
-			}); err != nil {
-				t.Fatal(err)
-			}
+			// Reopen with the default limit.
 			if err := s.Close(); err != nil {
 				t.Fatal(err)
 			}

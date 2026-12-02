@@ -54,7 +54,11 @@ not per-context Kubernetes RBAC.
 Settings POST requires explicit Bearer authority, JSON, one known exact context,
 no query parameters, a bounded body and the current revision. Read-only mode locks
 changes. POST requires `{scope, revision, globalRevision}`, with optional
-`enabled`, `signalHistory`, `retentionDays` and context-only `reset`. Policy values
+`enabled`, `signalHistory`, `retentionDays`, `maxRetainedMiB` (integer, 64–2048)
+and context-only `reset`. Current-envelope files predating the size field load
+with a global default of 256 MiB and no implicit size overrides. A size-only
+edit reconfigures affected collectors without rotating the epoch or binding.
+Policy values
 are sparse overrides, not replacement policies. Reset removes overrides before
 applying any supplied fields. Retired fields and legacy bodies are rejected.
 GET returns global defaults, sparse override, effective policy, server-owned epoch,
@@ -78,8 +82,9 @@ Disabling joins/closes the worker but does not erase data; data reads require
 re-enabling collection and identity consent. Disabled stores are not pruned.
 Retention is 30/90 days; shortening prunes during successful publication or
 maintenance, increasing cannot recover removed observations. Queries do not prune. bbolt reuses freed pages but does not automatically shrink its
-file. The logical 512 MiB guard (496 MiB ingestion threshold) is not a filesystem
-quota, free-space guarantee or aggregate disk budget.
+file. Age and the configured per-context logical payload limit both bound the
+retained hours; increasing a limit does not restore discarded data. The size
+setting is not a filesystem quota, free-space guarantee or aggregate disk budget.
 
 Use Settings → Dataplane → History for exact-context collection consent. There
 is no startup JSON override or separate gauge API.

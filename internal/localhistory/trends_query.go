@@ -41,7 +41,7 @@ func (s *Store) QueryTrendsContext(ctx context.Context, q TrendQuery) (TrendResp
 		if string(root.Get([]byte("schema"))) != "1" {
 			return errors.New("unsupported trend schema")
 		}
-		retained := number(root.Get([]byte("bytes")))
+
 		b := root.Bucket(signalContextKey(q.Context))
 		if b == nil {
 			return run(nil, "")
@@ -65,6 +65,10 @@ func (s *Store) QueryTrendsContext(ctx context.Context, q TrendQuery) (TrendResp
 			out.Diagnostics = diagnostics
 		} else {
 			out.Diagnostics = TrendDiagnostics{}
+		}
+		retained, err := contextRetainedBytes(b)
+		if err != nil {
+			return err
 		}
 		out.Diagnostics.RetainedBytes = retained
 		out.Diagnostics.DatabaseBytes = tx.Size()

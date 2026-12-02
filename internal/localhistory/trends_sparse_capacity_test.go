@@ -37,13 +37,10 @@ func TestSparseCanonicalComparatorCapacity(t *testing.T) {
 				}
 			}
 			appendBatch()
-			var syntheticBytes int64
 			if tc.retainedPressure {
-				// Simulate other contexts occupying all but 16 KiB of headroom.
-				if err := s.db.Update(func(tx *bolt.Tx) error {
-					root := tx.Bucket(trendBucket)
-					syntheticBytes = trendRetainedMaxBytes - 16*1024 - number(root.Get([]byte("bytes")))
-					return root.Put([]byte("bytes"), stamp(trendRetainedMaxBytes-16*1024))
+				if err := s.db.View(func(tx *bolt.Tx) error {
+					s.retainedLimit = number(tx.Bucket(trendBucket).Get([]byte("bytes"))) + 16*1024
+					return nil
 				}); err != nil {
 					t.Fatal(err)
 				}
@@ -73,14 +70,7 @@ func TestSparseCanonicalComparatorCapacity(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if tc.retainedPressure {
-				if err := s.db.Update(func(tx *bolt.Tx) error {
-					root := tx.Bucket(trendBucket)
-					return root.Put([]byte("bytes"), stamp(number(root.Get([]byte("bytes")))-syntheticBytes))
-				}); err != nil {
-					t.Fatal(err)
-				}
-			}
+			s.retainedLimit = 0
 			// A second stale sample must not clear the loss marker. A new
 			// complete sample may compare only against retained evidence.
 			b.At = b.At.Add(time.Minute)
