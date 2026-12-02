@@ -40,6 +40,7 @@ type Pod = PodListItemUsage & {
 };
 
 type Row = Pod & { id: string };
+const getBulkTarget = (row: Row) => ({ name: row.name, namespace: row.namespace, uid: row.uid ?? "" });
 
 const podMetricsRefreshSec = 10;
 
@@ -283,6 +284,7 @@ export default function PodsTable({ token, namespace }: { token: string; namespa
       dataplaneRefreshSec={15}
       enabled={!!namespace}
       filterPredicate={filterPredicate}
+      getBulkTarget={getBulkTarget}
       resourceKey="pods"
       namespace={namespace}
       renderDrawer={({ selectedId, open, onClose }) => {

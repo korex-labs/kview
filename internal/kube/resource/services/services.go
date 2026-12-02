@@ -47,6 +47,7 @@ func serviceListItems(services []corev1.Service, endpointSlicesByName map[string
 		out = append(out, dto.ServiceListItemDTO{
 			ResourceRelationshipCarrier: carrier,
 			Name:                        svc.Name,
+			UID:                         string(svc.UID),
 			Namespace:                   svc.Namespace,
 			Labels:                      svc.Labels,
 			Annotations:                 svc.Annotations,

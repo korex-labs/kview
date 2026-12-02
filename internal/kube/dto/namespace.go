@@ -3,6 +3,7 @@ package dto
 type NamespaceListItemDTO struct {
 	ResourceRelationshipCarrier `json:"-"`
 	Name                        string            `json:"name"`
+	UID                         string            `json:"uid,omitempty"`
 	Labels                      map[string]string `json:"-"`
 	Annotations                 map[string]string `json:"-"`
 	Phase                       string            `json:"phase"`

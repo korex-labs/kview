@@ -31,6 +31,7 @@ type ReplicaSet = {
 };
 
 type Row = ReplicaSet & { id: string };
+const getBulkTarget = (row: Row) => ({ name: row.name, namespace: row.namespace, uid: row.uid ?? "" });
 
 const columns: GridColDef<Row>[] = [
   { field: "name", headerName: "Name", flex: 1, minWidth: 240 },
@@ -127,6 +128,7 @@ export default function ReplicaSetsTable({
         pollSec: defaultRevisionPollSec,
       }}
       enabled={!!namespace}
+      getBulkTarget={getBulkTarget}
       resourceKey="replicasets"
       namespace={namespace}
       renderDrawer={({ selectedId, open, onClose }) => {

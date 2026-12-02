@@ -34,6 +34,7 @@ func ListSecrets(ctx context.Context, c *cluster.Clients, namespace string) ([]d
 		out = append(out, dto.SecretDTO{
 			ResourceRelationshipCarrier: relationships.Capture(&s, relationships.SecretDescriptor),
 			Name:                        s.Name,
+			UID:                         string(s.UID),
 			Namespace:                   s.Namespace,
 			Labels:                      s.Labels,
 			Annotations:                 s.Annotations,

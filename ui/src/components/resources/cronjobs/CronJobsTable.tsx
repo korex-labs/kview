@@ -38,6 +38,7 @@ type CronJob = CronJobState & {
 };
 
 type Row = CronJob & { id: string };
+const getBulkTarget = (row: Row) => ({ name: row.name, namespace: row.namespace, uid: row.uid ?? "" });
 
 const columns: GridColDef<Row>[] = [
   { field: "name", headerName: "Name", flex: 1, minWidth: 240 },
@@ -181,6 +182,7 @@ export default function CronJobsTable({
         pollSec: defaultRevisionPollSec,
       }}
       enabled={!!namespace}
+      getBulkTarget={getBulkTarget}
       resourceKey="cronjobs"
       namespace={namespace}
       renderDrawer={({ selectedId, open, onClose }) => {

@@ -11,6 +11,7 @@ import { dataplaneRevisionFetcher, defaultRevisionPollSec } from "../../../utils
 import StatusChip from "../../shared/StatusChip";
 
 type Service = {
+  uid?: string;
   name: string;
   namespace: string;
   type: string;
@@ -28,6 +29,7 @@ type Service = {
 };
 
 type Row = Service & { id: string };
+const getBulkTarget = (row: Row) => ({ name: row.name, namespace: row.namespace, uid: row.uid ?? "" });
 
 export function formatServiceEndpointsSummary(coverage?: string, ready?: number, notReady?: number) {
   if (coverage !== "complete") return "Unknown coverage";
@@ -115,6 +117,7 @@ export default function ServicesTable({ token, namespace }: { token: string; nam
         pollSec: defaultRevisionPollSec,
       }}
       enabled={!!namespace}
+      getBulkTarget={getBulkTarget}
       resourceKey="services"
       namespace={namespace}
       renderDrawer={({ selectedId, open, onClose }) => {

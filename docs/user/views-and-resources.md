@@ -7,6 +7,37 @@ kview covers common Kubernetes resources and related operator workflows.
 Resource views provide list-first navigation into Kubernetes objects, related
 resources, signals, events, metadata, and YAML.
 
+## Actions on selected rows
+
+In lists with **Select**, mark individual objects, then open **Actions** and choose an operation. The menu opens even if Delete is the only option; choosing it opens confirmation, not a deletion request. A batch contains at most 50 explicit objects in one context. A list filter only changes what you see; it never becomes the target of an action. For example, deleting selected Jobs also applies to active Jobs if you selected them. Suspending a CronJob stops future schedules, not Jobs already running.
+
+Review the context and the names under **Selected objects** before confirming. For deletion, type the displayed phrase once for the batch. Results are reported per object: a permission denial or a replaced object does not undo successful requests elsewhere in the batch. An accepted deletion can still be waiting on finalizers. If the connection drops, inspect the objects before retrying.
+
+### Bulk action coverage
+
+Each line lists all bulk actions for those resources. Drawer actions are separate.
+
+- **Deployments, StatefulSets:** Rollout restart, Scale, Delete.
+- **DaemonSets:** Rollout restart, Delete. **ReplicaSets:** Scale, Delete.
+- **CronJobs:** Suspend schedules, Resume schedules, Delete. **Jobs:** Delete only.
+  Running a CronJob now or rerunning a Job creates a new Job; neither is a bulk action.
+- **Pods, Nodes, Namespaces:** Delete only. Deleting a namespace also deletes its contents.
+- **Persistent Volumes and Persistent Volume Claims:** Delete only. Check bindings
+  and reclaim policy first; workloads may lose access to data.
+- **Services, Ingresses, Network Policies, ConfigMaps, Secrets, ResourceQuotas,
+  LimitRanges:** Delete only.
+- **Service Accounts, Roles, Role Bindings, Cluster Roles, Cluster Role Bindings:** Delete only.
+- **Custom Resource Definitions:** Delete only. Deleting a definition also deletes
+  its custom resources, even when those instances are not listed on screen.
+- **No bulk actions:** Horizontal Pod Autoscalers, Pod Disruption Budgets, Storage
+  Classes, Volume Attachments, API Services, validating and mutating webhook
+  configurations, and custom resource instances (namespaced or cluster-scoped).
+  Helm releases, the chart catalog, and Dashboard summaries do not accept batches either.
+
+Deletion uses the normal grace period by default. **Force delete immediately** requests a zero grace period for every selected object; reserve it for stuck deletions. The bulk dialog does not change propagation policy. YAML edits, patches, and user-defined actions are not bulk actions. Rows
+without an observed object UID cannot be selected. Read-only mode blocks mutations;
+otherwise Kubernetes checks permissions for each selected object.
+
 ## Dashboard
 
 Dashboard summarizes cluster and namespace health. It shows totals, workload

@@ -40,6 +40,7 @@ func mapPersistentVolumeClaim(pvc corev1.PersistentVolumeClaim, now time.Time) d
 	return dto.PersistentVolumeClaimDTO{
 		ResourceRelationshipCarrier: carrier,
 		Name:                        pvc.Name,
+		UID:                         string(pvc.UID),
 		Namespace:                   pvc.Namespace,
 		Labels:                      pvc.Labels,
 		Annotations:                 pvc.Annotations,

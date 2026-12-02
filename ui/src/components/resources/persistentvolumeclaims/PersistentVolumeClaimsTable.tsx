@@ -11,6 +11,7 @@ import ListSignalChip from "../../shared/ListSignalChip";
 import { dataplaneRevisionFetcher, defaultRevisionPollSec } from "../../../utils/dataplaneRevisionPoll";
 
 type PersistentVolumeClaim = {
+  uid?: string;
   name: string;
   namespace: string;
   phase?: string;
@@ -28,6 +29,7 @@ type PersistentVolumeClaim = {
 };
 
 type Row = PersistentVolumeClaim & { id: string };
+const getBulkTarget = (row: Row) => ({ name: row.name, namespace: row.namespace, uid: row.uid ?? "" });
 
 function formatSize(requested?: string, capacity?: string) {
   if (!requested && !capacity) return "-";
@@ -129,6 +131,7 @@ export default function PersistentVolumeClaimsTable({
         pollSec: defaultRevisionPollSec,
       }}
       enabled={!!namespace}
+      getBulkTarget={getBulkTarget}
       resourceKey="persistentvolumeclaims"
       namespace={namespace}
       renderDrawer={({ selectedId, open, onClose }) => {

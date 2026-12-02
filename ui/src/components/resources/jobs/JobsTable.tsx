@@ -34,6 +34,7 @@ type Job = {
 };
 
 type Row = Job & { id: string };
+const getBulkTarget = (row: Row) => ({ name: row.name, namespace: row.namespace, uid: row.uid ?? "" });
 
 const columns: GridColDef<Row>[] = [
   { field: "name", headerName: "Name", flex: 1, minWidth: 240 },
@@ -121,6 +122,7 @@ export default function JobsTable({ token, namespace }: { token: string; namespa
         pollSec: defaultRevisionPollSec,
       }}
       enabled={!!namespace}
+      getBulkTarget={getBulkTarget}
       resourceKey="jobs"
       namespace={namespace}
       renderDrawer={({ selectedId, open, onClose }) => {

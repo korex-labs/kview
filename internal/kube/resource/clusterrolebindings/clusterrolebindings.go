@@ -39,6 +39,7 @@ func mapClusterRoleBinding(rb rbacv1.ClusterRoleBinding, now time.Time) dto.Clus
 	return dto.ClusterRoleBindingListItemDTO{
 		ResourceRelationshipCarrier: carrier,
 		Name:                        rb.Name,
+		UID:                         string(rb.UID),
 		RoleRefKind:                 rb.RoleRef.Kind,
 		RoleRefName:                 rb.RoleRef.Name,
 		SubjectsCount:               len(rb.Subjects),

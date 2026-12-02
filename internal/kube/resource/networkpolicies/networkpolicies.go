@@ -30,6 +30,7 @@ func ListNetworkPolicies(ctx context.Context, c *cluster.Clients, namespace stri
 		out = append(out, dto.NetworkPolicyDTO{
 			ResourceRelationshipCarrier: relationships.Capture(&item, relationships.NetworkPolicyDescriptor),
 			Name:                        item.Name,
+			UID:                         string(item.UID),
 			Namespace:                   item.Namespace,
 			PodSelector:                 selectorString(item.Spec.PodSelector),
 			PolicyTypes:                 policyTypes(item.Spec.PolicyTypes),

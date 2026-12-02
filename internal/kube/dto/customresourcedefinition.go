@@ -4,6 +4,7 @@ package dto
 type CRDListItemDTO struct {
 	ResourceRelationshipCarrier `json:"-"`
 	Name                        string `json:"name"`
+	UID                         string `json:"uid,omitempty"`
 	Group                       string `json:"group"`
 	Scope                       string `json:"scope"`
 	Kind                        string `json:"kind"`

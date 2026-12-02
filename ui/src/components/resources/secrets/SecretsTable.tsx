@@ -10,6 +10,7 @@ import { dataplaneRevisionFetcher, defaultRevisionPollSec } from "../../../utils
 import ListSignalChip from "../../shared/ListSignalChip";
 
 type Secret = {
+  uid?: string;
   name: string;
   namespace: string;
   type: string;
@@ -24,6 +25,7 @@ type Secret = {
 };
 
 type Row = Secret & { id: string };
+const getBulkTarget = (row: Row) => ({ name: row.name, namespace: row.namespace, uid: row.uid ?? "" });
 
 const columns: GridColDef<Row>[] = [
   { field: "name", headerName: "Name", flex: 1, minWidth: 240 },
@@ -98,6 +100,7 @@ export default function SecretsTable({
         pollSec: defaultRevisionPollSec,
       }}
       enabled={!!namespace}
+      getBulkTarget={getBulkTarget}
       resourceKey="secrets"
       namespace={namespace}
       renderDrawer={({ selectedId, open, onClose }) => {

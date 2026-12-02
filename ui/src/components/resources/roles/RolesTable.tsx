@@ -13,6 +13,7 @@ import { dataplaneRevisionFetcher, defaultRevisionPollSec } from "../../../utils
 import ListSignalChip from "../../shared/ListSignalChip";
 
 type Role = {
+  uid?: string;
   name: string;
   namespace: string;
   rulesCount: number;
@@ -24,6 +25,7 @@ type Role = {
 };
 
 type Row = Role & { id: string };
+const getBulkTarget = (row: Row) => ({ name: row.name, namespace: row.namespace, uid: row.uid ?? "" });
 
 const columns: GridColDef<Row>[] = [
   { field: "name", headerName: "Name", flex: 1, minWidth: 240 },
@@ -83,6 +85,7 @@ export default function RolesTable({
         pollSec: defaultRevisionPollSec,
       }}
       enabled={!!namespace}
+      getBulkTarget={getBulkTarget}
       resourceKey="roles"
       namespace={namespace}
       renderDrawer={({ selectedId, open, onClose }) => {

@@ -16,6 +16,7 @@ type Row = NamespaceResourceQuota & {
   maxRatio?: number;
   maxEntry?: string;
 };
+const getBulkTarget = (row: Row) => ({ name: row.name, namespace: row.namespace, uid: row.uid ?? "" });
 
 function maxEntry(row: NamespaceResourceQuota): { ratio?: number; key?: string } {
   return (row.entries || []).reduce<{ ratio?: number; key?: string }>((best, entry) => {
@@ -85,6 +86,7 @@ export default function ResourceQuotasTable({ token, namespace }: { token: strin
       fetchRows={fetchRows}
       dataplaneRevisionPoll={{ fetchRevision: dataplaneRevisionFetcher(token, "resourcequotas", namespace), pollSec: defaultRevisionPollSec }}
       enabled={!!namespace}
+      getBulkTarget={getBulkTarget}
       resourceKey="resourcequotas"
       namespace={namespace}
       renderDrawer={({ selectedRow, open, onClose }) => (

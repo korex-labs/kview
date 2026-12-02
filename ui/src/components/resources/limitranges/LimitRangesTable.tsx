@@ -13,6 +13,7 @@ type Row = NamespaceLimitRange & {
   itemCount: number;
   types: string;
 };
+const getBulkTarget = (row: Row) => ({ name: row.name, namespace: row.namespace, uid: row.uid ?? "" });
 
 const columns: GridColDef<Row>[] = [
   { field: "name", headerName: "Name", flex: 1, minWidth: 240 },
@@ -46,6 +47,7 @@ export default function LimitRangesTable({ token, namespace }: { token: string; 
       fetchRows={fetchRows}
       dataplaneRevisionPoll={{ fetchRevision: dataplaneRevisionFetcher(token, "limitranges", namespace), pollSec: defaultRevisionPollSec }}
       enabled={!!namespace}
+      getBulkTarget={getBulkTarget}
       resourceKey="limitranges"
       namespace={namespace}
       renderDrawer={({ selectedRow, open, onClose }) => (

@@ -10,6 +10,7 @@ import ListSignalChip from "../../shared/ListSignalChip";
 import { dataplaneRevisionFetcher, defaultRevisionPollSec } from "../../../utils/dataplaneRevisionPoll";
 
 type Ingress = {
+  uid?: string;
   name: string;
   namespace: string;
   ingressClassName?: string;
@@ -26,6 +27,7 @@ type Ingress = {
 };
 
 type Row = Ingress & { id: string };
+const getBulkTarget = (row: Row) => ({ name: row.name, namespace: row.namespace, uid: row.uid ?? "" });
 
 const columns: GridColDef<Row>[] = [
   { field: "name", headerName: "Name", flex: 1, minWidth: 240 },
@@ -119,6 +121,7 @@ export default function IngressesTable({
         pollSec: defaultRevisionPollSec,
       }}
       enabled={!!namespace}
+      getBulkTarget={getBulkTarget}
       resourceKey="ingresses"
       namespace={namespace}
       renderDrawer={({ selectedId, open, onClose }) => {

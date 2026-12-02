@@ -19,6 +19,7 @@ import { formatCPUMilli, formatMemoryBytes, formatPct, severityForPct } from "..
 import { useMetricsStatus, isMetricsUsable } from "../../metrics/useMetricsStatus";
 
 type Node = NodeListItemUsage & {
+  uid?: string;
   name: string;
   status: string;
   roles?: string[];
@@ -43,6 +44,7 @@ type Node = NodeListItemUsage & {
 };
 
 type Row = Node & { id: string };
+const getBulkTarget = (row: Row) => ({ name: row.name, uid: row.uid ?? "" });
 
 function nodeUsageTone(pct: number | undefined): GaugeTone {
   switch (severityForPct(pct, 70, 85)) {
@@ -233,6 +235,7 @@ export default function NodesTable({ token }: { token: string }) {
         pollSec: defaultRevisionPollSec,
       }}
       filterPredicate={filterPredicate}
+      getBulkTarget={getBulkTarget}
       resourceKey="nodes"
       namespace={null}
       skipEmptyAccessCheck

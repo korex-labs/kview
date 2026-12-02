@@ -149,6 +149,7 @@ func mapResourceQuota(rq corev1.ResourceQuota, now time.Time) dto.ResourceQuotaD
 	return dto.ResourceQuotaDTO{
 		ResourceRelationshipCarrier: relationships.Capture(&rq, relationships.ResourceQuotaDescriptor),
 		Name:                        rq.Name,
+		UID:                         string(rq.UID),
 		Namespace:                   rq.Namespace,
 		Labels:                      rq.Labels,
 		Annotations:                 rq.Annotations,

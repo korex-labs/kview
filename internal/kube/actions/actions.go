@@ -14,13 +14,14 @@ var ErrUnknownAction = errors.New("unknown action")
 
 // ActionRequest describes a mutation action to perform on a resource.
 type ActionRequest struct {
-	Group      string         `json:"group"`
-	Resource   string         `json:"resource"`
-	APIVersion string         `json:"apiVersion"`
-	Namespace  string         `json:"namespace"`
-	Name       string         `json:"name"`
-	Action     string         `json:"action"`
-	Params     map[string]any `json:"params,omitempty"`
+	expectedUID string         // Set only by validated bulk dispatch.
+	Group       string         `json:"group"`
+	Resource    string         `json:"resource"`
+	APIVersion  string         `json:"apiVersion"`
+	Namespace   string         `json:"namespace"`
+	Name        string         `json:"name"`
+	Action      string         `json:"action"`
+	Params      map[string]any `json:"params,omitempty"`
 }
 
 // ActionResult describes the outcome of an action.
@@ -37,6 +38,7 @@ type ActionHandler func(ctx context.Context, c *cluster.Clients, req ActionReque
 type ActionRegistry struct {
 	mu       sync.RWMutex
 	handlers map[string]ActionHandler
+	bulk     map[string]nativeBulkAction
 }
 
 // NewActionRegistry creates an empty registry.
@@ -48,6 +50,7 @@ func NewActionRegistry() *ActionRegistry {
 func (r *ActionRegistry) Register(action string, h ActionHandler) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	delete(r.bulk, action) // A replacement handler does not inherit bulk eligibility.
 	r.handlers[action] = h
 }
 

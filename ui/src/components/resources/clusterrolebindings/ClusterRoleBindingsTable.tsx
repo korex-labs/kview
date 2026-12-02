@@ -10,6 +10,7 @@ import { dataplaneRevisionFetcher, defaultRevisionPollSec } from "../../../utils
 import ListSignalChip from "../../shared/ListSignalChip";
 
 type ClusterRoleBinding = {
+  uid?: string;
   name: string;
   roleRefKind: string;
   roleRefName: string;
@@ -23,6 +24,7 @@ type ClusterRoleBinding = {
 };
 
 type Row = ClusterRoleBinding & { id: string };
+const getBulkTarget = (row: Row) => ({ name: row.name, uid: row.uid ?? "" });
 
 const columns: GridColDef<Row>[] = [
   { field: "name", headerName: "Name", flex: 1, minWidth: 240 },
@@ -84,6 +86,7 @@ export default function ClusterRoleBindingsTable({ token }: { token: string }) {
         fetchRevision: dataplaneRevisionFetcher(token, "clusterrolebindings"),
         pollSec: defaultRevisionPollSec,
       }}
+      getBulkTarget={getBulkTarget}
       resourceKey="clusterrolebindings"
       namespace={null}
       renderDrawer={({ selectedId, open, onClose }) => (

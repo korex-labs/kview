@@ -1,0 +1,31 @@
+// @vitest-environment jsdom
+import React from "react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import BulkActionsDialog from "./BulkActionsDialog";
+import { apiPostWithContext } from "../../api";
+vi.mock("../../api", () => ({ apiPostWithContext: vi.fn(), toApiError: (e: Error) => e }));
+vi.mock("../../connectionState", () => ({ getConnectionState: () => ({health:"healthy"}), useConnectionState: () => ({health:"healthy"}) }));
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+const targets = [{name:"one",namespace:"blue",uid:"first"},{name:"two",namespace:"green",uid:"second"}];
+it("submits exactly the typed selection once and displays mixed results", async () => {
+  const refresh = vi.fn();
+  vi.mocked(apiPostWithContext).mockResolvedValue({results:targets.map((t,i) => ({...t,status:i ? "conflict" : "ok",message:i ? "Replaced" : "Deletion requested"}))});
+  render(<BulkActionsDialog operation="delete" context="test-context" resource="jobs" token="test" targets={targets} onClose={vi.fn()} onComplete={refresh}/>);
+  const submit = screen.getByRole("button",{name:/^Delete ·/}) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  const list = screen.getByRole("list", {name: "Selected objects"});
+  expect(getComputedStyle(list).listStyleType).toBe("disc");
+  expect(list.querySelectorAll("li")).toHaveLength(2);
+  expect(screen.getByText("blue/one")).toBeTruthy();
+  expect(screen.getByText("green/two")).toBeTruthy();
+  expect(screen.getByText(/Uses grace period 0/)).toBeTruthy();
+  const force = screen.getByRole("checkbox", {name:/Force delete immediately/}) as HTMLInputElement;
+  expect(force.checked).toBe(false); fireEvent.click(force);
+  fireEvent.change(screen.getByLabelText("Confirmation"), {target:{value:"DELETE 2 JOBS"}});
+  fireEvent.click(submit); fireEvent.click(submit);
+  await screen.findByText("1 of 2 requests accepted");
+  expect(screen.getByText(/conflict: Replaced/)).toBeTruthy();
+  expect(refresh).toHaveBeenCalledTimes(1); expect(apiPostWithContext).toHaveBeenCalledTimes(1);
+  expect(apiPostWithContext).toHaveBeenCalledWith("/api/actions/bulk","test","test-context",{action:"job.delete",group:"batch",apiVersion:"batch/v1",resource:"jobs",params:{force:true},targets});
+});

@@ -2,7 +2,6 @@ package actions
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -61,11 +60,7 @@ func HandleCronJobSuspend(ctx context.Context, c *cluster.Clients, req ActionReq
 		return &ActionResult{Status: "error", Message: "params.suspend is required"}, nil
 	}
 
-	patch, _ := json.Marshal(map[string]any{
-		"spec": map[string]any{
-			"suspend": suspend,
-		},
-	})
+	patch := specMergePatch(req, map[string]any{"suspend": suspend})
 
 	if _, err := c.Clientset.BatchV1().CronJobs(req.Namespace).Patch(ctx, req.Name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
 		return nil, err
