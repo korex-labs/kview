@@ -54,7 +54,7 @@ func TestCollectorRetainedGateLogAndRecovery(t *testing.T) {
 	defer store.Close()
 	source := &publicationCollectorSource{namespaces: []string{"private-namespace"}, active: map[string]bool{"private-namespace": true}, revision: map[string]uint64{}}
 	var buf bytes.Buffer
-	c := &Collector{store: store, source: source, logger: slog.New(slog.NewJSONHandler(&buf, nil)), config: Config{Enabled: true, SignalHistory: true, QueryContext: "private-context", SignalEpoch: "private-epoch"}}
+	c := &Collector{store: store, source: source, logger: slog.New(slog.NewJSONHandler(&buf, nil)), config: Config{Enabled: true, QueryContext: "private-context", SignalEpoch: "private-epoch"}}
 	if err := c.bindPublications(); err != nil {
 		t.Fatal(err)
 	}

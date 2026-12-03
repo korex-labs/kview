@@ -1,7 +1,6 @@
 package localhistory
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 )
@@ -23,13 +22,11 @@ func validateMaxRetainedMiB(size int) error {
 type Defaults struct {
 	MaxRetainedMiB int  `json:"maxRetainedMiB"`
 	Enabled        bool `json:"enabled"`
-	SignalHistory  bool `json:"signalHistory"`
 	RetentionDays  int  `json:"retentionDays"`
 }
 type PolicyOverride struct {
 	MaxRetainedMiB *int  `json:"maxRetainedMiB,omitempty"`
 	Enabled        *bool `json:"enabled,omitempty"`
-	SignalHistory  *bool `json:"signalHistory,omitempty"`
 	RetentionDays  *int  `json:"retentionDays,omitempty"`
 }
 
@@ -46,41 +43,6 @@ func (v *RetainedSizeInput) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	v.MiB = &size
-	return nil
-}
-
-func decodeSizePolicy(data []byte, target any) error {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	return dec.Decode(target)
-}
-
-func (d *Defaults) UnmarshalJSON(data []byte) error {
-	type fields Defaults
-	wire := struct {
-		*fields
-		Size RetainedSizeInput `json:"maxRetainedMiB"`
-	}{fields: (*fields)(d)}
-	if err := decodeSizePolicy(data, &wire); err != nil {
-		return err
-	}
-	d.MaxRetainedMiB = DefaultMaxRetainedMiB
-	if wire.Size.MiB != nil {
-		d.MaxRetainedMiB = *wire.Size.MiB
-	}
-	return nil
-}
-
-func (o *PolicyOverride) UnmarshalJSON(data []byte) error {
-	type fields PolicyOverride
-	wire := struct {
-		*fields
-		Size RetainedSizeInput `json:"maxRetainedMiB"`
-	}{fields: (*fields)(o)}
-	if err := decodeSizePolicy(data, &wire); err != nil {
-		return err
-	}
-	o.MaxRetainedMiB = wire.Size.MiB
 	return nil
 }
 
@@ -105,9 +67,6 @@ func (s *Settings) Effective(name string) Policy {
 	if o.Enabled != nil {
 		d.Enabled = *o.Enabled
 	}
-	if o.SignalHistory != nil {
-		d.SignalHistory = *o.SignalHistory
-	}
 	if o.RetentionDays != nil {
 		d.RetentionDays = *o.RetentionDays
 	}
@@ -115,7 +74,7 @@ func (s *Settings) Effective(name string) Policy {
 		d.MaxRetainedMiB = *o.MaxRetainedMiB
 	}
 	c := s.Contexts[name]
-	return Policy{MaxRetainedMiB: d.MaxRetainedMiB, Enabled: d.Enabled, SignalHistory: d.SignalHistory, RetentionDays: d.RetentionDays, SignalEpoch: c.SignalEpoch, Revision: c.Revision}
+	return Policy{MaxRetainedMiB: d.MaxRetainedMiB, Enabled: d.Enabled, RetentionDays: d.RetentionDays, SignalEpoch: c.SignalEpoch, Revision: c.Revision}
 }
 func (s *Settings) Clone() *Settings {
 	n := *s

@@ -6,17 +6,19 @@ import { SettingField, SettingRow, SettingSection, ScopeTag } from "./shared";
 import SettingsIcon from "./SettingsIcon";
 import { apiGetWithContext, apiPostWithContext } from "../../api";
 
-type Values = { signalHistory: boolean; enabled: boolean; retentionDays: 30 | 90; maxRetainedMiB?: number };
+import { historyPolicyChanged } from "../resources/dashboard/useHistoryRetention";
+
+type Values = { enabled: boolean; retentionDays: 30 | 90; maxRetainedMiB?: number };
 type Policy = Values & { signalEpoch?: string; revision: number };
 type Settings = { collectionFailures?: { context: string; error: string; errorCode: string }[]; signalHistoryCapability?: { available: boolean }; context: string; policy: Policy; global: Values; globalRevision: number; override: Partial<Values>; editable: boolean; error: string; collector: { enabled: boolean } };
 type Scope = "global" | "context";
 type Props = { token: string; context: string; scope?: Scope; onSaved?: () => void };
-const fields = ["enabled", "signalHistory", "retentionDays", "maxRetainedMiB"] as const;
+const fields = ["enabled", "retentionDays", "maxRetainedMiB"] as const;
 function validSize(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 64 && value <= 2048;
 }
 function validValues(p: Values | undefined) {
-  return p && typeof p.enabled === "boolean" && typeof p.signalHistory === "boolean" && [30, 90].includes(p.retentionDays) && (p.maxRetainedMiB === undefined || validSize(p.maxRetainedMiB));
+  return p && typeof p.enabled === "boolean" && !("signalHistory" in p) && [30, 90].includes(p.retentionDays) && (p.maxRetainedMiB === undefined || validSize(p.maxRetainedMiB));
 }
 function parseSettings(raw: unknown, context: string): Settings {
   const v = raw as Settings | null;
@@ -79,7 +81,8 @@ function SettingsForm({ token, context, scope = "context", onSaved }: Props) {
     setStatus("Saving…");
     const revision = scope === "global" ? base.globalRevision : base.policy.revision;
     try {
-      await apiPostWithContext("/api/history/settings", token, context, { scope, revision, globalRevision: base.globalRevision, ...changes, ...(resetting ? { reset: true } : {}) }, { signal: controller.signal });
+      const { enabled, ...otherChanges } = changes;
+      await apiPostWithContext("/api/history/settings", token, context, { scope, revision, globalRevision: base.globalRevision, ...otherChanges, ...(enabled === undefined ? {} : { recordHistory: enabled }), ...(resetting ? { reset: true } : {}) }, { signal: controller.signal });
       if (!alive.current || controller.signal.aborted) return;
       const next = await read(controller);
       if (!alive.current || controller.signal.aborted) return;
@@ -88,7 +91,9 @@ function SettingsForm({ token, context, scope = "context", onSaved }: Props) {
         fields.some(key => (key in changes || resetting) && values(next)[key] !== (key in changes ? changes[key] : base.global[key]))) {
         throw new Error("History settings changed during confirmation.");
       }
-      publish(next); savedCallback.current?.();
+      publish(next);
+      window.dispatchEvent(new Event(historyPolicyChanged));
+      savedCallback.current?.();
       setStatus("Saved");
     } catch {
       if (!alive.current || controller.signal.aborted) return;
@@ -98,7 +103,7 @@ function SettingsForm({ token, context, scope = "context", onSaved }: Props) {
       if (resetting) reset.current = true;
       try { const next = await read(controller); if (alive.current && !controller.signal.aborted) publish(next); } catch { /* Retry reads again before writing. */ }
       if (!alive.current || controller.signal.aborted) return;
-      setError("History settings were not confirmed. Your edits are kept. Review server status, then retry or discard edits.");
+      setError("History settings were not confirmed. Your edits are kept. Review collection status, then retry or discard edits.");
       const confirmed = server.current;
       const defaultsSaved = scope === "global" && confirmed?.globalRevision === revision + 1 && fields.every(key => !(key in changes) || confirmed.global[key] === changes[key]) && !!confirmed.collectionFailures?.length;
       setStatus(defaultsSaved ? "Defaults saved; collection needs attention" : "Not saved");
@@ -135,7 +140,7 @@ function SettingsForm({ token, context, scope = "context", onSaved }: Props) {
   return <SettingSection
     title="History"
     icon={<SettingsIcon name="signals" />}
-    hint="Autosaved on this server, separately from browser profiles. Records the full Dashboard signal population after Dashboard policy filters, without additional Kubernetes reads or writes. Global defaults apply to inheriting contexts, including new contexts; custom fields override them."
+    hint="Records Dashboard signals after policy filters using existing cache updates. No additional Kubernetes reads or writes."
     actions={scope === "context" && settings && <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
       <ScopeTag state={Object.keys(settings.override).length ? "overridden" : "inherited"} />
       <AppIconButton tooltip="Reset to global defaults" label="Reset to global defaults" disabled={disabled} onClick={() => { setSizeText(null); pending.current = {}; reset.current = true; setDraft(settings.global); setStatus("Unsaved changes"); setWake(v => v + 1); }}>
@@ -151,22 +156,14 @@ function SettingsForm({ token, context, scope = "context", onSaved }: Props) {
       </Box>
     </Alert>}
     {draft && settings && <>
-      {!settings.editable && <Alert severity="warning">History settings are not editable in this server mode (including read-only mode).</Alert>}
+      {!settings.editable && <Alert severity="warning">History settings are not editable in this mode (including read-only mode).</Alert>}
       {settings.error && <Alert severity="error">{settings.error}</Alert>}
       {scope === "global" && settings.collectionFailures?.filter(failure => failure.context !== context).map(failure => <Alert severity="error" key={failure.context}>Collection · {failure.context}: {failure.error} Saved defaults remain durable; collection has not started for this context.</Alert>)}
       <SettingRow
-        label={scope === "global" ? "Enable history by default" : "Enable history for this context"}
-        hint="Collection follows published cache updates while the server runs. Disabling stops collection and preserves stored data. Re-enable to read it."
-        checked={draft.enabled} disabled={disabled} onChange={value => edit("enabled", value)}
+        label="Record signal history"
+        hint="Store resource names, namespaces, UIDs, node membership and signal transitions on the machine running kview. Off by default. Turning it off stops collection and keeps retained data."
+        checked={draft.enabled} disabled={disabled || settings.signalHistoryCapability?.available !== true} onChange={value => edit("enabled", value)}
       />
-      <Box>
-        <SettingRow
-          label="Enable signal history"
-          hint="Explicit identity consent, off by default. Global consent applies to inheriting contexts; context consent applies only here. Requires Enable history too. No secret or label maps."
-          checked={draft.signalHistory} disabled={disabled || !settings.signalHistoryCapability?.available} onChange={value => edit("signalHistory", value)}
-        />
-        <Typography variant="caption" color="text.secondary">Stores resource names, namespaces, UIDs, node membership and signal transitions on this server.</Typography>
-      </Box>
       <Box sx={{ maxWidth: 220, mt: 0.5 }}>
         <SettingField label="History retention" hint="Shortening retention prunes older observations during successful publication or maintenance. Increasing it cannot recover deleted observations.">
           <TextField select size="small" fullWidth value={draft.retentionDays} disabled={disabled} onChange={event => edit("retentionDays", Number(event.target.value) as 30 | 90)}>
@@ -190,7 +187,7 @@ function SettingsForm({ token, context, scope = "context", onSaved }: Props) {
       </Box>}
     </>}
     <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
-      {settings && <Typography variant="caption" color="text.secondary">Collection · {context}: {settings.collector.enabled ? "running" : settings.policy.enabled ? "requested but not running" : "off"}</Typography>}
+      {settings?.policy.enabled && !settings.collector.enabled && !settings.error && <Alert severity="warning">History collection is enabled but not running for this context.</Alert>}
       <Typography role="status" aria-label="History settings save status" variant="caption" color="text.secondary">{status}</Typography>
     </Box>
   </SettingSection>;

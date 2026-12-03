@@ -86,7 +86,7 @@ func TestHistorySettingsStartFailureClassification(t *testing.T) {
 					t.Fatal("start failure changed existing file", err)
 				}
 			}
-			p := localhistory.Policy{Enabled: true, SignalHistory: true, RetentionDays: 30}
+			p := localhistory.Policy{Enabled: true, RetentionDays: 30}
 			verify(historySettingsRequest(h, "POST", "test-context", policyBody(p)), 503, false)
 			verify(historySettingsRequest(h, "GET", "test-context", ""), 200, false)
 			p = s.historyPolicy("test-context")

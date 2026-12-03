@@ -2,6 +2,7 @@
 import React from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { historyPolicyChanged } from "./useHistoryRetention";
 import DashboardHistoryTab from "./DashboardHistoryTab";
 import { UserSettingsProvider, useUserSettings } from "../../../settingsContext";
 import { defaultUserSettings, loadUserSettings, saveUserSettings, USER_SETTINGS_KEY } from "../../../settings";
@@ -31,6 +32,7 @@ beforeEach(() => {
   localStorage.clear(); fetchMock.mockReset();
   fetchMock.mockImplementation((path: string, init: RequestInit) => {
     const context = new Headers(init.headers).get("X-Kview-Context")!;
+    if (path === "/api/history/settings") return Promise.resolve(Response.json({ context, policy: { enabled: true, retentionDays: 30 } }));
     const data = path === "/api/history/inventory" ? { context, rules: [], nodes: [], namespaces: [], truncated: false } : trendFixture(queryFromTrendURL(path, context));
     if ("severity" in data) data.nodes = data.nodes.map(series => series.key.includes("old-uid") ? {
       ...series, label: series.key, totalScore: 0, changesScore: 0,
@@ -141,4 +143,72 @@ it("persists a manually selected namespace tag through provider reload and falls
   expect(query().namespacesMode).toBe("topSignals10");
   expect(loadUserSettings().history).toEqual(saved.history);
   expect(query().namespaces).toEqual([]);
+});
+// Delay policy independently of trends: observe every outgoing bound, not just
+// the final selected label or the last URL after the policy settles.
+function retentionFixture() {
+  const settings = defaultUserSettings();
+  settings.history = normalizeHistoryPreferences({ days: 90, hours: 240 });
+  saveUserSettings(settings);
+  const reads: { context: string; signal?: AbortSignal | null; reply: (data: unknown) => void; fail: () => void }[] = [];
+  fetchMock.mockImplementation((path: string, init: RequestInit) => {
+    const context = new Headers(init.headers).get("X-Kview-Context")!;
+    if (path === "/api/history/settings") return new Promise<Response>((resolve, reject) => {
+      reads.push({ context, signal: init.signal, reply: data => resolve(Response.json(data)), fail: () => reject(new Error("offline")) });
+    });
+    if (path.startsWith("/api/history/signal-trends?")) return new Promise<Response>(() => {});
+    return Promise.resolve(Response.json({ context, active: context, rules: [], nodes: [], namespaces: [], items: [] }));
+  });
+  const bounds = () => calls().map(([path, init]) => {
+    const context = new Headers(init.headers).get("X-Kview-Context");
+    const q = new URLSearchParams(path.split("?")[1]);
+    return [context, (Date.parse(q.get("to")!) - Date.parse(q.get("from")!)) / 86400000];
+  });
+  return { reads, bounds, saved: settings.history };
+}
+function expect90Option(available: boolean) {
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Period" }));
+  expect(!!screen.queryByRole("option", { name: "90 days" })).toBe(available);
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
+}
+it("uses exact effective retention across contexts, ignores late policy, and keeps saved 90-day detail", async () => {
+  const { reads, bounds, saved } = retentionFixture();
+  const a = props.context, b = "synthetic-b";
+  const view = render(<Shell />);
+  expect90Option(false);
+  view.rerender(<Shell context={b} />);
+  expect(reads.map(r => r.context)).toEqual([a, b]);
+  expect(reads[0].signal?.aborted).toBe(true);
+  await act(async () => reads[1].reply({ context: b, global: { retentionDays: 90 }, policy: { enabled: true, retentionDays: 30 } }));
+  await act(async () => reads[0].reply({ context: a, policy: { enabled: true, retentionDays: 90 } }));
+  expect90Option(false); select("Detail", "12 hours");
+  expect(bounds()).toEqual([[b, 30]]);
+  view.rerender(<Shell />);
+  await act(async () => reads[2].reply({ context: a, global: { retentionDays: 30 }, policy: { enabled: true, retentionDays: 90 } }));
+  expect90Option(true);
+  expect(screen.getByLabelText("Detail").textContent).toBe("10 days");
+  expect(bounds()).toEqual([[b, 30], [a, 90]]);
+  expect(loadUserSettings().history).toEqual(saved);
+});
+it("rechecks autosaves, rejects mismatched policy, and retries failed reads without widening trend bounds", async () => {
+  const { reads, bounds, saved } = retentionFixture();
+  const context = props.context;
+  render(<Shell />);
+  const valid = { context, policy: { enabled: true, retentionDays: 90 } };
+  await act(async () => reads[0].reply(valid));
+  const invalidate = () => act(() => { window.dispatchEvent(new Event(historyPolicyChanged)); });
+  invalidate(); invalidate();
+  expect90Option(false);
+  await act(async () => reads[2].reply({ ...valid, context: "synthetic-other" }));
+  await act(async () => reads[1].reply(valid));
+  expect90Option(false);
+  fireEvent.click(screen.getByRole("button", { name: "Retry retention" }));
+  await act(async () => reads[3].fail());
+  expect90Option(false);
+  expect(bounds()).toEqual([[context, 90]]);
+  fireEvent.click(screen.getByRole("button", { name: "Retry retention" }));
+  await act(async () => reads[4].reply(valid));
+  expect90Option(true);
+  expect(bounds().pop()).toEqual([context, 90]);
+  expect(loadUserSettings().history).toEqual(saved);
 });

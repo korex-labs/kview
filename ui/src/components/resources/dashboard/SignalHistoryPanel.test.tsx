@@ -10,7 +10,7 @@ import { defaultUserSettings, saveUserSettings } from "../../../settings";
 const props = { token: "synthetic-token", context: "synthetic-context", active: true };
 const fetchMock = vi.fn();
 function json(data: unknown, status = 200) { return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } }); }
-function reply(path: string, init: RequestInit) { if (path === "/api/dataplane/signals/catalog") return json({ active: props.context, items: [{ type: "synthetic_rule", label: "Pods awaiting scheduling" }] }); if (path === "/api/history/inventory") return json({ context: new Headers(init.headers).get("X-Kview-Context"), rules: [], nodes: [], namespaces: [], truncated: false }); return json(trendFixture(queryFromTrendURL(path, new Headers(init.headers).get("X-Kview-Context")!))); }
+function reply(path: string, init: RequestInit) { if (path === "/api/history/settings") return json({ context: new Headers(init.headers).get("X-Kview-Context"), policy: { enabled: true, retentionDays: 90 } }); if (path === "/api/dataplane/signals/catalog") return json({ active: props.context, items: [{ type: "synthetic_rule", label: "Pods awaiting scheduling" }] }); if (path === "/api/history/inventory") return json({ context: new Headers(init.headers).get("X-Kview-Context"), rules: [], nodes: [], namespaces: [], truncated: false }); return json(trendFixture(queryFromTrendURL(path, new Headers(init.headers).get("X-Kview-Context")!))); }
 function select(label: string, value: string) { fireEvent.mouseDown(screen.getByRole("combobox", { name: label })); fireEvent.click(screen.getByRole("option", { name: value })); }
 function trendCalls() { return fetchMock.mock.calls.filter(([path]) => path.startsWith("/api/history/signal-trends?")); }
 function lastQuery() { const [path, init] = trendCalls()[trendCalls().length - 1]; return queryFromTrendURL(path, new Headers(init.headers).get("X-Kview-Context")!); }
@@ -50,6 +50,7 @@ it.each(["Signal types", "Nodes", "Namespaces"])("uses stacked bars only for %s 
 });
 it("plots first-seen-only Nodes with incomplete coverage from the same trend request", async () => {
   fetchMock.mockImplementation((path: string, init: RequestInit) => {
+    if (path === "/api/history/settings") return reply(path, init);
     if (!path.startsWith("/api/history/signal-trends?")) return reply(path, init);
     const data = trendFixture(queryFromTrendURL(path, props.context));
     const point = data.nodes[0].points[0];
@@ -72,6 +73,7 @@ it.each([
   ["no-sample", "No observations available for this period."],
 ] as const)("explains an empty Top Changes ranking with %s evidence", async (evidence, message) => {
   fetchMock.mockImplementation((path: string, init: RequestInit) => {
+    if (path === "/api/history/settings") return reply(path, init);
     if (!path.startsWith("/api/history/signal-trends?")) return reply(path, init);
     const q = queryFromTrendURL(path, props.context);
     const data = trendFixture(q);
@@ -99,6 +101,7 @@ it("ignores a late catalog response after context change and labels retained unk
   saveUserSettings(settings);
   let resolveOld!: (value: Response) => void;
   fetchMock.mockImplementation((path: string, init: RequestInit) => {
+    if (path === "/api/history/settings") return reply(path, init);
     const context = new Headers(init.headers).get("X-Kview-Context");
     if (path === "/api/dataplane/signals/catalog") return context === props.context ? new Promise<Response>(resolve => { resolveOld = resolve; }) : json({ active: context, items: [] });
     return reply(path, init);
@@ -144,6 +147,7 @@ it("renders four simultaneous charts, three severity lines, factual diagnostics,
 });
 it("keeps recorded history visible with zero legacy snapshots and hides zero losses", async () => {
   fetchMock.mockImplementation((path: string, init: RequestInit) => {
+    if (path === "/api/history/settings") return reply(path, init);
     if (path === "/api/history/inventory") return reply(path, init);
     const data = trendFixture(queryFromTrendURL(path, props.context));
     data.diagnostics.snapshotCount = 0;
@@ -161,6 +165,7 @@ it("keeps recorded history visible with zero legacy snapshots and hides zero los
 });
 it("keeps zero carried and 24 incomplete hours quiet without changing the observed subtotal or gaps", async () => {
   fetchMock.mockImplementation((path: string, init: RequestInit) => {
+    if (path === "/api/history/settings") return reply(path, init);
     if (!path.startsWith("/api/history/signal-trends?")) return reply(path, init);
     const data = trendFixture(queryFromTrendURL(path, props.context));
     data.diagnostics.coverageGaps = 24;
@@ -180,10 +185,10 @@ it("shows a concise information tooltip without internal diagnostics", async () 
   render(<DashboardHistoryTab {...props} />); await loaded();
   fireEvent.mouseOver(screen.getByRole("button", { name: "More information" }));
   const tooltip = await screen.findByRole("tooltip");
-  expect(tooltip.textContent).toBe("Signal counts are last observed values, not live readings. Partial values are subtotals; gaps mean no data, not zero. Top Changes combines changes between observations with signals first seen without a comparison. Bars show when they were observed, not when they began.");
+  expect(tooltip.textContent).toBe("Signal counts are last observed values, not live readings. Partial values are subtotals; gaps mean no data, not zero. The 15- and 30-minute views use retained quarters only; hourly values never fill missing quarters. Top Changes combines changes between observations with signals first seen without a comparison. Bars show when they were observed, not when they began.");
 });
 it("keeps publication diagnostics below four charts without adding filter controls", async () => {
-  fetchMock.mockImplementation((path: string, init: RequestInit) => path === "/api/history/inventory" ? reply(path, init) : json(carriedTrendFixture(queryFromTrendURL(path, props.context))));
+  fetchMock.mockImplementation((path: string, init: RequestInit) => !path.startsWith("/api/history/signal-trends?") ? reply(path, init) : json(carriedTrendFixture(queryFromTrendURL(path, props.context))));
   render(<DashboardHistoryTab {...props} />); await loaded();
   const diagnostics = screen.getByLabelText("History diagnostics");
   expect(within(diagnostics).queryByText(/Carried hours|Incomplete hours/)).toBeNull();
@@ -274,6 +279,7 @@ it("offers Node Top signals alongside Top Changes and Custom, preserving the def
 });
 it("includes medium/low-only signal types and retains the independent Changes plot", async () => {
   fetchMock.mockImplementation((path: string, init: RequestInit) => {
+    if (path === "/api/history/settings") return reply(path, init);
     if (path === "/api/history/inventory") return reply(path, init);
     const data = trendFixture(queryFromTrendURL(path, props.context));
     for (const series of data.rules) {
@@ -313,6 +319,7 @@ it("offers only discovered node UID keys, selects custom without live inventory 
 });
 it("hides zero-only auto and Custom lines without clearing selected checkboxes or severity", async () => {
   fetchMock.mockImplementation((path: string, init: RequestInit) => {
+    if (path === "/api/history/settings") return reply(path, init);
     if (path === "/api/history/inventory") return reply(path, init);
     const data = trendFixture(queryFromTrendURL(path, props.context));
     for (const group of [data.severity, data.rules, data.nodes, data.namespaces]) for (const series of group) {
@@ -378,8 +385,11 @@ it("hides disabled tag mode and resolves enabled tags only from actual same-iden
 });
 it.each(["context", "token", "active"] as const)("cancels %s changes and ignores late success", async field => {
   let resolve!: (r: Response) => void;
-  fetchMock.mockImplementationOnce(() => new Promise<Response>(r => { resolve = r; }));
-  const view = render(<DashboardHistoryTab {...props} />), [path, init] = fetchMock.mock.calls[0];
+  fetchMock.mockImplementation((path, init) => path.startsWith("/api/history/signal-trends?") ? new Promise<Response>(r => { resolve = r; }) : reply(path, init));
+  const view = render(<DashboardHistoryTab {...props} />);
+  await act(async () => {});
+  const [path, init] = trendCalls()[0];
+  fetchMock.mockImplementation(reply);
   view.rerender(<DashboardHistoryTab {...props} {...{ [field]: field === "active" ? false : "synthetic-new" }} />);
   expect(init.signal.aborted).toBe(true); if (field !== "active") await loaded();
   await act(async () => { const old = await reply(path, init).json(); old.diagnostics.capLosses = 999; resolve(json(old)); });
@@ -399,11 +409,11 @@ it("cancels filter changes, ignores late failure, aborts unmount", async () => {
   cleanup(); expect(current.aborted).toBe(true);
 });
 it("rejects mismatched data, retries and keeps consent explicit without writes", async () => {
-  fetchMock.mockImplementation((path, init) => path === "/api/history/inventory" ? reply(path, init) : json({ context: "wrong" }));
+  fetchMock.mockImplementation((path, init) => !path.startsWith("/api/history/signal-trends?") ? reply(path, init) : json({ context: "wrong" }));
   render(<DashboardHistoryTab {...props} />); await screen.findByText(/Invalid or mismatched/);
   fetchMock.mockImplementation(reply);
   fireEvent.click(screen.getByRole("button", { name: "Retry signals" })); await loaded();
-  fetchMock.mockImplementation((path, init) => path === "/api/history/inventory" ? reply(path, init) : json({ error: "off" }, 409)); select("Period", "7 days");
+  fetchMock.mockImplementation((path, init) => !path.startsWith("/api/history/signal-trends?") ? reply(path, init) : json({ error: "off" }, 409)); select("Period", "7 days");
   await screen.findByText(/Signal history is off/);
   expect(screen.queryByLabelText("History diagnostics")).toBeNull();
   expect(fetchMock.mock.calls.every(([, init]) => init.method !== "POST")).toBe(true);

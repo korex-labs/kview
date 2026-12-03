@@ -39,11 +39,10 @@ func TestHistorySettingsDefaultConsentAndRetainedPopulation(t *testing.T) {
 	if err := json.Unmarshal(response["policy"], &p); err != nil {
 		t.Fatal(err)
 	}
-	if p.Enabled || p.SignalHistory || p.SignalEpoch != "" || p.RetentionDays != 30 {
+	if p.Enabled || p.SignalEpoch != "" || p.RetentionDays != 30 {
 		t.Fatal(p)
 	}
 	p.Enabled = true
-	p.SignalHistory = true
 	if w = historySettingsRequest(h, "POST", "test-context", policyBody(p)); w.Code != 200 {
 		t.Fatal(w.Body.String())
 	}

@@ -43,7 +43,7 @@ func TestCanonicalSparseRestart(t *testing.T) {
 			t.Fatal(err)
 		}
 		launch := func() *localhistory.Collector {
-			c, err := localhistory.StartManaged(context.Background(), localhistory.Config{Enabled: true, SignalHistory: true, QueryContext: name, SignalEpoch: "epoch", Binding: "binding-1", RetentionDays: 30, Directory: dir}, m)
+			c, err := localhistory.StartManaged(context.Background(), localhistory.Config{Enabled: true, QueryContext: name, SignalEpoch: "epoch", Binding: "binding-1", RetentionDays: 30, Directory: dir}, m)
 			if err != nil {
 				t.Fatal(err)
 			}

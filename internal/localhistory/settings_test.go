@@ -11,7 +11,7 @@ import (
 )
 
 func testPolicies() map[string]Policy {
-	return map[string]Policy{"synthetic-a": {Enabled: true, RetentionDays: 30, MaxRetainedMiB: 512, Revision: 1}, "synthetic-b": {RetentionDays: 90, MaxRetainedMiB: DefaultMaxRetainedMiB, Revision: 4}}
+	return map[string]Policy{"synthetic-a": {Enabled: true, SignalEpoch: "epoch", RetentionDays: 30, MaxRetainedMiB: 512, Revision: 1}, "synthetic-b": {RetentionDays: 90, MaxRetainedMiB: DefaultMaxRetainedMiB, Revision: 4}}
 }
 func TestHistorySettingsPrivateAtomicRoundTrip(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "history")
@@ -154,14 +154,14 @@ func TestHistorySettingsInvalidRetainedSize(t *testing.T) {
 	}
 	for _, value := range []string{"0", "63", "2049", "64.5", "null", `"256"`} {
 		for _, where := range []string{"global", "override"} {
-			global, override := `"retentionDays":30`, ``
+			global, override := `"enabled":false,"signalHistory":false,"retentionDays":30`, ``
 			size := `"maxRetainedMiB":` + value
 			if where == "global" {
 				global += "," + size
 			} else {
 				override = size
 			}
-			raw := `{"global":{` + global + `},"contextOverrides":{"a":{` + override + `}},"contexts":{"a":{}}}`
+			raw := `{"global":{` + global + `},"revision":0,"contextOverrides":{"a":{` + override + `}},"contexts":{"a":{"revision":0}}}`
 			if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(raw), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -187,11 +187,11 @@ func TestHistorySettingsLegacyRetainedSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, b := s.Effective("a"), s.Effective("b")
-	if a.MaxRetainedMiB != 256 || b.MaxRetainedMiB != 256 || s.ContextOverrides["b"].MaxRetainedMiB != nil || !a.Enabled || b.Enabled || !a.SignalHistory || !b.SignalHistory || a.SignalEpoch != "existing" || s.Contexts["b"].Binding != 6 || s.Revision != 7 {
+	if a.MaxRetainedMiB != 256 || b.MaxRetainedMiB != 256 || s.ContextOverrides["b"].MaxRetainedMiB != nil || !a.Enabled || b.Enabled || a.SignalEpoch != "existing" || s.Contexts["b"].Binding != 6 || s.Revision != 7 {
 		t.Fatal(s)
 	}
-	if raw, err := os.ReadFile(path); err != nil || string(raw) != legacy {
-		t.Fatal("load rewrote legacy policy", err)
+	if raw, err := os.ReadFile(path + ".pre-unified"); err != nil || string(raw) != legacy {
+		t.Fatal("original policy not preserved", err)
 	}
 	if err := SaveSettings(dir, s); err != nil {
 		t.Fatal(err)

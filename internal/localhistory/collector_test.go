@@ -12,7 +12,7 @@ func TestHistoryDisabledAndCancellation(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		path := filepath.Join(t.TempDir(), "absent")
 		c, err := StartManaged(context.Background(), Config{Enabled: enabled, Directory: path, QueryContext: "synthetic-a", RetentionDays: 30}, nil)
-		if err != nil || c != nil {
+		if (err != nil) != enabled || c != nil {
 			t.Fatal(c, err)
 		}
 		if _, err = os.Stat(path); !os.IsNotExist(err) {
@@ -22,7 +22,7 @@ func TestHistoryDisabledAndCancellation(t *testing.T) {
 	source := &publicationCollectorSource{namespaces: []string{"alpha"}, active: map[string]bool{}, revision: map[string]uint64{}}
 	ctx, cancel := context.WithCancel(context.Background())
 	dir := filepath.Join(t.TempDir(), "history")
-	c, err := StartManaged(ctx, Config{Enabled: true, SignalHistory: true, SignalEpoch: "epoch", QueryContext: "synthetic-a", Directory: dir, RetentionDays: 30, MaxRetainedMiB: 384}, source)
+	c, err := StartManaged(ctx, Config{Enabled: true, SignalEpoch: "epoch", QueryContext: "synthetic-a", Directory: dir, RetentionDays: 30, MaxRetainedMiB: 384}, source)
 	if err != nil {
 		t.Fatal(err)
 	}

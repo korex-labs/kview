@@ -74,7 +74,7 @@ func runCanonicalHours(t *testing.T, tc canonicalHoursCase) {
 			t.Fatal(err)
 		}
 		startCollector := func() *localhistory.Collector {
-			c, err := localhistory.StartManaged(context.Background(), localhistory.Config{Enabled: true, SignalHistory: true, QueryContext: "synthetic", SignalEpoch: "epoch", RetentionDays: 30, Directory: dir}, m)
+			c, err := localhistory.StartManaged(context.Background(), localhistory.Config{Enabled: true, QueryContext: "synthetic", SignalEpoch: "epoch", RetentionDays: 30, Directory: dir}, m)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -43,7 +43,7 @@ func TestHistoryDiskGuard(t *testing.T) {
 }
 
 func TestHistoryConfigValidation(t *testing.T) {
-	good := Config{Enabled: true, SignalHistory: true, SignalEpoch: "epoch", QueryContext: "synthetic:/alpha", Directory: filepath.Join(t.TempDir(), "history"), RetentionDays: 30}
+	good := Config{Enabled: true, SignalEpoch: "epoch", QueryContext: "synthetic:/alpha", Directory: filepath.Join(t.TempDir(), "history"), RetentionDays: 30}
 	for _, mutate := range []func(*Config){
 		func(c *Config) { c.Directory = "relative" }, func(c *Config) { c.RetentionDays = 31 },
 		func(c *Config) { c.QueryContext = "" }, func(c *Config) { c.MaxRetainedMiB = MinMaxRetainedMiB - 1 }, func(c *Config) { c.MaxRetainedMiB = MaxMaxRetainedMiB + 1 },

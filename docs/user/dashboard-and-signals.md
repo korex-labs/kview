@@ -70,7 +70,12 @@ and saved operator profiles; they do not enable history collection or consent.
 ### Signal trends
 
 - **Period** selects 24 hours, 7 days, 30 days or 90 days, including the current
-  incomplete UTC interval. **Detail** groups retained observations into
+  incomplete UTC interval. The 90-day option is available only when the active
+  context’s effective retention is 90 days. With 30-day or unavailable retention,
+  a saved 90-day period displays 30 days without changing your preference. It
+  returns automatically in a 90-day context. Detail changes made while capped
+  apply only to that view.
+  **Detail** groups retained observations into
   intervals. The choices depend on the period:
   - **24 hours:** 15 minutes, 30 minutes, 1 hour (default), or 3 hours.
   - **7 days:** 3, 6 or 12 hours, or 1 day.
@@ -210,33 +215,29 @@ and saved operator profiles; they do not enable history collection or consent.
   resumes once. Context, credentials, selection and period changes cancel obsolete
   reads; leaving History cancels them too. Publication collection runs independently.
 
-### Separate signal identity consent
+### Local signal history
 
-In **Settings → Dataplane → History**, **Enable signal history** is a
-separate opt-in, OFF by default. Opening History,
-changing a profile, or enabling collection does not grant this permission.
-Choose **Global defaults** or **This context**, enable collection too, and choose
-retention. Edits autosave. Global consent covers inheriting contexts, including new
-ones; each has its own server-generated identity, never a copied global epoch.
-
-Settings changes, disabling/re-enabling and server restarts preserve existing
-history identity. Use a distinct kubeconfig context for a different cluster:
+In **Settings → Dataplane → History**, **Record signal history** starts collection
+and permits kview to store signal observations and resource identities on the
+machine running kview. It is off by default. Choose **Global defaults** to apply
+to inheriting contexts (including new ones), or **This context** for an override.
+Each context has its own identity, preserved across edits, disable/re-enable
+and kview restarts. Use a distinct kubeconfig context for a different cluster:
 kview cannot detect retargeting from the context name alone.
 
 Consent stores context, names, namespaces, resource UIDs, rule/subtarget,
-node membership and bounded transitions on this server. It does not store raw
+node membership and bounded transitions locally. It does not store raw
 manifests, secret or label maps. Retention is 30 or 90 days with bounded capacity;
 no pre-consent history is reconstructed. History includes Node and namespace
 signals from the full Dashboard population after Dashboard policy filters.
-Disabling identity history stops that collection and denies its reads without
+Turning off recording stops that collection and denies its reads without
 removing retained data. Data can remain beyond retention while
 disabled. Permission/storage failures and unavailable evidence are not zero.
 
 To check collection after enabling:
 
 1. Select the intended context and visit **Namespaces** normally so its cache is
-   populated. In **Settings → Dataplane → History**, enable both history
-   checkboxes, choose retention, and wait for autosave confirmation.
+   populated. In **Settings → Dataplane → History**, turn on **Record signal history**, choose retention, and wait for autosave confirmation.
 2. Open the selected namespace's Pods or the Nodes view normally to populate
    fresh cache evidence. History itself does not fetch Kubernetes resources.
 3. Collection follows published cache updates without making new Kubernetes
@@ -250,10 +251,10 @@ To check collection after enabling:
 ### Collection settings
 
 Open **Dashboard → History** to read stored history for the active context.
-Collection and identity consent default OFF. Open **Settings → Dataplane → History**
+Recording is off by default. Open **Settings → Dataplane → History**
 and choose **Global defaults** or **This context**. Choose **History retention**
 (30 or 90 days) and **Retained size (MiB)** (64–2048, default 256 per context),
-then enable collection and **Enable signal history**. The first limit reached
+then turn on **Record signal history**. The first limit reached
 bounds retained hours; discarded observations cannot be reconstructed. The size
 limit applies to retained payload, not the physical database file. Changes autosave
 and are read back before confirmation. Global edits affect inheritors; context edits
@@ -270,11 +271,11 @@ cached data, not History admission; History never fetches additional Kubernetes
 resources. Missing evidence does not prove disappearance or a healthy zero.
 Changing a browser profile never grants history consent.
 
-Settings are persisted on this server, not in browser profiles; saved enabled
+Settings are persisted locally, not in browser profiles; saved enabled
 contexts resume on restart.
 Read-only mode locks editing.
 
-To disable one context, choose **This context**, clear **Enable history for this context**
+To disable one context, choose **This context**, turn off **Record signal history**
 and wait for autosave. This joins the
 worker and preserves its stored data, but history is not readable until this
 context is re-enabled. Changing upstream enrichment does not erase retained
@@ -295,7 +296,7 @@ metrics-capability check. History is not Prometheus or a continuous
 current-cluster telemetry feed.
 
 History never writes to Kubernetes. Viewing it does not enable collection; an
-explicit checkbox change in the chosen settings scope controls consent.
+explicit switch change in the chosen settings scope controls consent.
 
 ## Main Controls
 

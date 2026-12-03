@@ -57,7 +57,7 @@ func historySettingsRequest(h http.Handler, method, name, body string) *httptest
 	return w
 }
 func policyBody(p localhistory.Policy) string {
-	raw, _ := json.Marshal(map[string]any{"scope": "context", "globalRevision": 0, "enabled": p.Enabled, "signalHistory": p.SignalHistory, "retentionDays": p.RetentionDays, "revision": p.Revision})
+	raw, _ := json.Marshal(map[string]any{"scope": "context", "globalRevision": 0, "recordHistory": p.Enabled, "retentionDays": p.RetentionDays, "revision": p.Revision})
 	return string(raw)
 }
 func TestHistorySettingsTwoContextIsolation(t *testing.T) {
@@ -78,7 +78,7 @@ func TestHistorySettingsTwoContextIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.CloseLocalHistory()
-	p := localhistory.Policy{Enabled: true, SignalHistory: true, RetentionDays: 90}
+	p := localhistory.Policy{Enabled: true, RetentionDays: 90}
 	for _, name := range []string{"test-context", "synthetic-b"} {
 		w := historySettingsRequest(h, "POST", name, policyBody(p))
 		if w.Code != 200 {
@@ -178,7 +178,7 @@ func TestHistorySettingsLifecycleAndPersistence(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatal("default created history storage")
 	}
-	p := localhistory.Policy{Enabled: true, SignalHistory: true, RetentionDays: 90}
+	p := localhistory.Policy{Enabled: true, RetentionDays: 90}
 	w := historySettingsRequest(h, "POST", "test-context", policyBody(p))
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
@@ -249,7 +249,7 @@ func TestHistorySettingsValidationAuthorizationAndCAS(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.CloseLocalHistory()
-	body := `{"scope":"context","globalRevision":0,"enabled":true,"retentionDays":30,"signalHistory":true,"revision":0}`
+	body := `{"scope":"context","globalRevision":0,"recordHistory":true,"retentionDays":30,"revision":0}`
 	for _, tc := range []struct {
 		name, body string
 		code       int
@@ -308,7 +308,7 @@ func TestHistorySettingsValidationAuthorizationAndCAS(t *testing.T) {
 			}
 		}()
 	}
-	if w := historySettingsRequest(h, "POST", "test-context", `{"scope":"context","globalRevision":0,"enabled":false,"retentionDays":30,"signalHistory":true,"revision":1}`); w.Code != 200 {
+	if w := historySettingsRequest(h, "POST", "test-context", `{"scope":"context","globalRevision":0,"recordHistory":false,"retentionDays":30,"revision":1}`); w.Code != 200 {
 		t.Fatal(w.Code)
 	}
 	wg.Wait()
@@ -322,7 +322,7 @@ func TestHistorySettingsDisableJoinsAndFailuresAreTruthful(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.CloseLocalHistory()
-	p := localhistory.Policy{Enabled: true, SignalHistory: true, RetentionDays: 30}
+	p := localhistory.Policy{Enabled: true, RetentionDays: 30}
 	if w := historySettingsRequest(h, "POST", "test-context", policyBody(p)); w.Code != 200 {
 		t.Fatal(w.Code)
 	}

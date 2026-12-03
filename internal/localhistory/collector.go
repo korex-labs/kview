@@ -17,7 +17,6 @@ type Scope struct {
 }
 type Config struct {
 	MaxRetainedMiB int    `json:"maxRetainedMiB,omitempty"`
-	SignalHistory  bool   `json:"signalHistory"`
 	SignalEpoch    string `json:"signalEpoch,omitempty"`
 	Enabled        bool   `json:"enabled"`
 	Directory      string `json:"directory"`
@@ -38,7 +37,7 @@ func (c Config) Validate() error {
 			return err
 		}
 	}
-	if c.SignalHistory && (c.QueryContext == "" || c.SignalEpoch == "" || len(c.SignalEpoch) > 128 || !validIdentity(c.SignalEpoch, false)) {
+	if c.Enabled && (c.QueryContext == "" || c.SignalEpoch == "" || len(c.SignalEpoch) > 128 || !validIdentity(c.SignalEpoch, false)) {
 		return errors.New("signal history requires managed exact-context consent and signalEpoch")
 	}
 	if !c.Enabled {
@@ -94,7 +93,7 @@ func start(parent context.Context, c Config, source PublicationTrendSource, mana
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
-	if !c.Enabled || !c.SignalHistory {
+	if !c.Enabled {
 		return nil, nil
 	}
 	if source == nil {

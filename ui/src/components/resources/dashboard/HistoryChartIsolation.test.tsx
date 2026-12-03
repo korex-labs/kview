@@ -37,6 +37,7 @@ beforeEach(() => {
   fetchMock.mockReset().mockImplementation((path: string, init: RequestInit) => {
     const context = new Headers(init.headers).get("X-Kview-Context")!;
     if (path === "/api/dataplane/signals/catalog") return json({ active: context, items: [] });
+    if (path === "/api/history/settings") return json({ context, policy: { enabled: true, retentionDays: 30 } });
     if (path === "/api/history/inventory") return json({ context, rules: [], nodes: [], namespaces: [], truncated: false });
     const data = trendFixture(queryFromTrendURL(path, context));
     return defer ? new Promise<Response>((resolve, reject) => pending.push({ data, signal: init.signal as AbortSignal, resolve, reject })) : json(data);
@@ -167,6 +168,8 @@ it.each(["context", "token"] as const)("reloads all for period changes, aggregat
   view.rerender(<DashboardHistoryTab {...props} {...{ [field]: "synthetic-other" }} />);
   expect(pending[2].signal.aborted).toBe(true);
   expect(screen.queryByLabelText("History diagnostics")).toBeNull();
+  for (const title of titles) expect(screen.queryByLabelText(`${title} chart header`)).toBeNull();
+  await flush(); // The new identity must confirm recording before mounting its empty charts.
   for (const title of titles) expect(chart(title).querySelectorAll(".MuiLineChart-line")).toHaveLength(0);
   await finish(2); expect(screen.queryByLabelText("History diagnostics")).toBeNull();
   await finish(3); expect(screen.getByLabelText("History diagnostics")).toBeTruthy();

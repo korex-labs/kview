@@ -7,13 +7,13 @@ There is no gauge/import mode, resource table or instance Timeline in the UI.
 
 ## Collector error logs
 
-Search server logs for `history collector failed`. `operation` distinguishes append,
+Search kview logs for `history collector failed`. `operation` distinguishes append,
 prune and startup budget enforcement; `context_id` is the first eight SHA-256
 bytes of the exact context name, in hex. `reason` identifies the rejecting gate.
 Capacity errors include numeric `actual` and `limit` (counts or bytes as named).
 Reducer and hourly group limits are independent of the retained-byte setting:
 raising that setting only helps a `retained_bytes` rejection. `decode_payload`
-points to unreadable stored data; `storage_io` calls for checking server storage.
+points to unreadable stored data; `storage_io` calls for checking storage on the machine running kview.
 Logs omit raw errors, paths and source identities. A persistent failure repeats
 at most once per reason and operation every five minutes; only success of the
 same operation reports recovery. No log reconstructs an earlier rejected batch.
@@ -30,10 +30,10 @@ same operation reports recovery. No log reconstructs an earlier rejected batch.
   Queries never collect, prune, or backfill. Publication-driven does not guarantee
   full transition capture: coalescing, overflow and missing dependencies degrade coverage.
 - `internal/server/handlers_history_settings.go` owns durable exact-context policy.
-  `enabled` and separate `signalHistory` consent default OFF. Collection consent
-  does not grant resource-identity consent. Opening either UI surface or
+  One switch, **Record signal history**, authorizes both collection and local
+  storage of signal observations and resource identities. It defaults off. Opening either UI surface or
   changing a browser profile never enables collection or resets consent.
-- The server generates `signalEpoch` only on the first valid explicit identity-consent
+- kview generates `signalEpoch` only on the first valid explicit identity-consent
   save, persists it before starting collection, and preserves it across ordinary
   saves, disable/re-enable and restart. `signalEpoch` is server-owned GET metadata,
   never a POST field. No operator epoch field, implicit rotation or retarget detection exists.
@@ -67,18 +67,19 @@ not per-context Kubernetes RBAC.
 Settings POST requires explicit Bearer authority, JSON, one known exact context,
 no query parameters, a bounded body and the current revision. Read-only mode locks
 changes. POST requires `{scope, revision, globalRevision}`, with optional
-`enabled`, `signalHistory`, `retentionDays`, `maxRetainedMiB` (integer, 64–2048)
+`recordHistory` (boolean), `retentionDays`, `maxRetainedMiB` (integer, 64–2048)
 and context-only `reset`. Current-envelope files predating the size field load
 with a global default of 256 MiB and no implicit size overrides. A size-only
 edit reconfigures affected collectors without rotating the epoch or binding.
 Policy values
 are sparse overrides, not replacement policies. Reset removes overrides before
 applying any supplied fields. Retired fields and legacy bodies are rejected.
-GET returns global defaults, sparse override, effective policy, server-owned epoch,
+GET uses `enabled` for recording in global defaults, sparse override and effective
+policy. It also returns the kview-owned epoch,
 collector status, capabilities, editability, and sanitized per-context startup failures.
 Global defaults contain no epoch; each consenting registered context gets an
 independent durable generation before collection, including newly discovered contexts
-on restart. Collection and identity consent default OFF. Browser profile changes
+on restart. Recording defaults to off. Browser profile changes
 cannot opt in. Global edits reconcile inheritors without replacing explicit overrides. Revision conflicts require reading back current durable
 state before retrying. Persist desired state first; cancel/join the old
 worker before closing/reopening its DB. Start failure reports saved desired state
@@ -92,7 +93,7 @@ or follow-up reads from publishing for the old identity. Cancellation cannot und
 POST already durably accepted by the server.
 
 Disabling joins/closes the worker but does not erase data; data reads require
-re-enabling collection and identity consent. Disabled stores are not pruned.
+turning recording back on. Disabled stores are not pruned.
 Retention is 30/90 days; shortening prunes during successful publication or
 maintenance, increasing cannot recover removed observations. Queries do not prune. bbolt reuses freed pages but does not automatically shrink its
 file. Age and the configured per-context logical payload limit both bound the
@@ -105,7 +106,7 @@ is no startup JSON override or separate gauge API.
 ## Trends API and interpretation
 
 `GET /api/history/signal-trends` is authenticated and background-classified, requires
-exactly one nonempty `X-Kview-Context`, collection plus identity consent, and no body.
+exactly one nonempty `X-Kview-Context`, effective local recording consent, and no body.
 It reads retained history and, only when requested, process-local diagnostics;
 never samples or refreshes caches. `from`/`to` are UTC hour boundaries, `[from,to)`, up to
 90 days. Invalid/duplicate/unknown query fields are rejected.
@@ -356,7 +357,7 @@ separately formats database bytes (including overhead and other history data).
 Document hiding aborts/pauses; returning resumes once. Leaving History unmounts work;
 context/token changes key state and abort old inventory/trend/settings requests.
 The Settings History tab reuses the Dataplane Global defaults / This context selector
-but persists only server-owned History settings, independently of browser profiles.
+but persists History settings on the machine running kview, independently of browser profiles.
 Debounced serialized autosave sends only edited fields with both revisions. Pending
 latest intent survives in-flight requests and conflicts; a newer reset supersedes
 obsolete failed fields. Explicit retry rereads authoritative state; context, token
@@ -367,7 +368,7 @@ when the selected collector runs and defaults were saved durably.
 ## Canonical publication lifecycle
 
 `/api/history/status` exposes exact-context collector status. The collector uses
-one publication-driven signal path: explicit collection and identity consent bind
+one publication-driven signal path: explicit consent to record signal history binds
 the exact context's bounded publication queue. The worker evaluates the canonical
 Dashboard projection and writes retained trends; maintenance handles retention
 without manufacturing observations. Reads never drive ingestion.

@@ -57,7 +57,7 @@ func newPublicationCollectorTest(t *testing.T, s *publicationCollectorSource) *C
 	t.Helper()
 	store, _ := trendStore(t, 30)
 	ctx, cancel := context.WithCancel(context.Background())
-	c := &Collector{store: store, source: s, config: Config{Enabled: true, SignalHistory: true, QueryContext: "synthetic-a", SignalEpoch: "epoch"}, cancel: cancel, done: make(chan struct{})}
+	c := &Collector{store: store, source: s, config: Config{Enabled: true, QueryContext: "synthetic-a", SignalEpoch: "epoch"}, cancel: cancel, done: make(chan struct{})}
 	if err := c.bindPublications(); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestPublicationCollectorFullPopulationBeyondOldScopeCap(t *testing.T) {
 	c.Close()
 }
 func TestPublicationCollectorDisabledConsentNeverSubscribes(t *testing.T) {
-	for _, cfg := range []Config{{}, {Enabled: true}, {Enabled: true, SignalHistory: true, QueryContext: "synthetic-a"}} {
+	for _, cfg := range []Config{{}, {Enabled: true}, {Enabled: true, QueryContext: "synthetic-a"}} {
 		s := &publicationCollectorSource{}
 		c := &Collector{source: s, config: cfg}
 		if err := c.bindPublications(); err != nil || s.subscribed != 0 || c.publicationQueue != nil {
@@ -172,7 +172,7 @@ func TestPublicationCollectorShutdownCancelsJoinAndRejectsLateEvents(t *testing.
 func TestPublicationCollectorQueueLossDegradesChangesCoverage(t *testing.T) {
 	s := &publicationCollectorSource{namespaces: []string{"alpha"}, active: map[string]bool{}, revision: map[string]uint64{}}
 	store, _ := trendStore(t, 30)
-	c := &Collector{store: store, source: s, config: Config{Enabled: true, SignalHistory: true, QueryContext: "synthetic-a", SignalEpoch: "epoch"}}
+	c := &Collector{store: store, source: s, config: Config{Enabled: true, QueryContext: "synthetic-a", SignalEpoch: "epoch"}}
 	if err := c.bindPublications(); err != nil {
 		t.Fatal(err)
 	}

@@ -35,7 +35,7 @@ beforeEach(() => {
   localStorage.clear(); fetchMock.mockReset();
   fetchMock.mockImplementation((path: string, init: RequestInit) => {
     const active = new Headers(init.headers).get("X-Kview-Context")!;
-    const data = path === "/api/history/inventory" ? { context: active, rules: [], nodes: [], namespaces: [], truncated: false } : path === "/api/dataplane/signals/catalog" ? { active, items: [] } : trendFixture(queryFromTrendURL(path, active));
+    const data = path === "/api/history/settings" ? { context: active, policy: { enabled: true, retentionDays: 30 } } : path === "/api/history/inventory" ? { context: active, rules: [], nodes: [], namespaces: [], truncated: false } : path === "/api/dataplane/signals/catalog" ? { active, items: [] } : trendFixture(queryFromTrendURL(path, active));
     return Promise.resolve(new Response(JSON.stringify(data), { status: 200, headers: { "Content-Type": "application/json" } }));
   });
   vi.stubGlobal("fetch", fetchMock);

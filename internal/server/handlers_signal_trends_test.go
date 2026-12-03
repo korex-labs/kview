@@ -35,7 +35,7 @@ func (s *trendHTTPSource) HistoryPublicationBatch(_ context.Context, event local
 }
 func TestTrendsAuthenticatedGETContextFiltersNoIO(t *testing.T) {
 	source := &trendHTTPSource{}
-	c, err := localhistory.StartManaged(context.Background(), localhistory.Config{Enabled: true, SignalHistory: true, SignalEpoch: "epoch", QueryContext: "synthetic-a", Directory: filepath.Join(t.TempDir(), "history"), RetentionDays: 30}, source)
+	c, err := localhistory.StartManaged(context.Background(), localhistory.Config{Enabled: true, SignalEpoch: "epoch", QueryContext: "synthetic-a", Directory: filepath.Join(t.TempDir(), "history"), RetentionDays: 30}, source)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,7 +20,7 @@ func TestImagePullObservationRetainedGET(t *testing.T) {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	cfg := localhistory.Config{Enabled: true, SignalHistory: true, SignalEpoch: "epoch", QueryContext: "synthetic-a", Directory: dir, RetentionDays: 30}
+	cfg := localhistory.Config{Enabled: true, SignalEpoch: "epoch", QueryContext: "synthetic-a", Directory: dir, RetentionDays: 30}
 	path := filepath.Join(dir, "history-real-v1.db")
 	s, err := localhistory.OpenReal(path, 30)
 	if err != nil {

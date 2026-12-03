@@ -5,6 +5,7 @@ import type { ApiDataplaneSignalCatalogResponse } from "../../../types/api";
 import { apiGetWithContext } from "../../../api";
 import { useOptionalUserSettings } from "../../../settingsContext";
 import { closestHistoryHours, historyPeriod, historyPeriods, effectiveHistoryNamespaceRanking, historyNamespaceRankings, normalizeHistoryContextPreferences, normalizeHistoryPreferences, type HistoryContextPreferences, type HistoryPreferences } from "../../../historyPreferences";
+import { useHistoryRetention } from "./useHistoryRetention";
 import InfoHint from "../../shared/InfoHint";
 import { historyError, historyStorage } from "./historyPresentation";
 import SignalTrendsChart from "./SignalTrendsChart";
@@ -25,7 +26,13 @@ function SignalHistoryScope({ onNavigate, token, context, favouriteNamespaces = 
   const tags = settings?.resourceTags;
   const [localPreferences, setLocalPreferences] = useState(normalizeHistoryPreferences);
   const preferences = settings?.history ?? localPreferences;
-  const { days, hours } = preferences;
+  const { retention, reload } = useHistoryRetention(token, context);
+  const canRead = typeof retention === "number";
+  const cap = retention === 90 ? 90 : 30;
+  const days = Math.min(preferences.days, cap);
+  const capped = days !== preferences.days;
+  const [cappedHours, setCappedHours] = useState<number>();
+  const hours = capped && cappedHours !== undefined ? cappedHours : closestHistoryHours(days, preferences.hours);
   const scoped = normalizeHistoryContextPreferences(Object.prototype.hasOwnProperty.call(preferences.contexts, context) ? preferences.contexts[context] : undefined);
   // Only explicit control edits write preferences. Reads, polling, search and
   // inventory discovery never write back or replace a retained identity.
@@ -42,7 +49,7 @@ function SignalHistoryScope({ onNavigate, token, context, favouriteNamespaces = 
   const [inventoryError, setInventoryError] = useState("");
   const [ruleLabels, setRuleLabels] = useState<ReadonlyMap<string, string>>(() => new Map());
   useEffect(() => {
-    if (!token || !context) return;
+    if (!canRead) return;
     let current = true;
     const controller = new AbortController();
     void apiGetWithContext<ApiDataplaneSignalCatalogResponse>("/api/dataplane/signals/catalog", token, context, { signal: controller.signal }).then(result => {
@@ -50,10 +57,10 @@ function SignalHistoryScope({ onNavigate, token, context, favouriteNamespaces = 
       setRuleLabels(new Map((result.items || []).filter(item => typeof item.type === "string" && typeof item.label === "string" && item.label.trim()).map(item => [item.type, item.label])));
     }).catch(() => { /* Optional names: retain readable fallback and history evidence. */ });
     return () => { current = false; controller.abort(); };
-  }, [context, token, choicesRetry]);
+  }, [context, token, choicesRetry, canRead]);
   const [catalogTruncated, setCatalogTruncated] = useState(false);
   useEffect(() => {
-    if (!token || !context) return;
+    if (!canRead) return;
     let current = true;
     const controller = new AbortController();
     void apiGetWithContext<unknown>("/api/history/inventory", token, context, { signal: controller.signal }).then(raw => {
@@ -62,7 +69,7 @@ function SignalHistoryScope({ onNavigate, token, context, favouriteNamespaces = 
       setInventory(parseHistoryCatalog(raw)); setInventoryError("");
     }).catch(cause => { if (current) setInventoryError(historyError(cause)); });
     return () => { current = false; controller.abort(); };
-  }, [context, token, choicesRetry]);
+  }, [context, token, choicesRetry, canRead]);
   const { rulesMode, nodesMode, namespaceMode, rules, nodes, namespaces, tag } = scoped;
   const [search, setSearch] = useState<Record<Group, string>>({ rules: "", nodes: "", namespaces: "" });
   const [options, setOptions] = useState<HistoryCatalog>(emptyHistoryCatalog);
@@ -100,22 +107,30 @@ function SignalHistoryScope({ onNavigate, token, context, favouriteNamespaces = 
     namespaces: controls("namespaces", namespacesMode, namespaceMode => editContext({ namespaceMode, ...(namespaceMode === "tag" && !namespaceFeatures.tagIds.includes(tag) ? { tag: "" } : {}) }), namespaces, namespaces => editContext({ namespaces }), namespaceOptions),
   };
   return <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+    {retention === "disabled" ? <Alert severity="info">Signal history is off for this context. Turn on Record signal history in Settings → Dataplane → History to see graphs.</Alert> : <>
     <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, alignItems: "center", pt: 0.75 }}>
       <TextField select size="small" label="Period" value={days} onChange={e => {
         const nextDays = Number(e.target.value);
+        setCappedHours(undefined);
         edit(old => ({ ...old, days: nextDays, hours: closestHistoryHours(nextDays, old.hours) }));
-      }}>{historyPeriods.map(period => <MenuItem key={period.days} value={period.days}>{period.days === 1 ? "24 hours" : `${period.days} days`}</MenuItem>)}</TextField>
-      <TextField select size="small" label="Detail" value={hours} onChange={e => edit(old => ({ ...old, hours: Number(e.target.value) }))}>
+      }}>{historyPeriods.filter(period => period.days <= cap).map(period => <MenuItem key={period.days} value={period.days}>{period.days === 1 ? "24 hours" : `${period.days} days`}</MenuItem>)}</TextField>
+      <TextField select size="small" label="Detail" value={hours} onChange={e => {
+        const nextHours = Number(e.target.value);
+        if (capped) setCappedHours(nextHours);
+        else edit(old => ({ ...old, hours: nextHours }));
+      }}>
         {historyPeriod(days).hours.map(h => <MenuItem key={h} value={h}>{h < 1 ? `${h * 60} minutes` : h === 1 ? "Hourly" : h === 24 ? "Daily" : h < 24 ? `${h} hours` : `${h / 24} days`}</MenuItem>)}
       </TextField>
       <InfoHint title="Signal counts are last observed values, not live readings. Partial values are subtotals; gaps mean no data, not zero. The 15- and 30-minute views use retained quarters only; hourly values never fill missing quarters. Top Changes combines changes between observations with signals first seen without a comparison. Bars show when they were observed, not when they began." />
     </Box>
     {namespacesMode !== namespaceMode && <Typography variant="caption">Saved {modeLabels[namespaceMode]} ranking is unavailable; showing Top signals 10. Your saved selection is preserved.</Typography>}
     {namespacesMode === "tag" && <Typography variant="caption">Tags use current cached namespace inventory, not historical tags.{!validInventory ? " Inventory unavailable for this context." : " Label/annotation rules require metadata present in that inventory."}</Typography>}
+    {retention === "unavailable" && <Alert severity="warning" action={<Button onClick={reload}>Retry retention</Button>}>Could not verify local History settings. Graphs are unavailable.</Alert>}
     {inventoryError && <Alert severity="warning" action={<Button onClick={() => setChoicesRetry(v => v + 1)}>Retry choices</Button>}>Cached history choices unavailable: {inventoryError}</Alert>}
     {(inventory.truncated || catalogTruncated || options.truncated || nodeOptions.length > 4096 || namespaceOptions.length > 4096 || mergeHistoryOptions(options.rules, inventory.rules).length > 4096) && <Alert severity="warning">History choices reached the bounded catalog limit (4096 per group). Selected identities remain available.</Alert>}
     {overLimit && <Alert severity="warning">This namespace selection exceeds the API limit of 20. Use Custom to choose a smaller set; no namespaces were silently omitted.</Alert>}
-    {!token || !context ? <Alert severity="info">Sign in and select an active context to read history.</Alert> : <TrendRequest onNavigate={onNavigate} ruleLabels={ruleLabels} query={query} token={token} samplesPerBucket={samplesPerBucket} controls={groupControls} blocked={overLimit} onEvidence={evidence} onCatalogTruncated={setCatalogTruncated} />}
+    {!token || !context ? <Alert severity="info">Sign in and select an active context to read history.</Alert> : canRead && <TrendRequest onNavigate={onNavigate} ruleLabels={ruleLabels} query={query} token={token} samplesPerBucket={samplesPerBucket} controls={groupControls} blocked={overLimit} onEvidence={evidence} onCatalogTruncated={setCatalogTruncated} />}
+    </>}
   </Box>;
 }
 function TrendRequest({ onNavigate, ruleLabels, query, token, samplesPerBucket, controls, blocked, onEvidence, onCatalogTruncated }: { onNavigate?: HistoryNavigate; ruleLabels: ReadonlyMap<string, string>; query: TrendQuery; token: string; samplesPerBucket: number; controls: Record<Group, React.ReactNode>; blocked: boolean; onEvidence: (data: SignalTrends) => void; onCatalogTruncated: (value: boolean) => void }) {
@@ -162,7 +177,7 @@ function TrendRequest({ onNavigate, ruleLabels, query, token, samplesPerBucket, 
           const off = (cause as { status?: number })?.status === 409;
           // Consent is shared, unlike a failed chart selection.
           if (off) { accepted.current = null; setSnapshot(null); setAffected([]); }
-          setError(off ? "Signal history is off. Enable separate identity consent in Settings → Dataplane → History." : historyError(cause));
+          setError(off ? "Signal history is off. Turn on Record signal history in Settings → Dataplane → History." : historyError(cause));
         }
       } finally {
         if (controller === request) controller = undefined;

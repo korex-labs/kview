@@ -2266,7 +2266,7 @@ export default function SettingsView({
           icon={<SettingsIcon name="dataplane" />}
           hint={
             dataplaneTab === "history"
-              ? "History consent and retention autosave on this server. Global defaults apply to inheriting contexts; custom fields override them. Browser profiles do not change consent."
+              ? "History consent and retention autosave on the machine running kview. Global defaults apply to inheriting contexts; custom fields override them. Browser profiles do not change consent."
               : dataplaneEditScope === "context" && activeContext
               ? `Dataplane controls cached Kubernetes snapshots, namespace enrichment, metrics sampling cadence, and derived signals. Editing sparse overrides for ${activeContext}; unchanged fields inherit from global defaults.`
               : "Dataplane controls cached Kubernetes snapshots, namespace enrichment, metrics sampling cadence, and derived signals. Editing global defaults shared by all contexts without local overrides."

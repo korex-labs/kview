@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net/http"
 	"path/filepath"
+	strictjson "sigs.k8s.io/json"
 	"sort"
 	"strconv"
 	"strings"
@@ -61,8 +62,7 @@ func (f historyStartFailure) message() string {
 // Optional policy fields preserve sparse intent; revisions and scope are mandatory.
 type historySettingsMutation struct {
 	MaxRetainedMiB localhistory.RetainedSizeInput `json:"maxRetainedMiB"`
-	Enabled        *bool                          `json:"enabled"`
-	SignalHistory  *bool                          `json:"signalHistory"`
+	RecordHistory  json.RawMessage                `json:"recordHistory"`
 	RetentionDays  *int                           `json:"retentionDays"`
 	Revision       *uint64                        `json:"revision"`
 	Scope          string                         `json:"scope"`
@@ -127,7 +127,7 @@ func (s *Server) initializeHistorySettings(ctx context.Context, dir string) (err
 // All callers hold historyMu exclusively. Collector Close cancels and joins
 // before a DB can be reopened; read handlers hold its read lock through Query.
 func (s *Server) startHistoryPolicy(name string, p localhistory.Policy) error {
-	if !p.Enabled || !p.SignalHistory {
+	if !p.Enabled {
 		return nil
 	}
 	if s.mgr == nil {
@@ -144,7 +144,7 @@ func (s *Server) startHistoryPolicy(name string, p localhistory.Policy) error {
 		return errors.New("history source unavailable")
 	}
 	sum := sha256.Sum256([]byte(name))
-	c := localhistory.Config{Binding: strconv.FormatUint(s.historySettings.Contexts[name].Binding, 10), SignalHistory: p.SignalHistory, SignalEpoch: p.SignalEpoch, Enabled: true, Directory: filepath.Join(s.historyDirectory, hex.EncodeToString(sum[:])), RetentionDays: p.RetentionDays, MaxRetainedMiB: p.MaxRetainedMiB, QueryContext: name}
+	c := localhistory.Config{Binding: strconv.FormatUint(s.historySettings.Contexts[name].Binding, 10), SignalEpoch: p.SignalEpoch, Enabled: true, Directory: filepath.Join(s.historyDirectory, hex.EncodeToString(sum[:])), RetentionDays: p.RetentionDays, MaxRetainedMiB: p.MaxRetainedMiB, QueryContext: name}
 	h, err := localhistory.StartManaged(s.historyParent, c, source)
 	if err != nil {
 		s.historyFailures[name] = classifyHistoryStartFailure(err)
@@ -268,16 +268,20 @@ func (s *Server) saveHistorySettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input *historySettingsMutation
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
-	dec.DisallowUnknownFields()
-	if dec.Decode(&input) != nil || input == nil || input.Revision == nil || input.GlobalRevision == nil || (input.Scope != "global" && input.Scope != "context") || (input.Reset && input.Scope != "context") {
+	raw, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, 16384))
+	strict, decodeErr := strictjson.UnmarshalStrict(raw, &input)
+	if readErr != nil || decodeErr != nil || len(strict) != 0 || input == nil || input.Revision == nil || input.GlobalRevision == nil || (input.Scope != "global" && input.Scope != "context") || (input.Reset && input.Scope != "context") {
 		writeErrorResponse(w, 400, "invalid history settings")
 		return
 	}
-	var extra any
-	if dec.Decode(&extra) != io.EOF {
-		writeErrorResponse(w, 400, "one settings object required")
-		return
+	var record *bool
+	if input.RecordHistory != nil {
+		var value bool
+		if string(input.RecordHistory) == "null" || json.Unmarshal(input.RecordHistory, &value) != nil {
+			writeErrorResponse(w, 400, "recordHistory must be a boolean")
+			return
+		}
+		record = &value
 	}
 	s.historyMu.Lock()
 	defer s.historyMu.Unlock()
@@ -301,11 +305,8 @@ func (s *Server) saveHistorySettings(w http.ResponseWriter, r *http.Request) {
 	size := input.MaxRetainedMiB.MiB
 	next := old.Clone()
 	if input.Scope == "global" {
-		if input.Enabled != nil {
-			next.Global.Enabled = *input.Enabled
-		}
-		if input.SignalHistory != nil {
-			next.Global.SignalHistory = *input.SignalHistory
+		if record != nil {
+			next.Global.Enabled = *record
 		}
 		if input.RetentionDays != nil {
 			next.Global.RetentionDays = *input.RetentionDays
@@ -320,17 +321,8 @@ func (s *Server) saveHistorySettings(w http.ResponseWriter, r *http.Request) {
 			o = localhistory.PolicyOverride{}
 		}
 		{
-			if input.Enabled != nil {
-				o.Enabled = input.Enabled
-				if *o.Enabled == next.Global.Enabled {
-					o.Enabled = nil
-				}
-			}
-			if input.SignalHistory != nil {
-				o.SignalHistory = input.SignalHistory
-				if *o.SignalHistory == next.Global.SignalHistory {
-					o.SignalHistory = nil
-				}
+			if record != nil {
+				o.Enabled = record
 			}
 			if input.RetentionDays != nil {
 				o.RetentionDays = input.RetentionDays
@@ -345,7 +337,7 @@ func (s *Server) saveHistorySettings(w http.ResponseWriter, r *http.Request) {
 				o.MaxRetainedMiB = nil
 			}
 		}
-		if o.MaxRetainedMiB == nil && o.Enabled == nil && o.SignalHistory == nil && o.RetentionDays == nil {
+		if o.MaxRetainedMiB == nil && o.Enabled == nil && o.RetentionDays == nil {
 			delete(next.ContextOverrides, name)
 		} else {
 			next.ContextOverrides[name] = o
@@ -361,7 +353,7 @@ func (s *Server) saveHistorySettings(w http.ResponseWriter, r *http.Request) {
 	// Rotate only the exact contexts whose effective collection binding changes.
 	for name, identity := range next.Contexts {
 		before, after := old.Effective(name), next.Effective(name)
-		if before.Enabled != after.Enabled || before.SignalHistory != after.SignalHistory || before.RetentionDays != after.RetentionDays {
+		if before.Enabled != after.Enabled || before.RetentionDays != after.RetentionDays {
 			identity.Binding++
 			next.Contexts[name] = identity
 		}
@@ -380,7 +372,7 @@ func (s *Server) saveHistorySettings(w http.ResponseWriter, r *http.Request) {
 		p := next.Effective(c)
 		before := old.Effective(c)
 		// Revision-only saves and unrelated global edits do not restart workers.
-		if before.Enabled == p.Enabled && before.SignalHistory == p.SignalHistory && before.RetentionDays == p.RetentionDays && before.MaxRetainedMiB == p.MaxRetainedMiB && before.SignalEpoch == p.SignalEpoch && s.historyFailures[c] == "" {
+		if before.Enabled == p.Enabled && before.RetentionDays == p.RetentionDays && before.MaxRetainedMiB == p.MaxRetainedMiB && before.SignalEpoch == p.SignalEpoch && s.historyFailures[c] == "" {
 			continue
 		}
 		s.historyCollectors[c].Close()
@@ -412,7 +404,7 @@ func (s *Server) ensureHistoryIdentities(settings *localhistory.Settings) (bool,
 	changed := false
 	for name := range names {
 		p := settings.Effective(name)
-		if !p.SignalHistory || p.SignalEpoch != "" {
+		if !p.Enabled || p.SignalEpoch != "" {
 			continue
 		}
 		var generation [16]byte

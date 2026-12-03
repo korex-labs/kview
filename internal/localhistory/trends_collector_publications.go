@@ -17,7 +17,7 @@ type PublicationTrendSource interface {
 var ErrHistorySourceUnavailable = errors.New("history publication source unavailable")
 
 func (v *Collector) bindPublications() error {
-	if !v.config.Enabled || !v.config.SignalHistory || v.config.QueryContext == "" || v.config.SignalEpoch == "" {
+	if !v.config.Enabled || v.config.QueryContext == "" || v.config.SignalEpoch == "" {
 		return nil
 	}
 	source := v.source

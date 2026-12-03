@@ -11,7 +11,6 @@ import { UserSettingsProvider } from "../../../settingsContext";
 import type { ApiDashboardClusterResponse } from "../../../types/api";
 import { dispatchSignalSuppressionsChanged } from "../../../signalSuppressions";
 import { queryFromTrendURL, trendFixture } from "./signalTrends.testFixtures";
-import { trendWindow } from "./signalTrends";
 
 const themeCss = readFileSync("src/styles/theme.css", "utf8");
 const apiGet = vi.fn();
@@ -246,6 +245,7 @@ describe("DashboardView warmup loading", () => {
     ["synthetic-worker", `node:${encodeURIComponent('["synthetic-worker","synthetic-uid"]')}`],
   ])("drills from %s into current Signals and restores the previous search on Back", async (label, filter) => {
     apiGet.mockImplementation(async (path: string, _token: string, context: string) => {
+      if (path === "/api/history/settings") return { context, policy: { enabled: true, retentionDays: 30 } };
       if (path.startsWith("/api/history/signal-trends?")) return trendFixture(queryFromTrendURL(path, context));
       if (path === "/api/history/inventory") return { context, rules: [], nodes: [], namespaces: [], truncated: false };
       if (path === "/api/dataplane/signals/catalog") return { active: context, items: [{ type: "synthetic_rule", label: "Pending pods" }] };
@@ -284,6 +284,7 @@ describe("DashboardView warmup loading", () => {
   it("keeps real history independent of live dashboard polling and binds requests to context", async () => {
     localStorage.setItem("kview:dashboardTab:v1", "history");
     apiGet.mockImplementation((path: string, _token: string, context: string) => {
+      if (path === "/api/history/settings") return Promise.resolve({ context, policy: { enabled: false, retentionDays: 30 } });
       if (path === "/api/history/inventory") return Promise.resolve({ context, rules: [], nodes: [], namespaces: [], truncated: false });
       if (path === "/api/dataplane/signals/catalog") return Promise.resolve({ active: context, items: [] });
       if (path.startsWith("/api/history/signal-trends")) return Promise.reject({ status: 409 });
@@ -313,21 +314,14 @@ describe("DashboardView warmup loading", () => {
     await screen.findByText(/Signal history is off/);
     expect(screen.getByRole("heading", { name: "Cluster dashboard" })).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: "History mode" })).toBeNull();
-    // Enumerate History's trend, catalog and inventory reads plus Dashboard's
-    // independent metrics-capability read; reject extra requests or live dashboard data.
-    const window = trendWindow(1);
-    const signalPath = `/api/history/signal-trends?${new URLSearchParams({ ...window, rulesMode: "topSignals10", nodesMode: "topSignals10", namespacesMode: "topSignals10" })}`;
-    const expectedCalls = [
-      [signalPath, "test-token", "synthetic-active-a"],
-      ["/api/dataplane/signals/catalog", "test-token", "synthetic-active-a"],
-      ["/api/history/inventory", "test-token", "synthetic-active-a"],
+    expect(apiGet.mock.calls.map(call => call.slice(0, 3)).sort()).toEqual([
       ["/api/dataplane/metrics/status", "test-token", "synthetic-active-a"],
-    ];
-    expect(apiGet.mock.calls.map(call => call.slice(0, 3))).toEqual(expectedCalls);
+      ["/api/history/settings", "test-token", "synthetic-active-a"],
+    ]);
     expect(apiGet.mock.calls.filter(call => String(call[0]).startsWith("/api/dashboard/"))).toHaveLength(0);
     view.rerender(dashboardElement("synthetic-active-b"));
     await screen.findByText(/Signal history is off/);
-    expect(apiGet.mock.calls.filter(call => String(call[0]).startsWith("/api/history/signal-trends")).map(call => call.slice(1, 3))).toEqual([
+    expect(apiGet.mock.calls.filter(call => call[0] === "/api/history/settings").map(call => call.slice(1, 3))).toEqual([
       ["test-token", "synthetic-active-a"],
       ["test-token", "synthetic-active-b"],
     ]);
@@ -630,7 +624,7 @@ describe("DashboardView sections", () => {
     renderDashboard();
 
     await waitFor(() => expect(screen.getByRole("tab", { name: "Signals" }).getAttribute("aria-selected")).toBe("true"));
-    expect(screen.getByText("Signals panel")).toBeTruthy();
+    expect(await screen.findByText("Signals panel")).toBeTruthy();
     expect(apiGet).toHaveBeenCalledTimes(1);
     const params = new URL(String(apiGet.mock.calls[0][0]), "http://localhost").searchParams;
     const filters = combined ? ["kind:Pod", "kind:Job", "high"] : ["kind:Pod"];

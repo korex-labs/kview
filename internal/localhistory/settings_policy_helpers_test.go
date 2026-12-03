@@ -8,7 +8,7 @@ func SavePolicies(dir string, policies map[string]Policy) error {
 	}
 	s := DefaultSettings()
 	for name, p := range policies {
-		s.ContextOverrides[name] = PolicyOverride{MaxRetainedMiB: &p.MaxRetainedMiB, Enabled: &p.Enabled, SignalHistory: &p.SignalHistory, RetentionDays: &p.RetentionDays}
+		s.ContextOverrides[name] = PolicyOverride{MaxRetainedMiB: &p.MaxRetainedMiB, Enabled: &p.Enabled, RetentionDays: &p.RetentionDays}
 		s.Contexts[name] = ContextIdentity{SignalEpoch: p.SignalEpoch, Revision: p.Revision}
 	}
 	return SaveSettings(dir, s)
