@@ -3,8 +3,8 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createTheme, ThemeProvider } from "@mui/material";
-import SignalTrendsChart from "./SignalTrendsChart";
-import { parseSignalTrends, trendLines, type ChartLine, type TrendPoint, type TrendQuery, trendHour } from "./signalTrends";
+import SignalTrendsChart, { chartBuckets } from "./SignalTrendsChart";
+import { trendValue, parseSignalTrends, trendLines, type ChartLine, type TrendPoint, type TrendQuery, trendHour } from "./signalTrends";
 import wireFixtures from "./testdata/signalTrends.wire.json";
 
 import { carriedTrendFixture, fixtureQuery, trendFixture } from "./signalTrends.testFixtures";
@@ -633,4 +633,18 @@ it("bounds SVG nodes for 20 series across 90 days, including alternating isolate
   expect(container.querySelectorAll('[data-observation="partial"]')).toHaveLength(20);
   expect(container.querySelectorAll("svg *").length).toBeLessThan(500);
   expect(container.querySelectorAll("circle").length).toBeLessThanOrEqual(20);
+});
+
+it("sums observed severity deltas across buckets, preserving coverage and legacy gaps", () => {
+  const samples = points([20, 10, 7, 4, 0]);
+  for (const p of samples) p.changesCoverage = "complete";
+  samples[0].severityDelta = { high: 0, medium: 1, low: 2 };
+  samples[1].severityDelta = { high: 1, medium: 0, low: 4 };
+  samples[1].changesCoverage = "partial";
+  samples[2].severityDelta = { high: 0, medium: 0, low: 3 };
+  const buckets = chartBuckets(samples, 2, "deltaLow");
+  expect(buckets.map(p => trendValue(p, "deltaLow"))).toEqual([6, 3, null]);
+  expect(buckets.map(p => p.changesCoverage)).toEqual(["partial", "unknown", "unknown"]);
+  expect(trendValue(samples[4], "deltaLow")).toBeNull();
+  expect(trendValue(samples[4], "changes")).toBe(1);
 });

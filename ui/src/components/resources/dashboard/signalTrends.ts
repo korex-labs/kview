@@ -5,7 +5,8 @@ import type { ResourceTagsSettings } from "../../../settings";
 export type TrendMode = "topSignals10" | "topChanges10" | "custom" | "favourites" | "recent" | "tag";
 export type TrendQuery = { resolutionMinutes?: 15 | 60; context: string; from: string; to: string; rulesMode: TrendMode; nodesMode: TrendMode; namespacesMode: TrendMode; rules: string[]; nodes: string[]; namespaces: string[] };
 export type TrendCounts = { high: number; medium: number; low: number; changes: number; firstSeen?: number };
-export type TrendPoint = { carriedForward?: boolean; freshness?: "fresh" | "stale" | "unknown"; sourceAgeSeconds?: number | null; confirmedChanges?: number; firstSeen?: number; at: string; counts: TrendCounts | null; sampleAt: string; sourceAt: string; reason?: string; coverage?: "complete" | "partial" | "unknown"; changesCoverage?: "complete" | "partial" | "unknown" };
+type Severity = "high" | "medium" | "low";
+export type TrendPoint = { severityDelta?: Record<Severity, number>; carriedForward?: boolean; freshness?: "fresh" | "stale" | "unknown"; sourceAgeSeconds?: number | null; confirmedChanges?: number; firstSeen?: number; at: string; counts: TrendCounts | null; sampleAt: string; sourceAt: string; reason?: string; coverage?: "complete" | "partial" | "unknown"; changesCoverage?: "complete" | "partial" | "unknown" };
 export type TrendSeries = { key: string; label: string; totalScore: number; changesScore: number; points: TrendPoint[] };
 export type TrendDiagnostics = { coalesced?: number; overflow?: number; eligibleScopes: number; evaluatedScopes: number; snapshotCount: number; supportedRules: string[]; unsupportedRules: string[]; lastSample: string; sourceAt: string; sourceAgeSeconds: number | null; coverageGaps: number; capLosses: number; retainedBytes: number; databaseBytes: number; retainedHours: number; reasons: Record<string, number> };
 export type SignalTrends = { asOf?: string; catalog?: HistoryCatalog; schemaVersion: 1; context: string; from: string; to: string; severity: TrendSeries[]; rules: TrendSeries[]; nodes: TrendSeries[]; namespaces: TrendSeries[]; diagnostics: TrendDiagnostics };
@@ -59,6 +60,10 @@ export function parseSignalTrends(raw: unknown, q: TrendQuery): SignalTrends {
         if (p.carriedForward !== undefined && typeof p.carriedForward !== "boolean") fail("point carriedForward must be boolean");
         if (p.freshness !== undefined && !["fresh", "stale", "unknown"].includes(p.freshness as string)) fail("point freshness invalid");
         if (p.sourceAgeSeconds !== undefined && p.sourceAgeSeconds !== null && !count(p.sourceAgeSeconds)) fail("point sourceAgeSeconds invalid");
+        if (p.severityDelta !== undefined) {
+          const delta = object(p.severityDelta);
+          if (![delta.high, delta.medium, delta.low].every(count) || sample < at || sample >= at + step || at >= asOf) fail("point severityDelta invalid");
+        }
         if (p.firstSeen !== undefined && !count(p.firstSeen)) fail("point firstSeen invalid");
         if (p.confirmedChanges !== undefined && !count(p.confirmedChanges)) fail("point confirmedChanges invalid");
         if (sample > end || source > sample || (sample < 0 && p.sampleAt !== zero) || (source < 0 && p.sourceAt !== zero)) fail("point sampleAt/sourceAt outside observation bounds");
@@ -113,6 +118,10 @@ export function sampleLabel(value: string): string { return value.startsWith("00
 export function trendFirstSeen(point: TrendPoint): number { return point.firstSeen ?? point.counts?.firstSeen ?? 0; }
 export function trendValue(point: TrendPoint | undefined, metric: ChartLine["metric"]): number | null {
   if (!point) return null;
+  if (metric === "deltaHigh" || metric === "deltaMedium" || metric === "deltaLow") {
+    const value = point.severityDelta?.[deltaSeverity[metric]];
+    return value === undefined || (value === 0 && (!point.changesCoverage || point.changesCoverage === "unknown")) ? null : value;
+  }
   if (metric === "total") return point.counts ? point.counts.high + point.counts.medium + point.counts.low : null;
   if (metric !== "changes") return point.counts?.[metric] ?? null;
   const changes = point.confirmedChanges ?? point.counts?.changes;
@@ -120,7 +129,9 @@ export function trendValue(point: TrendPoint | undefined, metric: ChartLine["met
   const value = changes === undefined && !firstSeen ? undefined : (changes ?? 0) + firstSeen;
   return value === undefined || (value === 0 && (!point.changesCoverage || point.changesCoverage === "unknown")) ? null : value;
 }
-export type ChartLine = { key: string; label: string; color?: string; points: TrendPoint[]; metric: "high" | "medium" | "low" | "changes" | "total" };
+export const deltaSeverity = { deltaHigh: "high", deltaMedium: "medium", deltaLow: "low" } as const;
+export function isDeltaMetric(metric: ChartLine["metric"]) { return metric === "changes" || metric in deltaSeverity; }
+export type ChartLine = { key: string; label: string; color?: string; points: TrendPoint[]; metric: Severity | keyof typeof deltaSeverity | "changes" | "total" };
 // Inspect the requested hourly window, never a coarse bucket or ranking score.
 // Active lines total all severities. Changes remain independent of active-count coverage.
 // Missing hours are gaps, not zero evidence. Incomplete zero subtotals cannot
@@ -130,7 +141,7 @@ export function isZeroTrendLine(line: ChartLine): boolean {
   for (const point of line.points) {
     const value = trendValue(point, line.metric);
     if (value === null) continue;
-    const coverage = line.metric === "changes" ? point.changesCoverage : point.coverage;
+    const coverage = isDeltaMetric(line.metric) ? point.changesCoverage : point.coverage;
     if (value !== 0 || coverage !== "complete") return false;
     observed = true;
   }

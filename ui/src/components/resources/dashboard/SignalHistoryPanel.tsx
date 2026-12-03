@@ -4,7 +4,7 @@ import { emptyHistoryCatalog, historyOptions, mergeHistoryCatalog, mergeHistoryO
 import type { ApiDataplaneSignalCatalogResponse } from "../../../types/api";
 import { apiGetWithContext } from "../../../api";
 import { useOptionalUserSettings } from "../../../settingsContext";
-import { closestHistoryHours, historyPeriod, historyPeriods, effectiveHistoryNamespaceRanking, historyNamespaceRankings, normalizeHistoryContextPreferences, normalizeHistoryPreferences, type HistoryContextPreferences, type HistoryPreferences } from "../../../historyPreferences";
+import { closestHistoryHours, historyPeriod, historyPeriods, effectiveHistoryNamespaceRanking, historyNamespaceRankings, normalizeHistoryContextPreferences, normalizeHistoryPreferences, type HistoryChartType, type SeverityChartType, type HistoryNamespaceRanking, type HistoryContextPreferences, type HistoryPreferences } from "../../../historyPreferences";
 import { useHistoryRetention } from "./useHistoryRetention";
 import InfoHint from "../../shared/InfoHint";
 import { historyError, historyStorage } from "./historyPresentation";
@@ -16,7 +16,10 @@ import type { HistoryNavigate } from "./historyDrilldown";
 export type SignalHistoryProps = { onNavigate?: HistoryNavigate; token: string; context: string; favouriteNamespaces?: string[]; recentNamespaces?: string[]; namespaceInventory?: NamespaceInventory };
 type Option = { key: string; label: string };
 type Group = "rules" | "nodes" | "namespaces";
-const modeLabels: Record<TrendMode, string> = { topSignals10: "Top signals 10", topChanges10: "Top Changes 10", custom: "Custom", favourites: "Favourites", recent: "Recent", tag: "Tag" };
+const modeLabels: Record<HistoryNamespaceRanking, string> = { top10: "Top 10", custom: "Custom", favourites: "Favourites", recent: "Recent", tag: "Tag" };
+const titles = { severity: "Severity", rules: "Signal types", nodes: "Nodes", namespaces: "Namespaces" };
+const typeLabels = { histogram: "Histogram", stackedHistogram: "Stacked Histogram", lineHistogram: "Line Histogram", stackedDelta: "Stacked Delta" };
+const requestMode = (mode: HistoryNamespaceRanking, type: HistoryChartType): TrendMode => mode === "top10" ? (type === "stackedDelta" ? "topChanges10" : "topSignals10") : mode;
 export default function SignalHistoryPanel(props: SignalHistoryProps) {
   return <SignalHistoryScope key={JSON.stringify([props.context, props.token])} {...props} />;
 }
@@ -84,24 +87,29 @@ function SignalHistoryScope({ onNavigate, token, context, favouriteNamespaces = 
     tagIds: tags?.enabled ? tags.definitions.map(tag => tag.id) : [],
   };
   const namespacesMode = effectiveHistoryNamespaceRanking(namespaceMode, tag, namespaceFeatures);
-  const selectedNamespaces = namespaceSelection(namespacesMode, { context, token, favourites: favouriteNamespaces, recent: recentNamespaces, custom: namespaces, tag, tags, inventory: namespaceInventory });
-  const query: TrendQuery = { context, ...window, resolutionMinutes, rulesMode, nodesMode, namespacesMode, rules: rulesMode === "custom" ? rules : [], nodes: nodesMode === "custom" ? nodes : [], namespaces: selectedNamespaces };
+  const selectedNamespaces = namespaceSelection(requestMode(namespacesMode, scoped.namespacesType), { context, token, favourites: favouriteNamespaces, recent: recentNamespaces, custom: namespaces, tag, tags, inventory: namespaceInventory });
+  const query: TrendQuery = { context, ...window, resolutionMinutes, rulesMode: requestMode(rulesMode, scoped.rulesType), nodesMode: requestMode(nodesMode, scoped.nodesType), namespacesMode: requestMode(namespacesMode, scoped.namespacesType), rules: rulesMode === "custom" ? rules : [], nodes: nodesMode === "custom" ? nodes : [], namespaces: selectedNamespaces };
   const validInventory = namespaceInventory?.context === context && namespaceInventory.token === token;
   const namespaceOptions = mergeHistoryOptions(options.namespaces, inventory.namespaces, validInventory ? namespaceInventory.items.map(item => ({ key: item.name, label: item.name })) : []);
   const nodeOptions = mergeHistoryOptions(options.nodes.map(option => ({ ...option, label: `${option.label} · retained` })), inventory.nodes.map(option => ({ ...option, label: `${option.label} · cached` })));
   const overLimit = selectedNamespaces.length > 20;
-  const controls = (group: Group, mode: TrendMode, setMode: (mode: TrendMode) => void, values: string[], setValues: (values: string[]) => void, choices: Option[]) => {
+  const typeControl = (group: Group | "severity") => <TextField select size="small" label={`${titles[group]} Type`} value={scoped[`${group}Type`]} sx={{ ml: "auto" }} onChange={event => editContext({ [`${group}Type`]: event.target.value })}>
+    {(group === "severity" ? ["stackedHistogram", "lineHistogram", "stackedDelta"] as const : ["histogram", "stackedDelta"] as const).map(type => <MenuItem key={type} value={type}>{typeLabels[type]}</MenuItem>)}
+  </TextField>;
+  const controls = (group: Group, mode: HistoryNamespaceRanking, setMode: (mode: HistoryNamespaceRanking) => void, values: string[], setValues: (values: string[]) => void, choices: Option[]) => {
     choices = historyOptions(choices.slice(0, 4096), values);
     if (group === "rules") choices = historyOptions(choices.map(option => ({ ...option, label: signalTypeLabel(option.key, ruleLabels) })), values);
     return <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 1, ml: "auto", width: "max-content", minWidth: 0, maxWidth: "100%", flex: "0 1 auto" }}>
-    <TextField select size="small" label={`${group === "rules" ? "Signal types" : group === "nodes" ? "Nodes" : "Namespaces"} ranking`} value={mode} onChange={e => setMode(e.target.value as TrendMode)} sx={{ minWidth: 0, width: 165, flex: "0 0 auto", maxWidth: "100%" }}>
-      {(group !== "namespaces" ? ["topSignals10", "topChanges10", "custom"] : historyNamespaceRankings(namespaceFeatures)).map(key => <MenuItem key={key} value={key}>{modeLabels[key as TrendMode]}</MenuItem>)}
+    {typeControl(group)}
+    <TextField select size="small" label={`${titles[group]} Filter`} value={mode} onChange={e => setMode(e.target.value as HistoryNamespaceRanking)} sx={{ minWidth: 0, width: 165, flex: "0 0 auto", maxWidth: "100%" }}>
+      {(group !== "namespaces" ? ["top10", "custom"] : historyNamespaceRankings(namespaceFeatures)).map(key => <MenuItem key={key} value={key}>{modeLabels[key as HistoryNamespaceRanking]}</MenuItem>)}
     </TextField>
     {mode === "custom" && <Autocomplete inputValue={search[group]} onInputChange={(_, value, reason) => { if (reason === "input" || reason === "clear") setSearch(old => ({ ...old, [group]: value })); }} multiple disableCloseOnSelect size="small" options={choices} value={choices.filter(s => values.includes(s.key))} getOptionLabel={s => s.label} isOptionEqualToValue={(a, b) => a.key === b.key} getOptionDisabled={s => values.length >= 20 && !values.includes(s.key)} onChange={(_, value) => setValues(value.map(s => s.key))} sx={{ minWidth: 0, maxWidth: "100%", width: 200, flex: "0 0 auto" }} renderInput={params => <TextField {...params} label={`Select ${group === "rules" ? "signal types" : group}`} />} renderOption={(props, option, { selected }) => <li {...props} key={option.key} title={option.label}><Checkbox checked={selected} tabIndex={-1} disableRipple slotProps={{ input: { "aria-label": option.label } }} sx={{ pointerEvents: "none" }} />{option.label}</li>} />}
     {group === "namespaces" && mode === "tag" && <TextField select size="small" label="Namespace tag" value={tag} onChange={e => editContext({ tag: e.target.value })} sx={{ minWidth: 0, width: 150, flex: "0 0 auto", maxWidth: "100%" }}><MenuItem value="">Select tag</MenuItem>{tag && !tags?.definitions.some(t => t.id === tag) && <MenuItem value={tag}>{tag} · unavailable</MenuItem>}{tags?.definitions.map(t => <MenuItem key={t.id} value={t.id}>{t.name}</MenuItem>)}</TextField>}
   </Box>;
   };
   const groupControls = {
+    severity: typeControl("severity"),
     rules: controls("rules", rulesMode, mode => editContext({ rulesMode: normalizeHistoryContextPreferences({ rulesMode: mode }).rulesMode }), rules, rules => editContext({ rules }), mergeHistoryOptions(options.rules, inventory.rules)),
     nodes: controls("nodes", nodesMode, mode => editContext({ nodesMode: normalizeHistoryContextPreferences({ nodesMode: mode }).nodesMode }), nodes, nodes => editContext({ nodes }), nodeOptions),
     namespaces: controls("namespaces", namespacesMode, namespaceMode => editContext({ namespaceMode, ...(namespaceMode === "tag" && !namespaceFeatures.tagIds.includes(tag) ? { tag: "" } : {}) }), namespaces, namespaces => editContext({ namespaces }), namespaceOptions),
@@ -121,19 +129,19 @@ function SignalHistoryScope({ onNavigate, token, context, favouriteNamespaces = 
       }}>
         {historyPeriod(days).hours.map(h => <MenuItem key={h} value={h}>{h < 1 ? `${h * 60} minutes` : h === 1 ? "Hourly" : h === 24 ? "Daily" : h < 24 ? `${h} hours` : `${h / 24} days`}</MenuItem>)}
       </TextField>
-      <InfoHint title="Signal counts are last observed values, not live readings. Partial values are subtotals; gaps mean no data, not zero. The 15- and 30-minute views use retained quarters only; hourly values never fill missing quarters. Top Changes combines changes between observations with signals first seen without a comparison. Bars show when they were observed, not when they began." />
+      <InfoHint title="Signal counts are last observed values, not live readings. Partial values are subtotals; gaps mean no data, not zero. The 15- and 30-minute views use retained quarters only; hourly values never fill missing quarters. Stacked Delta combines changes between observations with signals first seen without a comparison. Older observations without a severity breakdown leave gaps in Severity delta. Top 10 ranks the chosen measure. Bars show when they were observed, not when they began." />
     </Box>
-    {namespacesMode !== namespaceMode && <Typography variant="caption">Saved {modeLabels[namespaceMode]} ranking is unavailable; showing Top signals 10. Your saved selection is preserved.</Typography>}
+    {namespacesMode !== namespaceMode && <Typography variant="caption">Saved {modeLabels[namespaceMode]} filter is unavailable; showing Top 10. Your saved selection is preserved.</Typography>}
     {namespacesMode === "tag" && <Typography variant="caption">Tags use current cached namespace inventory, not historical tags.{!validInventory ? " Inventory unavailable for this context." : " Label/annotation rules require metadata present in that inventory."}</Typography>}
     {retention === "unavailable" && <Alert severity="warning" action={<Button onClick={reload}>Retry retention</Button>}>Could not verify local History settings. Graphs are unavailable.</Alert>}
     {inventoryError && <Alert severity="warning" action={<Button onClick={() => setChoicesRetry(v => v + 1)}>Retry choices</Button>}>Cached history choices unavailable: {inventoryError}</Alert>}
     {(inventory.truncated || catalogTruncated || options.truncated || nodeOptions.length > 4096 || namespaceOptions.length > 4096 || mergeHistoryOptions(options.rules, inventory.rules).length > 4096) && <Alert severity="warning">History choices reached the bounded catalog limit (4096 per group). Selected identities remain available.</Alert>}
     {overLimit && <Alert severity="warning">This namespace selection exceeds the API limit of 20. Use Custom to choose a smaller set; no namespaces were silently omitted.</Alert>}
-    {!token || !context ? <Alert severity="info">Sign in and select an active context to read history.</Alert> : canRead && <TrendRequest onNavigate={onNavigate} ruleLabels={ruleLabels} query={query} token={token} samplesPerBucket={samplesPerBucket} controls={groupControls} blocked={overLimit} onEvidence={evidence} onCatalogTruncated={setCatalogTruncated} />}
+    {!token || !context ? <Alert severity="info">Sign in and select an active context to read history.</Alert> : canRead && <TrendRequest scoped={scoped} onNavigate={onNavigate} ruleLabels={ruleLabels} query={query} token={token} samplesPerBucket={samplesPerBucket} controls={groupControls} blocked={overLimit} onEvidence={evidence} onCatalogTruncated={setCatalogTruncated} />}
     </>}
   </Box>;
 }
-function TrendRequest({ onNavigate, ruleLabels, query, token, samplesPerBucket, controls, blocked, onEvidence, onCatalogTruncated }: { onNavigate?: HistoryNavigate; ruleLabels: ReadonlyMap<string, string>; query: TrendQuery; token: string; samplesPerBucket: number; controls: Record<Group, React.ReactNode>; blocked: boolean; onEvidence: (data: SignalTrends) => void; onCatalogTruncated: (value: boolean) => void }) {
+function TrendRequest({ scoped, onNavigate, ruleLabels, query, token, samplesPerBucket, controls, blocked, onEvidence, onCatalogTruncated }: { onNavigate?: HistoryNavigate; ruleLabels: ReadonlyMap<string, string>; query: TrendQuery; token: string; samplesPerBucket: number; scoped: HistoryContextPreferences; controls: Record<Group | "severity", React.ReactNode>; blocked: boolean; onEvidence: (data: SignalTrends) => void; onCatalogTruncated: (value: boolean) => void }) {
   // One atomic endpoint snapshot, with structural sharing for unchanged plots.
   const [snapshot, setSnapshot] = useState<TrendSnapshot | null>(null);
   const accepted = useRef<TrendSnapshot | null>(null);
@@ -222,12 +230,12 @@ function TrendRequest({ onNavigate, ruleLabels, query, token, samplesPerBucket, 
     if (!points.length || points.some(p => p.changesCoverage !== "complete" || p.carriedForward)) return "No changes or first-seen signals recorded. Coverage is incomplete or unknown.";
     return "No changes or first-seen signals recorded in this period.";
   }, [data]);
-  const graph = (group: Group | "severity", title: string) => <HistoryGraph onNavigate={onNavigate} emptyText={group !== "severity" && snapshot?.query[`${group}Mode`] === "topChanges10" ? changesEmptyText : undefined} title={title} group={group} series={data?.[group] || emptySeries} mode={group === "severity" ? "custom" : (snapshot?.query || query)[`${group}Mode`]} ruleLabels={group === "rules" ? ruleLabels : undefined} from={data?.from || query.from} to={data?.to || query.to} hours={samplesPerBucket} />;
+  const graph = (group: Group | "severity", title: string) => <HistoryGraph onNavigate={onNavigate} emptyText={group !== "severity" && snapshot?.query[`${group}Mode`] === "topChanges10" ? changesEmptyText : undefined} type={scoped[`${group}Type`]} title={title} group={group} series={data?.[group] || emptySeries} mode={group === "severity" ? "custom" : (snapshot?.query || query)[`${group}Mode`]} ruleLabels={group === "rules" ? ruleLabels : undefined} from={data?.from || query.from} to={data?.to || query.to} hours={samplesPerBucket} />;
   return <>
     {!affected.length && warning}
     {!data && !error && !blocked && <Typography role="status">Loading signal trends…</Typography>}
     <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "repeat(2, minmax(0, 1fr))" }, gap: 1 }}>
-      {card("Severity", null, graph("severity", "Severity"))}
+      {card("Severity", controls.severity, graph("severity", "Severity"))}
       {card("Signal types", controls.rules, graph("rules", "Signal types"), "rules")}
       {card("Nodes", controls.nodes, graph("nodes", "Nodes"), "nodes")}
       {card("Namespaces", controls.namespaces, graph("namespaces", "Namespaces"), "namespaces")}
@@ -238,11 +246,13 @@ function TrendRequest({ onNavigate, ruleLabels, query, token, samplesPerBucket, 
 const groups: Group[] = ["rules", "nodes", "namespaces"];
 const emptySeries: TrendSeries[] = [];
 type TrendSnapshot = { data: SignalTrends; query: TrendQuery };
-const HistoryGraph = React.memo(function HistoryGraph({ onNavigate, title, group, series, mode, ruleLabels, from, to, hours, emptyText }: { onNavigate?: HistoryNavigate; emptyText?: string; title: string; group: Group | "severity"; series: TrendSeries[]; mode: TrendMode; ruleLabels?: ReadonlyMap<string, string>; from: string; to: string; hours: number }) {
+const HistoryGraph = React.memo(function HistoryGraph({ onNavigate, title, group, series, mode, type, ruleLabels, from, to, hours, emptyText }: { onNavigate?: HistoryNavigate; emptyText?: string; title: string; group: Group | "severity"; series: TrendSeries[]; mode: TrendMode; type: SeverityChartType | HistoryChartType; ruleLabels?: ReadonlyMap<string, string>; from: string; to: string; hours: number }) {
+  // A ranked snapshot belongs to its accepted metric until the replacement arrives.
+  const delta = group !== "severity" && mode.startsWith("top") ? mode === "topChanges10" : type === "stackedDelta";
   const lines = useMemo(() => group === "severity"
-    ? (["high", "medium", "low"] as const).map((metric, i) => ({ key: metric, label: ["High", "Medium", "Low"][i], color: ["#d94b48", "#c69212", "#2688ce"][i], metric, points: series[0]?.points || [] }))
-    : trendLines(series, mode, "active").map(line => group === "rules" && ruleLabels ? { ...line, label: signalTypeLabel(line.key, ruleLabels) } : line), [group, series, mode, ruleLabels]);
-  return <SignalTrendsChart group={group} onNavigate={onNavigate} emptyText={emptyText} title={title} kind={group === "severity" ? "stacked-area" : mode === "topChanges10" ? "stacked-bar" : "line"} preserveZero={group === "severity"} lines={lines} from={from} to={to} hours={hours} />;
+    ? (["high", "medium", "low"] as const).map((metric, i) => ({ key: metric, label: ["High", "Medium", "Low"][i], color: ["#d94b48", "#c69212", "#2688ce"][i], metric: delta ? (["deltaHigh", "deltaMedium", "deltaLow"] as const)[i] : metric, points: series[0]?.points || [] }))
+    : trendLines(series, mode, delta ? "changes" : "active").map(line => group === "rules" && ruleLabels ? { ...line, label: signalTypeLabel(line.key, ruleLabels) } : line), [group, series, mode, delta, ruleLabels]);
+  return <SignalTrendsChart group={group} onNavigate={onNavigate} emptyText={emptyText} title={title} kind={delta ? "stacked-bar" : type === "stackedHistogram" ? "stacked-area" : "line"} preserveZero={group === "severity" || (delta && !mode.startsWith("top"))} lines={lines} from={from} to={to} hours={hours} />;
 });
 function Diagnostics({ data }: { data: SignalTrends }) {
   const d = data.diagnostics;

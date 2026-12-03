@@ -82,6 +82,7 @@ func storeQuarter(b *bolt.Bucket, slot trendQuarterSlot, old TrendBatch, budget 
 	} else if old.Epoch == slot.Epoch && old.At.UTC().Truncate(trendQuarter).Equal(slot.At) {
 		// A legacy or budget-omitted prefix cannot establish complete slot changes.
 		for i := range slot.Groups {
+			slot.Groups[i].SeverityDelta = nil
 			if slot.Groups[i].ChangesCoverage == "complete" {
 				slot.Groups[i].ChangesCoverage = "partial"
 			}
@@ -142,6 +143,15 @@ func mergeTrendSlot(hour *TrendHour, prior TrendHour, policyChanged bool) {
 		}
 		if p.Counts != nil {
 			p.ConfirmedChanges = p.Counts.Changes
+		}
+		// A legacy prefix has no severity evidence. Never present a known
+		// suffix as the breakdown of the entire slot. Allocate a new value:
+		// hourly and quarter snapshots initially share the publication delta.
+		if g.SeverityDelta != nil && p.SeverityDelta != nil {
+			a, b := g.SeverityDelta, p.SeverityDelta
+			g.SeverityDelta = &SeverityDelta{High: a.High + b.High, Medium: a.Medium + b.Medium, Low: a.Low + b.Low}
+		} else {
+			g.SeverityDelta = nil
 		}
 		g.FirstSeen += p.FirstSeen
 		g.ConfirmedChanges += p.ConfirmedChanges

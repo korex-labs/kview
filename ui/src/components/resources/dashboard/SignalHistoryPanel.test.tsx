@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { normalizeHistoryContextPreferences } from "../../../historyPreferences";
 import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -24,7 +25,7 @@ it("uses catalog names in legends and selected/searchable filters while sending 
   render(<DashboardHistoryTab {...props} />); await loaded();
   expect(within(screen.getByLabelText("Signal types legend")).getByText("Pods awaiting scheduling")).toBeTruthy();
   expect(screen.getByLabelText("Signal types legend").textContent).not.toContain("synthetic_rule");
-  select("Signal types ranking", "Custom"); await loaded();
+  select("Signal types Filter", "Custom"); await loaded();
   const field = screen.getByRole("combobox", { name: "Select signal types" });
   fireEvent.change(field, { target: { value: "awaiting" } });
   fireEvent.click(await screen.findByRole("option", { name: /Pods awaiting scheduling/ })); await loaded();
@@ -36,15 +37,15 @@ it("uses catalog names in legends and selected/searchable filters while sending 
   expect(within(screen.getByLabelText("Signal types legend")).getByText("Pods awaiting scheduling")).toBeTruthy();
   expect(fetchMock.mock.calls.filter(([path]) => path === "/api/dataplane/signals/catalog")).toHaveLength(1);
 });
-it.each(["Signal types", "Nodes", "Namespaces"])("uses stacked bars only for %s Top Changes and returns to total-signal lines", async title => {
+it.each(["Signal types", "Nodes", "Namespaces"])("uses stacked bars for %s delta and returns to total-signal lines", async title => {
   render(<DashboardHistoryTab {...props} />); await loaded();
   const card = screen.getByLabelText(`${title} chart header`).parentElement!;
   expect(card.querySelectorAll(".MuiLineChart-line")).toHaveLength(1);
-  select(`${title} ranking`, "Top Changes 10"); await loaded();
+  select(`${title} Type`, "Stacked Delta"); await loaded();
   expect(card.querySelectorAll(".MuiBarChart-element")).toHaveLength(1);
   expect(within(card).queryByText(/No changes or first-seen signals|No observations available/)).toBeNull();
   expect(card.querySelectorAll(".MuiLineChart-line")).toHaveLength(0);
-  select(`${title} ranking`, "Top signals 10"); await loaded();
+  select(`${title} Type`, "Histogram"); await loaded();
   expect(card.querySelectorAll(".MuiLineChart-line")).toHaveLength(1);
   expect(card.querySelectorAll(".MuiBarChart-element")).toHaveLength(0);
 });
@@ -61,7 +62,7 @@ it("plots first-seen-only Nodes with incomplete coverage from the same trend req
   });
   render(<DashboardHistoryTab {...props} />); await loaded();
   const requests = fetchMock.mock.calls.length;
-  select("Nodes ranking", "Top Changes 10");
+  select("Nodes Type", "Stacked Delta");
   const card = screen.getByLabelText("Nodes chart header").parentElement!;
   await waitFor(() => expect(card.querySelectorAll(".MuiBarChart-element")).toHaveLength(1));
   expect(fetchMock.mock.calls).toHaveLength(requests + 1);
@@ -89,7 +90,7 @@ it.each([
     return json(data);
   });
   render(<DashboardHistoryTab {...props} />); await loaded();
-  select("Nodes ranking", "Top Changes 10");
+  select("Nodes Type", "Stacked Delta");
   const card = within(screen.getByLabelText("Nodes chart header").parentElement!);
   expect(await card.findByText(message)).toBeTruthy();
   expect(card.queryByText(/No data to display/i)).toBeNull();
@@ -97,7 +98,7 @@ it.each([
 });
 it("ignores a late catalog response after context change and labels retained unknown selections readably", async () => {
   const settings = defaultUserSettings();
-  settings.history.contexts["synthetic-other"] = { rulesMode: "custom", rules: ["retired_rule"], nodesMode: "topSignals10", nodes: [], namespaceMode: "topSignals10", namespaces: [], tag: "" };
+  settings.history.contexts["synthetic-other"] = normalizeHistoryContextPreferences({ rulesMode: "custom", rules: ["retired_rule"], nodesMode: "topSignals10", nodes: [], namespaceMode: "topSignals10", namespaces: [], tag: "" });
   saveUserSettings(settings);
   let resolveOld!: (value: Response) => void;
   fetchMock.mockImplementation((path: string, init: RequestInit) => {
@@ -185,7 +186,7 @@ it("shows a concise information tooltip without internal diagnostics", async () 
   render(<DashboardHistoryTab {...props} />); await loaded();
   fireEvent.mouseOver(screen.getByRole("button", { name: "More information" }));
   const tooltip = await screen.findByRole("tooltip");
-  expect(tooltip.textContent).toBe("Signal counts are last observed values, not live readings. Partial values are subtotals; gaps mean no data, not zero. The 15- and 30-minute views use retained quarters only; hourly values never fill missing quarters. Top Changes combines changes between observations with signals first seen without a comparison. Bars show when they were observed, not when they began.");
+  expect(tooltip.textContent).toBe("Signal counts are last observed values, not live readings. Partial values are subtotals; gaps mean no data, not zero. The 15- and 30-minute views use retained quarters only; hourly values never fill missing quarters. Stacked Delta combines changes between observations with signals first seen without a comparison. Older observations without a severity breakdown leave gaps in Severity delta. Top 10 ranks the chosen measure. Bars show when they were observed, not when they began.");
 });
 it("keeps publication diagnostics below four charts without adding filter controls", async () => {
   fetchMock.mockImplementation((path: string, init: RequestInit) => !path.startsWith("/api/history/signal-trends?") ? reply(path, init) : json(carriedTrendFixture(queryFromTrendURL(path, props.context))));
@@ -214,9 +215,9 @@ it("shares a wrapping title/action header and fixed plot height across all four 
     const chart = within(header.parentElement!).getByLabelText(`${title} chart; UTC; unknown intervals are gaps`);
     expect(getComputedStyle(chart).height).toBe("240px");
     expect(getComputedStyle(header.parentElement!).minWidth).toBe("0px");
-    if (title === "Severity") expect(within(header).queryByRole("combobox")).toBeNull();
+    if (title === "Severity") expect(within(header).getByRole("combobox", { name: "Severity Type" }).textContent).toBe("Stacked Histogram");
     else {
-      const ranking = within(header).getByRole("combobox", { name: `${title} ranking` });
+      const ranking = within(header).getByRole("combobox", { name: `${title} Filter` });
       const actions = ranking.closest(".MuiFormControl-root")!.parentElement!;
       expect(actions.parentElement).toBe(header);
       expect(getComputedStyle(actions).marginLeft).toBe("auto");
@@ -228,7 +229,7 @@ it("shares a wrapping title/action header and fixed plot height across all four 
   // jsdom cannot measure wrapping: assert the mounted responsive CSS contract,
   // not fabricated desktop/mobile bounding rectangles.
   for (const title of ["Signal types", "Nodes", "Namespaces"]) {
-    select(`${title} ranking`, "Custom"); await loaded();
+    select(`${title} Filter`, "Custom"); await loaded();
     const header = screen.getByLabelText(`${title} chart header`);
     const custom = within(header).getByRole("combobox", { name: `Select ${title === "Signal types" ? "signal types" : title.toLowerCase()}` });
     const picker = custom.closest(".MuiAutocomplete-root")!;
@@ -237,7 +238,7 @@ it("shares a wrapping title/action header and fixed plot height across all four 
     expect(getComputedStyle(picker).width).toBe("200px");
     expect(getComputedStyle(picker).flexGrow).toBe("0");
     expect(getComputedStyle(picker).flexShrink).toBe("0");
-    const ranking = within(header).getByRole("combobox", { name: `${title} ranking` }).closest(".MuiFormControl-root")!;
+    const ranking = within(header).getByRole("combobox", { name: `${title} Filter` }).closest(".MuiFormControl-root")!;
     expect(ranking.parentElement).toBe(picker.parentElement);
     expect(ranking.nextElementSibling).toBe(picker);
     expect(getComputedStyle(ranking).width).toBe("165px");
@@ -253,7 +254,7 @@ it("shares a wrapping title/action header and fixed plot height across all four 
 });
 it("uses period-fixed rankings in a single request and detail is display-only", async () => {
   render(<DashboardHistoryTab {...props} />); await loaded();
-  select("Signal types ranking", "Top Changes 10"); await loaded();
+  select("Signal types Type", "Stacked Delta"); await loaded();
   expect(lastQuery().rulesMode).toBe("topChanges10"); expect(trendCalls()).toHaveLength(2);
   select("Detail", "3 hours"); expect(trendCalls()).toHaveLength(2);
   select("Period", "7 days"); await loaded();
@@ -263,9 +264,9 @@ it("uses period-fixed rankings in a single request and detail is display-only", 
 it("offers Node Top signals alongside Top Changes and Custom, preserving the default and request contract", async () => {
   render(<DashboardHistoryTab {...props} />); await loaded();
   expect(lastQuery().nodesMode).toBe("topSignals10");
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Nodes ranking" }));
-  expect(screen.getAllByRole("option").map(option => option.textContent)).toEqual(["Top signals 10", "Top Changes 10", "Custom"]);
-  fireEvent.click(screen.getByRole("option", { name: "Top signals 10" })); await loaded();
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Nodes Filter" }));
+  expect(screen.getAllByRole("option").map(option => option.textContent)).toEqual(["Top 10", "Custom"]);
+  fireEvent.click(screen.getByRole("option", { name: "Top 10" })); await loaded();
   expect(lastQuery().nodesMode).toBe("topSignals10");
   expect(lastQuery().nodes).toEqual([]);
   const calls = trendCalls();
@@ -274,7 +275,7 @@ it("offers Node Top signals alongside Top Changes and Custom, preserving the def
   const header = screen.getByLabelText("Nodes chart header");
   expect(within(header).getByText("Nodes").textContent).toBe("Nodes");
   expect(within(header).queryByRole("combobox", { name: "Select nodes" })).toBeNull();
-  select("Nodes ranking", "Top Changes 10"); await loaded();
+  select("Nodes Type", "Stacked Delta"); await loaded();
   expect(lastQuery().nodesMode).toBe("topChanges10");
 });
 it("includes medium/low-only signal types and retains the independent Changes plot", async () => {
@@ -295,7 +296,7 @@ it("includes medium/low-only signal types and retains the independent Changes pl
   const card = screen.getByLabelText("Signal types chart header").parentElement!;
   expect(within(card).queryByText(/zero-only series hidden/)).toBeNull();
   expect(card.querySelectorAll(".MuiLineChart-line")).toHaveLength(1);
-  select("Signal types ranking", "Custom"); await loaded();
+  select("Signal types Filter", "Custom"); await loaded();
   const field = screen.getByRole("combobox", { name: "Select signal types" });
   fireEvent.mouseDown(field);
   fireEvent.click(await screen.findByRole("option", { name: /Synthetic rule/ }));
@@ -303,14 +304,36 @@ it("includes medium/low-only signal types and retains the independent Changes pl
   expect(lastQuery().rules).toEqual(["synthetic_rule"]);
   fireEvent.keyDown(field, { key: "Escape" });
   expect(within(card).queryByText(/zero-only series hidden/)).toBeNull();
-  select("Signal types ranking", "Top Changes 10"); await loaded();
+  const calls = trendCalls().length;
+  select("Signal types Type", "Stacked Delta"); await loaded();
+  expect(trendCalls()).toHaveLength(calls); expect(lastQuery().rulesMode).toBe("custom");
   expect(card.querySelectorAll(".MuiLineChart-line")).toHaveLength(0);
   expect(card.querySelectorAll(".MuiBarChart-element").length).toBeGreaterThan(0);
   expect(within(card).queryByText(/zero-only series hidden/)).toBeNull();
 });
+it("switches Severity type without refetching and plots the observed breakdown including first seen", async () => {
+  fetchMock.mockImplementation((path: string, init: RequestInit) => {
+    if (!path.includes("signal-trends?")) return reply(path, init);
+    const data = trendFixture(queryFromTrendURL(path, props.context));
+    const series = data.severity[0], point = series.points[0];
+    point.firstSeen = 3; point.severityDelta = { high: 1, medium: 1, low: 5 };
+    series.changesScore += 3;
+    return json(data);
+  });
+  render(<DashboardHistoryTab {...props} />); await loaded();
+  const card = screen.getByLabelText("Severity chart header").parentElement!;
+  select("Severity Type", "Line Histogram");
+  expect(card.querySelectorAll(".MuiLineChart-line")).toHaveLength(3);
+  expect(card.querySelectorAll(".MuiAreaElement-root")).toHaveLength(0);
+  select("Severity Type", "Stacked Delta");
+  expect(card.querySelectorAll(".MuiBarChart-element")).toHaveLength(3);
+  const low = within(card).getByRole("row", { name: "Low" });
+  expect(within(low).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["5", "5", "5", "—"]);
+  expect(trendCalls()).toHaveLength(1);
+});
 it("offers only discovered node UID keys, selects custom without live inventory calls", async () => {
   render(<DashboardHistoryTab {...props} />); await loaded();
-  select("Nodes ranking", "Custom"); await loaded(); expect(lastQuery().nodes).toEqual([]);
+  select("Nodes Filter", "Custom"); await loaded(); expect(lastQuery().nodes).toEqual([]);
   const field = screen.getByRole("combobox", { name: "Select nodes" });
   fireEvent.mouseDown(field); fireEvent.change(field, { target: { value: "synthetic" } });
   fireEvent.click(await screen.findByRole("option", { name: /synthetic-worker · retained/ })); await loaded();
@@ -335,7 +358,7 @@ it("hides zero-only auto and Custom lines without clearing selected checkboxes o
   expect(screen.getByLabelText(/^Signal types chart;/).querySelectorAll(".MuiLineChart-line")).toHaveLength(0);
   expect(screen.getByLabelText(/^Severity chart;/).querySelectorAll(".MuiLineChart-line")).toHaveLength(3);
   for (const label of ["High", "Medium", "Low"]) expect(within(screen.getByLabelText("Severity legend")).getByText(label)).toBeTruthy();
-  select("Nodes ranking", "Custom"); await loaded();
+  select("Nodes Filter", "Custom"); await loaded();
   const field = screen.getByRole("combobox", { name: "Select nodes" });
   fireEvent.mouseDown(field); fireEvent.change(field, { target: { value: "synthetic" } });
   fireEvent.click(await screen.findByRole("option", { name: /synthetic-worker · retained/ })); await loaded();
@@ -356,11 +379,17 @@ it("uses current-context favourites/recent and reloads when they change", async 
   saveUserSettings(settings);
   const shell = (context = props.context, favourites = ["synthetic-favourite"], recent = ["synthetic-recent"]) => <UserSettingsProvider><DashboardHistoryTab {...props} context={context} favouriteNamespaces={favourites} recentNamespaces={recent} /></UserSettingsProvider>;
   const view = render(shell()); await loaded();
-  select("Namespaces ranking", "Favourites"); await loaded(); expect(lastQuery().namespaces).toEqual(["synthetic-favourite"]);
+  select("Namespaces Filter", "Favourites"); await loaded(); expect(lastQuery().namespaces).toEqual(["synthetic-favourite"]);
+  const calls = trendCalls().length;
+  select("Namespaces Type", "Stacked Delta"); await loaded();
+  expect(trendCalls()).toHaveLength(calls);
+  const card = screen.getByLabelText("Namespaces chart header").parentElement!;
+  expect(card.querySelectorAll(".MuiBarChart-element")).toHaveLength(1);
+  expect(within(card).getByRole("row", { name: "synthetic-favourite" })).toBeTruthy();
   view.rerender(shell(props.context, ["synthetic-next"])); await loaded(); expect(lastQuery().namespaces).toEqual(["synthetic-next"]);
-  select("Namespaces ranking", "Recent"); await loaded(); expect(lastQuery().namespaces).toEqual(["synthetic-recent"]);
+  select("Namespaces Filter", "Recent"); await loaded(); expect(lastQuery().namespaces).toEqual(["synthetic-recent"]);
   view.rerender(shell("synthetic-other-context", [], [])); await loaded();
-  select("Namespaces ranking", "Favourites"); await loaded(); expect(lastQuery().namespaces).toEqual([]);
+  select("Namespaces Filter", "Favourites"); await loaded(); expect(lastQuery().namespaces).toEqual([]);
 });
 it("hides disabled tag mode and resolves enabled tags only from actual same-identity cached inventory", async () => {
   const settings = defaultUserSettings(); settings.resourceTags.enabled = true;
@@ -368,11 +397,11 @@ it("hides disabled tag mode and resolves enabled tags only from actual same-iden
   settings.resourceTags.assignments = { "synthetic-context/namespaces//synthetic-apps": ["synthetic-tag"], "synthetic-context/namespaces//not-in-inventory": ["synthetic-tag"] };
   saveUserSettings(settings);
   render(<UserSettingsProvider><DashboardHistoryTab {...props} namespaceInventory={{ context: props.context, token: props.token, items: [{ name: "synthetic-apps" }] }} /></UserSettingsProvider>); await loaded();
-  select("Namespaces ranking", "Tag"); await loaded(); select("Namespace tag", "Synthetic team"); await loaded();
+  select("Namespaces Filter", "Tag"); await loaded(); select("Namespace tag", "Synthetic team"); await loaded();
   expect(lastQuery().namespaces).toEqual(["synthetic-apps"]);
   const header = screen.getByLabelText("Namespaces chart header");
   const tagControl = within(header).getByRole("combobox", { name: "Namespace tag" }).closest(".MuiFormControl-root")!;
-  const ranking = within(header).getByRole("combobox", { name: "Namespaces ranking" }).closest(".MuiFormControl-root")!;
+  const ranking = within(header).getByRole("combobox", { name: "Namespaces Filter" }).closest(".MuiFormControl-root")!;
   expect(ranking.nextElementSibling).toBe(tagControl);
   expect(getComputedStyle(tagControl).width).toBe("150px");
   expect(getComputedStyle(tagControl).minWidth).toBe("0px");
@@ -381,7 +410,7 @@ it("hides disabled tag mode and resolves enabled tags only from actual same-iden
   expect(fetchMock.mock.calls.every(([path]) => (path.startsWith("/api/history/") || path === "/api/dataplane/signals/catalog"))).toBe(true);
   cleanup(); settings.resourceTags.enabled = false; saveUserSettings(settings);
   render(<UserSettingsProvider><DashboardHistoryTab {...props} /></UserSettingsProvider>); await loaded();
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Namespaces ranking" })); expect(screen.queryByRole("option", { name: "Tag" })).toBeNull();
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Namespaces Filter" })); expect(screen.queryByRole("option", { name: "Tag" })).toBeNull();
 });
 it.each(["context", "token", "active"] as const)("cancels %s changes and ignores late success", async field => {
   let resolve!: (r: Response) => void;
@@ -399,12 +428,12 @@ it("cancels filter changes, ignores late failure, aborts unmount", async () => {
   render(<DashboardHistoryTab {...props} />); await loaded();
   let reject!: (e: Error) => void;
   fetchMock.mockImplementationOnce(() => new Promise<Response>((_, r) => { reject = r; }));
-  select("Signal types ranking", "Top Changes 10");
+  select("Signal types Type", "Stacked Delta");
   const old = fetchMock.mock.calls[fetchMock.mock.calls.length - 1][1].signal as AbortSignal;
-  select("Signal types ranking", "Top signals 10"); await loaded(); expect(old.aborted).toBe(true);
+  select("Signal types Type", "Histogram"); await loaded(); expect(old.aborted).toBe(true);
   await act(async () => reject(new Error("synthetic-late-error"))); expect(screen.queryByText(/synthetic-late-error/)).toBeNull();
   fetchMock.mockImplementationOnce(() => new Promise<Response>(() => {}));
-  select("Signal types ranking", "Top Changes 10");
+  select("Signal types Type", "Stacked Delta");
   const current = trendCalls()[trendCalls().length - 1][1].signal as AbortSignal;
   cleanup(); expect(current.aborted).toBe(true);
 });
@@ -421,7 +450,7 @@ it("rejects mismatched data, retries and keeps consent explicit without writes",
 it("blocks selection overflow rather than silently truncating favourites", async () => {
   const settings = defaultUserSettings(); settings.appearance.dashboardFavouriteNamespaceFilters = true; saveUserSettings(settings);
   render(<UserSettingsProvider><DashboardHistoryTab {...props} favouriteNamespaces={Array.from({ length: 21 }, (_, i) => `synthetic-${i}`)} /></UserSettingsProvider>); await loaded();
-  select("Namespaces ranking", "Favourites"); await screen.findByText(/exceeds the API limit/);
+  select("Namespaces Filter", "Favourites"); await screen.findByText(/exceeds the API limit/);
   await waitFor(() => expect(trendCalls()).toHaveLength(1));
-  expect(within(screen.getByRole("combobox", { name: "Namespaces ranking" })).getByText("Favourites")).toBeTruthy();
+  expect(within(screen.getByRole("combobox", { name: "Namespaces Filter" })).getByText("Favourites")).toBeTruthy();
 });

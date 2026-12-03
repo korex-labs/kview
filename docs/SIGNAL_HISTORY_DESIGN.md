@@ -144,6 +144,18 @@ Go zero timestamps mean unavailable; nullable diagnostic rule lists normalize to
 empty lists. Replay identity uses bounded per-dependency publication generations,
 not ordering of the minimum source timestamp; policy changes establish a new baseline.
 
+On `severity[key=all]` only, an optional point-level `severityDelta: {high, medium, low}`
+attributes `confirmedChanges + firstSeen`. An arrival or first sighting counts at its
+observed severity, a resolution at its previous severity, and a severity change once at
+its new severity. The reducer records these alongside the accepted events, before
+hourly and quarter-hour compaction; active counts and diagnostic examples cannot
+reconstruct them. The counters sum to the retained score even under partial observation;
+they are not an estimate of unseen events. Absent is not zero. Legacy slots (including
+a legacy prefix merged with new events), gaps, and projected carry have no breakdown.
+Coarse displays sum observed slot counters, never carry or redistribute the aggregate,
+and must not present a mixed range as fully attributed. The counters expire with the
+slot; there is no separate index, migration or backfill.
+
 Rankings are fixed for the range, descending score then ascending exact key.
 Top signals sums displayed hourly active High + Medium + Low values (`totalScore`), including retained carry. Top Changes (`changesScore`) sums changes and first-seen counts
 in their observation hours. `counts.changes` counts individual appearances, disappearances

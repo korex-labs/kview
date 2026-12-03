@@ -5,17 +5,17 @@ import { BarChart } from "@mui/x-charts/BarChart";
 import { useChartRootRef, useChartsLayerContainerRef, useXScale, useYScale } from "@mui/x-charts/hooks";
 import { getChartPoint, useChartsContext, type LineChartPluginSignatures } from "@mui/x-charts/internals";
 import { formatTrendLegendValue, trendColorSlots, trendPalette, trendLegendStats } from "./signalTrendsLegend";
-import { isZeroTrendLine, trendFirstSeen, trendValue, type ChartLine, type TrendPoint } from "./signalTrends";
+import { deltaSeverity, isDeltaMetric, isZeroTrendLine, trendFirstSeen, trendValue, type ChartLine, type TrendPoint } from "./signalTrends";
 
 import { historyDestinations, type HistoryGroup, type HistoryNavigate } from "./historyDrilldown";
 
 function metricCoverage(point: TrendPoint, metric: ChartLine["metric"]) {
-  return (metric === "changes" ? point.changesCoverage : point.coverage) || "unknown";
+  return (isDeltaMetric(metric) ? point.changesCoverage : point.coverage) || "unknown";
 }
 function bucketCoverage(points: TrendPoint[], key: "coverage" | "changesCoverage") {
   return points.some(p => (key === "coverage" ? !p.counts : trendValue(p, "changes") === null) || !p[key] || p[key] === "unknown") ? "unknown" : points.some(p => p[key] === "partial") ? "partial" : "complete";
 }
-export function chartBuckets(points: TrendPoint[], samplesPerBucket: number, _metric: ChartLine["metric"] = "high"): TrendPoint[] {
+export function chartBuckets(points: TrendPoint[], samplesPerBucket: number, metric: ChartLine["metric"] = "high"): TrendPoint[] {
   if (samplesPerBucket === 1) return points;
   const out: TrendPoint[] = [];
   for (let i = 0; i < points.length; i += samplesPerBucket) {
@@ -27,12 +27,15 @@ export function chartBuckets(points: TrendPoint[], samplesPerBucket: number, _me
     const firstSeen = changed.reduce((sum, p) => sum + trendFirstSeen(p), 0);
     const provenance = evidence || changed[changed.length - 1];
     const counts = evidence ? { ...evidence.counts!, changes: confirmedChanges ?? 0, ...(firstSeen > 0 ? { firstSeen } : {}) } : null;
+    const breakdown = bucket.flatMap(p => p.severityDelta ? [p.severityDelta] : []);
+    const severityDelta = breakdown.length ? breakdown.reduce((sum, d) => ({ high: sum.high + d.high, medium: sum.medium + d.medium, low: sum.low + d.low }), { high: 0, medium: 0, low: 0 }) : undefined;
+    const missingBreakdown = metric in deltaSeverity && bucket.some(p => trendValue(p, metric) === null);
     const ages = bucket.map(p => p.sourceAgeSeconds).filter((n): n is number => typeof n === "number");
     out.push({ ...last, ...(provenance ? { sampleAt: provenance.sampleAt, sourceAt: provenance.sourceAt } : {}),
       carriedForward: bucket.some(p => p.carriedForward),
       freshness: bucket.some(p => p.freshness === "stale") ? "stale" : bucket.some(p => !p.freshness || p.freshness === "unknown") ? "unknown" : "fresh",
       sourceAgeSeconds: ages.length ? Math.max(...ages) : null, confirmedChanges, firstSeen,
-      coverage: bucketCoverage(bucket, "coverage"), changesCoverage: bucketCoverage(bucket, "changesCoverage"),
+      coverage: bucketCoverage(bucket, "coverage"), severityDelta, changesCoverage: missingBreakdown ? "unknown" : bucketCoverage(bucket, "changesCoverage"),
       at: bucket[0].at, counts, reason: [...new Set(bucket.map(p => p.reason).filter(Boolean))].join("; ") });
   }
   return out;
@@ -48,7 +51,7 @@ function observation(point: TrendPoint | undefined, metric: ChartLine["metric"])
     const changes = value - firstSeen;
     return `${changes.toLocaleString()} ${changes === 1 ? "change" : "changes"} + ${firstSeen.toLocaleString()} first seen`;
   }
-  const unit = metric === "changes" ? (value === 1 ? "change" : "changes") : (value === 1 ? "signal" : "signals");
+  const unit = isDeltaMetric(metric) ? (value === 1 ? "change" : "changes") : (value === 1 ? "signal" : "signals");
   return `${value.toLocaleString()} ${unit}`;
 }
 type PlottedLine = ChartLine & { color: string };
@@ -74,7 +77,7 @@ function ObservationMarks({ lines, stacked = false, highlightedKey, chartId }: {
         const isIsolated = missing(index - 1) && missing(index + 1);
         const isPartial = metricCoverage(point, line.metric) !== "complete";
         if (isIsolated) isolated += `M${px},${py}l0,0`;
-        if (line.metric !== "changes" && (point.carriedForward || point.freshness === "stale")) carried += `M${px - 2},${py}h4`;
+        if (!isDeltaMetric(line.metric) && (point.carriedForward || point.freshness === "stale")) carried += `M${px - 2},${py}h4`;
         if (isPartial) partial += `M${px},${py - 3}l3,3 -3,3 -3,-3Z`;
         if (isIsolated || isPartial) hits.push({ x: px, y: py, isolated: isIsolated, partial: isPartial });
       });
@@ -132,7 +135,7 @@ export default function SignalTrendsChart({ group, onNavigate, title, lines, fro
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const [chartHighlight, setChartHighlight] = useState<{ seriesId: string } | null>(null);
-  const hidden = useMemo(() => kind === "stacked-bar" ? lines.filter(line => !line.points.some(point => (trendValue(point, line.metric) ?? 0) > 0)) : preserveZero ? [] : lines.filter(isZeroTrendLine), [lines, preserveZero, kind]);
+  const hidden = useMemo(() => preserveZero ? [] : kind === "stacked-bar" ? lines.filter(line => !line.points.some(point => (trendValue(point, line.metric) ?? 0) > 0)) : lines.filter(isZeroTrendLine), [lines, preserveZero, kind]);
   const visible = useMemo(() => lines.filter(line => line.points.length > 0 && !hidden.includes(line)), [lines, hidden]);
   const [previousSlots, setSlots] = useState(() => new Map<string, number>());
   const slots = trendColorSlots(visible.filter(line => !line.color).map(line => line.key), previousSlots);

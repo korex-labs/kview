@@ -52,8 +52,8 @@ it.each(["favourites", "recent", "tag"] as const)("projects disabled saved %s to
   saveUserSettings(settings);
   const view = render(<Shell />); await flush();
   expect(query()).toMatchObject({ namespacesMode: "topSignals10", namespaces: [], rulesMode: "custom", rules: [], nodesMode: "topChanges10" });
-  expect(screen.getByText(/ranking is unavailable; showing Top signals 10/)).toBeTruthy();
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Namespaces ranking" }));
+  expect(screen.getByText(/filter is unavailable; showing Top 10/)).toBeTruthy();
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Namespaces Filter" }));
   for (const name of ["Favourites", "Recent", "Tag"]) expect(screen.queryByRole("option", { name })).toBeNull();
   fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
   expect(screen.queryByRole("combobox", { name: "Namespace tag" })).toBeNull();
@@ -95,7 +95,7 @@ it("falls back for missing definitions, restores the saved tag, and rejects cach
   expect(query()).toMatchObject({ namespacesMode: "topSignals10", namespaces: [] });
   expect(loadUserSettings().history).toEqual(settings.history);
   // An explicit choice can replace a removed tag; automatic fallback cannot.
-  select("Namespaces ranking", "Tag"); await flush();
+  select("Namespaces Filter", "Tag"); await flush();
   expect(screen.getByRole("combobox", { name: "Namespace tag" })).toBeTruthy();
   expect(loadUserSettings().history.contexts[context].tag).toBe("");
   expect(query().namespaces).toEqual([]);

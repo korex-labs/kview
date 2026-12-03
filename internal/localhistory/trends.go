@@ -115,19 +115,39 @@ type TrendCounts struct {
 	Changes   int `json:"changes"`
 	FirstSeen int `json:"firstSeen,omitempty"`
 }
+
+// SeverityDelta attributes the retained Top changes score, not active counts.
+type SeverityDelta struct {
+	High   int `json:"high"`
+	Medium int `json:"medium"`
+	Low    int `json:"low"`
+}
+
+func (v *SeverityDelta) record(severity string) {
+	switch severity {
+	case "high":
+		v.High++
+	case "medium":
+		v.Medium++
+	case "low":
+		v.Low++
+	}
+}
+
 type TrendPoint struct {
-	CarriedForward   bool         `json:"carriedForward,omitempty"`
-	Freshness        string       `json:"freshness,omitempty"`
-	SourceAgeSeconds *int64       `json:"sourceAgeSeconds"`
-	FirstSeen        int          `json:"firstSeen,omitempty"` // preserves discoveries when active counts are unavailable
-	ConfirmedChanges int          `json:"confirmedChanges"`
-	At               time.Time    `json:"at"`
-	Counts           *TrendCounts `json:"counts"`
-	SampleAt         time.Time    `json:"sampleAt"`
-	SourceAt         time.Time    `json:"sourceAt"`
-	Reason           string       `json:"reason,omitempty"`
-	Coverage         string       `json:"coverage"`
-	ChangesCoverage  string       `json:"changesCoverage"`
+	SeverityDelta    *SeverityDelta `json:"severityDelta,omitempty"`
+	CarriedForward   bool           `json:"carriedForward,omitempty"`
+	Freshness        string         `json:"freshness,omitempty"`
+	SourceAgeSeconds *int64         `json:"sourceAgeSeconds"`
+	FirstSeen        int            `json:"firstSeen,omitempty"` // preserves discoveries when active counts are unavailable
+	ConfirmedChanges int            `json:"confirmedChanges"`
+	At               time.Time      `json:"at"`
+	Counts           *TrendCounts   `json:"counts"`
+	SampleAt         time.Time      `json:"sampleAt"`
+	SourceAt         time.Time      `json:"sourceAt"`
+	Reason           string         `json:"reason,omitempty"`
+	Coverage         string         `json:"coverage"`
+	ChangesCoverage  string         `json:"changesCoverage"`
 }
 type TrendGroup struct {
 	Kind  string `json:"kind"`
@@ -301,6 +321,7 @@ func reduceTrendGroups(old, next TrendBatch) (TrendBatch, TrendHour) {
 		return g
 	}
 	all := get("severity", "all")
+	all.SeverityDelta = &SeverityDelta{}
 	observed := map[*TrendGroup]bool{}
 	changesObserved := map[*TrendGroup]bool{}
 	changesUnknown := map[*TrendGroup]bool{}
@@ -316,6 +337,9 @@ func reduceTrendGroups(old, next TrendBatch) (TrendBatch, TrendHour) {
 		}
 		if change {
 			g.Counts.Changes++
+			if g == all {
+				g.SeverityDelta.record(s.Severity)
+			}
 			return
 		}
 		switch s.Severity {
@@ -469,6 +493,9 @@ func reduceTrendGroups(old, next TrendBatch) (TrendBatch, TrendHour) {
 				}
 				if firstSeen {
 					g.Counts.FirstSeen++
+					if g == all {
+						g.SeverityDelta.record(s.Severity)
+					}
 					changesObserved[g] = true
 				}
 				if changed {

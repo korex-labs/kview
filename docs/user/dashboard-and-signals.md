@@ -52,7 +52,7 @@ request is issued.
 context: **Severity**, **Signal types**, **Nodes**, and **Namespaces**. It does
 not provide CPU or memory monitoring, instance tables, or instance timelines.
 Each chart’s local filters sit to the right of its title. Custom and tag selectors
-sit beside the ranking dropdown when space permits; controls wrap on narrow cards.
+sit beside the Filter dropdown when space permits; controls wrap on narrow cards.
 **Period** and **Detail** remain shared controls above the charts.
 Changing a chart’s ranking or selection keeps the other charts visible and shows
 loading or retry feedback only on the affected chart. New shared observations may
@@ -60,7 +60,7 @@ still update their values without clearing them. **Period** reloads the shared
 view immediately. Switching between hourly and quarter-hour source data also reloads the charts.
 
 Your selections survive leaving History and returning, including browser reloads.
-**Period** and **Detail** are shared across contexts; chart rankings, custom
+**Period** and **Detail** are shared across contexts; chart types, filters, custom
 selections (including an intentionally empty **Custom** selection), and namespace
 tags are remembered separately for each context. Saved Node selections retain
 their exact UID rather than selecting a replacement with the same name. Search
@@ -89,16 +89,17 @@ and saved operator profiles; they do not enable history collection or consent.
 
   When switching periods, History keeps your interval if available; otherwise
   it picks the nearest duration (the finer interval in a tie).
-  Severity stacks active High, Medium and Low as areas: the upper boundary shows
-  their total, or the known subtotal when coverage is incomplete. Risk colors
-  and stack order stay High, Medium, Low.
-- **Top signals 10** ranks the sum of active totals at the requested source resolution over the whole period
-  and plots active signals across High, Medium and Low. Only Severity splits
-  counts by severity; Custom, Favourites, Recent and Tag also plot all-severity totals.
-  Nodes offer **Top signals 10**, **Top Changes 10**, and **Custom**, and default to
-  **Top signals 10**, like Signal types and Namespaces. An explicitly saved
-  **Top Changes 10** or **Custom** choice is preserved.
-  **Top Changes 10** ranks up to ten series by the sum of two counts. **Changes**
+- Severity **Type** defaults to **Stacked Histogram**: the three active areas show
+  High, Medium and Low, with their total at the upper boundary. **Line Histogram**
+  plots the same three counts as separate lines. **Stacked Delta** shows bars by
+  observed severity, including first-seen signals. Older observations without a
+  severity breakdown are gaps; History never estimates it from active totals.
+- Signal types, Nodes and Namespaces each have independent **Type** and **Filter**
+  controls. **Histogram** (default) plots active High + Medium + Low as a line per
+  series. **Stacked Delta** plots observed changes as stacked bars. Changing type
+  keeps your filter and selected identities, including an empty Custom selection.
+  **Top 10** ranks by the chosen measure over the whole period: summed active
+  totals for Histogram, or changes plus first seen for Stacked Delta. **Changes**
   compares usable snapshots, including a baseline restored after restart. Each
   appearance, disappearance or severity difference counts once; replacing one
   signal with another counts twice even if the active total stays the same.
@@ -106,8 +107,8 @@ and saved operator profiles; they do not enable history collection or consent.
   there is no snapshot to compare. For example, finding five signals on that
   first observation adds five first seen, not five changes.
   Bars show the interval when kview observed the signals, not when they began.
-  The tooltip breaks out first-seen counts where recorded; older hours keep
-  their recorded changes. Only positive scores appear. Policy, membership and coverage
+  Outside Severity, the tooltip breaks out first-seen counts where recorded; older hours keep
+  their recorded changes. Top 10 delta includes only positive scores. Policy, membership and coverage
   changes are not incidents. A gap does not prove resolution, and an empty ranking
   does not prove there was no activity.
 - **Custom** combines retained series from the selected period with current cached
@@ -127,17 +128,14 @@ and saved operator profiles; they do not enable history collection or consent.
   **Favourites** and **Recent** are available only when their Dashboard namespace
   filter features are enabled; **Tag** requires resource tags enabled and defined.
   If a saved mode is unavailable (including a removed tag), History temporarily
-  uses **Top signals 10** without replacing the saved ranking or selection. Re-enabling
+  uses **Top 10** for the selected type without replacing the saved filter or selection. Re-enabling
   the feature or restoring the tag restores that choice. **Custom** remains available.
 - Explicit selections are limited to 20 per chart. Namespace selections above
   that limit block the request with a warning rather than silently truncating.
-- Charts hide series whose observed plotted values are all zero with complete
-  coverage over the selected period. **Top signals 10** considers High + Medium + Low,
-  not changes. Medium-only and Low-only series remain visible. Unknown-only series, incomplete zero subtotals,
-  and earlier positive values are retained. A compact hidden-series note explains
-  omissions; **Custom** checkboxes and selections stay unchanged. Severity keeps
-  its three severity layers even at zero. Top signals and Custom remain line charts;
-  Top Changes uses the positive-only rule above.
+- Active charts outside Severity hide series with only complete, observed zero values.
+  Medium-only and Low-only series remain eligible. In Stacked Delta, explicit filters keep the
+  returned series in the legend even without a positive bar. A dash means no
+  known value; zero means a recorded zero. Gaps never prove absence.
 - Without retained evidence, values are gaps, never healthy zero. Last-known
   active values may carry forward with degraded coverage, never before the first
   observation. Partial observations keep their subtotals with per-point coverage markers.

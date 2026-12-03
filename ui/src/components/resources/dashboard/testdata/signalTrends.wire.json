@@ -88,7 +88,7 @@
         "sourceAgeSeconds": 4200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 6454,
+        "retainedBytes": 6592,
         "databaseBytes": 57344,
         "retainedHours": 1,
         "reasons": {
@@ -145,6 +145,11 @@
           "changesScore": 1,
           "points": [
             {
+              "severityDelta": {
+                "high": 0,
+                "medium": 1,
+                "low": 0
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 2400,
               "confirmedChanges": 1,
@@ -335,7 +340,7 @@
         "sourceAgeSeconds": 4200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 6454,
+        "retainedBytes": 6592,
         "databaseBytes": 57344,
         "retainedHours": 1,
         "reasons": {}
@@ -431,7 +436,7 @@
         "sourceAgeSeconds": null,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 4463,
+        "retainedBytes": 4647,
         "databaseBytes": 57344,
         "retainedHours": 1,
         "reasons": {}
@@ -490,6 +495,11 @@
           "changesScore": 1,
           "points": [
             {
+              "severityDelta": {
+                "high": 1,
+                "medium": 0,
+                "low": 0
+              },
               "carriedForward": true,
               "freshness": "stale",
               "sourceAgeSeconds": 2400,
@@ -783,7 +793,7 @@
         "sourceAgeSeconds": 4200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 10425,
+        "retainedBytes": 10609,
         "databaseBytes": 61440,
         "retainedHours": 1,
         "reasons": {}
@@ -838,6 +848,11 @@
           "changesScore": 1,
           "points": [
             {
+              "severityDelta": {
+                "high": 0,
+                "medium": 1,
+                "low": 0
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 2400,
               "confirmedChanges": 1,
@@ -1072,7 +1087,7 @@
         "sourceAgeSeconds": 4200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 7290,
+        "retainedBytes": 7428,
         "databaseBytes": 57344,
         "retainedHours": 1,
         "reasons": {}
@@ -1271,6 +1286,11 @@
               "changesCoverage": "unknown"
             },
             {
+              "severityDelta": {
+                "high": 0,
+                "medium": 1,
+                "low": 0
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 2400,
               "confirmedChanges": 1,
@@ -1306,6 +1326,11 @@
               "changesCoverage": "unknown"
             },
             {
+              "severityDelta": {
+                "high": 1,
+                "medium": 0,
+                "low": 1
+              },
               "freshness": "fresh",
               "sourceAgeSeconds": 600,
               "confirmedChanges": 2,
@@ -3540,7 +3565,7 @@
         "sourceAgeSeconds": 600,
         "coverageGaps": 48,
         "capLosses": 0,
-        "retainedBytes": 10551,
+        "retainedBytes": 10781,
         "databaseBytes": 65536,
         "retainedHours": 2,
         "reasons": {}
@@ -3969,7 +3994,7 @@
         "sourceAgeSeconds": 4800,
         "coverageGaps": 4,
         "capLosses": 0,
-        "retainedBytes": 4939,
+        "retainedBytes": 5031,
         "databaseBytes": 40960,
         "retainedHours": 1,
         "reasons": {}
@@ -4263,7 +4288,7 @@
         "sourceAgeSeconds": 8400,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 4939,
+        "retainedBytes": 5031,
         "databaseBytes": 40960,
         "retainedHours": 1,
         "reasons": {}
@@ -4335,6 +4360,11 @@
               "changesCoverage": "unknown"
             },
             {
+              "severityDelta": {
+                "high": 0,
+                "medium": 1,
+                "low": 0
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 1200,
               "confirmedChanges": 1,
@@ -4547,7 +4577,7 @@
         "sourceAgeSeconds": 1200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 8062,
+        "retainedBytes": 8246,
         "databaseBytes": 61440,
         "retainedHours": 2,
         "reasons": {}
@@ -4889,7 +4919,7 @@
         "sourceAgeSeconds": 4800,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 10410,
+        "retainedBytes": 10594,
         "databaseBytes": 61440,
         "retainedHours": 2,
         "reasons": {}
@@ -5178,7 +5208,7 @@
         "sourceAgeSeconds": 4800,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 8382,
+        "retainedBytes": 8566,
         "databaseBytes": 61440,
         "retainedHours": 2,
         "reasons": {}
@@ -5406,7 +5436,7 @@
         "sourceAgeSeconds": 4800,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 3991,
+        "retainedBytes": 4083,
         "databaseBytes": 40960,
         "retainedHours": 1,
         "reasons": {}
@@ -5502,7 +5532,7 @@
         "sourceAgeSeconds": null,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 5564,
+        "retainedBytes": 5748,
         "databaseBytes": 57344,
         "retainedHours": 2,
         "reasons": {}
@@ -5574,6 +5604,11 @@
               "changesCoverage": "unknown"
             },
             {
+              "severityDelta": {
+                "high": 1,
+                "medium": 0,
+                "low": 0
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 1200,
               "confirmedChanges": 1,
@@ -5786,7 +5821,7 @@
         "sourceAgeSeconds": 1200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 7948,
+        "retainedBytes": 8132,
         "databaseBytes": 61440,
         "retainedHours": 2,
         "reasons": {}
@@ -5955,7 +5990,7 @@
         "sourceAgeSeconds": 3000,
         "coverageGaps": 1,
         "capLosses": 0,
-        "retainedBytes": 4939,
+        "retainedBytes": 5031,
         "databaseBytes": 40960,
         "retainedHours": 1,
         "reasons": {}

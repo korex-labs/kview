@@ -29,7 +29,7 @@ it("offers cached UID choices before any history and keeps checked/search/select
   let resolve!: (value: Response) => void;
   fetchMock.mockImplementation((path, init) => !path.startsWith("/api/history/signal-trends?") ? response(path, init) : new Promise<Response>(r => { resolve = r; }));
   render(<DashboardHistoryTab {...props} />); await flush();
-  select("Nodes ranking", "Custom");
+  select("Nodes Filter", "Custom");
   const field = screen.getByRole("combobox", { name: "Select nodes" }) as HTMLInputElement;
   fireEvent.change(field, { target: { value: "worker" } });
   const choice = screen.getByRole("option", { name: /worker · cached/ });
@@ -115,7 +115,7 @@ it("keeps the rolled-forward shared window when a local ranking changes", async 
   await advance(60000);
   const rolled = queryFromTrendURL(last()[0], props.context);
   expect(rolled.to).not.toBe(initial.to);
-  select("Nodes ranking", "Top Changes 10"); await flush();
+  select("Nodes Type", "Stacked Delta"); await flush();
   expect(queryFromTrendURL(last()[0], props.context)).toMatchObject({ from: rolled.from, to: rolled.to, nodesMode: "topChanges10" });
   expect(calls()).toHaveLength(3);
   expect(fetchMock.mock.calls.filter(([path]) => path === "/api/dataplane/signals/catalog")).toHaveLength(1);
@@ -130,7 +130,7 @@ it.each(["context", "token"] as const)("aborts all in-flight readers on %s chang
   view.rerender(<DashboardHistoryTab {...props} {...{ [field]: "synthetic-new" }} />); await flush();
   expect(oldCalls).toHaveLength(4); expect(oldCalls.every(([, init]) => init.signal.aborted)).toBe(true);
   await act(async () => finishOld(json({ ...emptyHistoryCatalog(), context: props.context, nodes: [{ key: '["stale","uid"]', label: "stale" }] })));
-  select("Nodes ranking", "Custom"); await flush();
+  select("Nodes Filter", "Custom"); await flush();
   fireEvent.change(screen.getByRole("combobox", { name: "Select nodes" }), { target: { value: "stale" } });
   expect(screen.queryByRole("option", { name: /stale/ })).toBeNull();
 });

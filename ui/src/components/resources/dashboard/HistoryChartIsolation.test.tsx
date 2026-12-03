@@ -18,7 +18,7 @@ const card = (title: string) => screen.getByLabelText(`${title} chart header`).p
 const chart = (title: string) => within(card(title)).getByLabelText(`${title} chart; UTC; unknown intervals are gaps`).querySelector("svg")!;
 function select(title: string, value: string) {
   const root = titles.includes(title) ? card(title) : document.body;
-  fireEvent.mouseDown(within(root).getByRole("combobox", { name: titles.includes(title) ? `${title} ranking` : title }));
+  fireEvent.mouseDown(within(root).getByRole("combobox", { name: titles.includes(title) ? `${title} ${value === "Stacked Delta" ? "Type" : "Filter"}` : title }));
   fireEvent.click(screen.getByRole("option", { name: value }));
 }
 const flush = () => act(async () => {});
@@ -49,7 +49,7 @@ it.each(["Signal types", "Nodes", "Namespaces"])("keeps other SVG instances, val
   render(<DashboardHistoryTab {...props} />); await flush();
   const stable = retain(titles.filter(other => other !== title));
   const previous = chart(title);
-  defer = true; select(title, "Top Changes 10");
+  defer = true; select(title, "Stacked Delta");
   stable(); expect(chart(title)).toBe(previous);
   expect(within(card(title)).getByRole("status", { name: /loading/ }).textContent).toContain("Loading");
   expect(screen.queryByText("Loading signal trends…")).toBeNull();
@@ -82,7 +82,7 @@ it("scopes Nodes Custom edits and ignores an obsolete success even when transpor
 it("keeps a filter failure local, preserves charts and retries only the pending selection", async () => {
   render(<DashboardHistoryTab {...props} />); await flush();
   const stable = retain(["Severity", "Nodes", "Namespaces"]);
-  defer = true; select("Signal types", "Top Changes 10");
+  defer = true; select("Signal types", "Stacked Delta");
   await act(async () => pending[0].reject(new Error("synthetic-filter-failure")));
   stable(); expect(within(card("Signal types")).getByRole("alert").textContent).toContain("synthetic-filter-failure");
   expect(chart("Signal types").querySelectorAll(".MuiLineChart-line")).toHaveLength(1);
@@ -92,7 +92,7 @@ it("keeps a filter failure local, preserves charts and retries only the pending 
 });
 it("treats disabled shared history as a global error even during a local selection request", async () => {
   render(<DashboardHistoryTab {...props} />); await flush();
-  defer = true; select("Nodes", "Top Changes 10");
+  defer = true; select("Nodes", "Stacked Delta");
   await act(async () => pending[0].resolve(new Response(JSON.stringify({ error: "off" }), { status: 409 })));
   expect(screen.getByRole("alert").textContent).toContain("Signal history is off");
   expect(within(card("Nodes")).queryByRole("alert")).toBeNull();
@@ -102,7 +102,7 @@ it("treats disabled shared history as a global error even during a local selecti
 it("tracks two pending chart edits against the accepted snapshot and ignores the superseded failure", async () => {
   render(<DashboardHistoryTab {...props} />); await flush();
   const stable = retain(["Severity", "Namespaces"]);
-  defer = true; select("Signal types", "Top Changes 10"); select("Nodes", "Top Changes 10");
+  defer = true; select("Signal types", "Stacked Delta"); select("Nodes", "Stacked Delta");
   expect(pending[0].signal.aborted).toBe(true);
   for (const title of ["Signal types", "Nodes"]) expect(within(card(title)).getByRole("status", { name: /loading/ })).toBeTruthy();
   stable(); await act(async () => pending[0].reject(new Error("obsolete failure")));
@@ -147,7 +147,7 @@ it("publishes genuinely changed shared values without replacing other chart SVGs
   render(<DashboardHistoryTab {...props} />); await flush();
   const severity = chart("Severity"), before = severity.innerHTML;
   const stable = retain(["Nodes", "Namespaces"]);
-  defer = true; select("Signal types", "Top Changes 10");
+  defer = true; select("Signal types", "Stacked Delta");
   const series = pending[0].data.severity[0]; series.points[0].counts!.high = 9; series.totalScore = 13;
   await finish(0); stable();
   expect(chart("Severity")).toBe(severity); expect(severity.innerHTML).not.toBe(before);

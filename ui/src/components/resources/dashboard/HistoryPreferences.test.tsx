@@ -65,7 +65,7 @@ it("normalizes invalid stored controls, defaults fresh/remounted Nodes to Top si
   expect(screen.getByRole("combobox", { name: "Detail" }).textContent).toBe("Hourly");
   view.rerender(<Shell active={false} />); view.rerender(<Shell />); await loaded();
   expect(query().nodesMode).toBe("topSignals10");
-  select("Nodes ranking", "Custom"); await loaded();
+  select("Nodes Filter", "Custom"); await loaded();
   cleanup(); render(<Shell />); await loaded();
   expect(query()).toMatchObject({ nodesMode: "custom", nodes: [] });
   expect(loadUserSettings().history.contexts[props.context].nodes).toEqual([]);
@@ -77,13 +77,16 @@ it("persists manual period/detail/ranking and Node UID through section back and 
   select("Period", "7 days"); await loaded();
   expect(screen.getByRole("combobox", { name: "Detail" }).textContent).toBe("3 hours");
   select("Detail", "Daily"); expect(calls()).toHaveLength(2);
-  select("Signal types ranking", "Top Changes 10"); await loaded();
-  select("Nodes ranking", "Custom"); await loaded();
+  select("Signal types Type", "Stacked Delta"); await loaded();
+  select("Nodes Filter", "Custom"); await loaded();
   const field = screen.getByRole("combobox", { name: "Select nodes" });
   fireEvent.mouseDown(field);
   fireEvent.click(await screen.findByRole("option", { name: /synthetic-worker · retained/ })); await loaded();
   fireEvent.keyDown(field, { key: "Escape" });
   expect(query().nodes).toEqual([node]); expect(calls()).toHaveLength(5);
+  select("Severity Type", "Line Histogram");
+  select("Nodes Type", "Stacked Delta");
+  expect(calls()).toHaveLength(5);
   const saved = loadUserSettings().history;
   fireEvent.change(field, { target: { value: "ephemeral-search" } });
   fireEvent.keyDown(field, { key: "Escape" });
@@ -98,6 +101,9 @@ it("persists manual period/detail/ranking and Node UID through section back and 
   cleanup(); render(<Shell />); await loaded();
   expect(calls()).toHaveLength(7); expect(query().nodes).toEqual([node]);
   expect(query().rulesMode).toBe("topChanges10");
+  expect(screen.getByRole("combobox", { name: "Severity Type" }).textContent).toBe("Line Histogram");
+  expect(screen.getByRole("combobox", { name: "Nodes Type" }).textContent).toBe("Stacked Delta");
+  expect(screen.getByRole("combobox", { name: "Nodes Filter" }).textContent).toBe("Custom");
   expect(screen.getByRole("combobox", { name: "Period" }).textContent).toBe("7 days");
   expect(screen.getByRole("combobox", { name: "Detail" }).textContent).toBe("Daily");
   expect(loadUserSettings().history).toEqual(saved);
@@ -132,7 +138,7 @@ it("persists a manually selected namespace tag through provider reload and falls
   settings.resourceTags.definitions = [{ id: "synthetic-tag", name: "Synthetic team", color: "#123456" }];
   saveUserSettings(settings);
   render(<Shell />); await loaded();
-  select("Namespaces ranking", "Tag"); await loaded(); select("Namespace tag", "Synthetic team");
+  select("Namespaces Filter", "Tag"); await loaded(); select("Namespace tag", "Synthetic team");
   const saved = loadUserSettings();
   expect(saved.history.contexts[props.context]).toMatchObject({ namespaceMode: "tag", tag: "synthetic-tag" });
   cleanup(); render(<Shell />); await loaded();
