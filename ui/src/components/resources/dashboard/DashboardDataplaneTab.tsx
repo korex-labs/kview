@@ -1,5 +1,5 @@
 import React from "react";
-import { Box, Chip, Paper, Table, TableBody, TableCell, TableRow, Typography } from "@mui/material";
+import { Box, Chip, Paper, Skeleton, Table, TableBody, TableCell, TableRow, Typography } from "@mui/material";
 import type { ApiDashboardDataplaneResponse } from "../../../types/api";
 import { dataplaneCoarseStateChipColor } from "../../../utils/k8sUi";
 import { fmtAgeShort, fmtBytes, fmtByteRate, fmtPercent, fmtRate } from "../../../utils/format";
@@ -18,7 +18,10 @@ import DataplaneExplanationAction from "../../shared/DataplaneExplanationAction"
 import { buildDashboardExplanationSurface } from "../../shared/dataplaneExplanationModel";
 import { formatCPUMilli, formatMemoryBytes } from "../../metrics/format";
 
+import { hasResourceScope, type DataplaneObservations } from "./dataplaneObservations";
+
 type Props = {
+  observations: DataplaneObservations;
   item: NonNullable<ApiDashboardDataplaneResponse["item"]>;
   metricsUsable: boolean;
   refreshSec: number;
@@ -57,14 +60,41 @@ function StatCell({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-export default function DashboardDataplaneTab({ item, metricsUsable, refreshSec, token, activeContext }: Props) {
-  const { plane, visibility, coverage: cov, resources, dataplane, usage } = item;
+function PlaceholderBar() {
+  return <Skeleton animation={false} aria-hidden="true" />;
+}
+
+export function DataplanePlaceholder() {
+  return <Box role="region" aria-label="Dataplane preview" sx={{ display: "grid", gap: 2 }}>
+    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
+      {["Known namespace scope", "Nodes"].map(label => <MetricCard key={label} label={label} value={<PlaceholderBar />} />)}
+    </Box>
+    {["Known Resources", "Scope And Freshness", "Coverage", "Dataplane Stats"].map(title => (
+      <Paper variant="outlined" sx={{ p: 2 }} key={title}>
+        <Typography variant="subtitle2" color="primary">{title}</Typography>
+        <PlaceholderBar />
+      </Paper>
+    ))}
+  </Box>;
+}
+
+export default function DashboardDataplaneTab({ item, observations, metricsUsable, refreshSec, token, activeContext }: Props) {
+  const { plane, visibility } = item;
+  const { stats: dataplane, usage, scope, nodes: observedNodes, namespaces: observedNamespaces } = observations;
+  const resources = observations.resources?.resources ?? item.resources;
+  const coveredResources = observations.resources?.coverage;
+  const knownResourceZero = coveredResources && hasResourceScope(coveredResources);
+  const cov = scope ?? item.coverage;
   const ns = visibility.namespaces;
   const nodes = visibility.nodes;
-  const knownScope = `${cov.namespacesInResourceTotals} / ${cov.visibleNamespaces}`;
+  const knownScope = scope ? `${scope.namespacesInResourceTotals} / ${scope.visibleNamespaces}` : "—";
+  const retaining = (observations.resources && resources !== item.resources) || (observedNodes && observedNodes !== nodes) ||
+    (observedNamespaces && observedNamespaces !== ns) || (dataplane && dataplane !== item.dataplane) ||
+    (usage && usage !== item.usage) || (scope && scope !== item.coverage);
 
   return (
     <>
+      {retaining && <Typography variant="caption" color="text.secondary">Showing last observed values where the latest snapshot has no data.</Typography>}
       <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
         <DataplaneExplanationAction
           token={token}
@@ -81,7 +111,7 @@ export default function DashboardDataplaneTab({ item, metricsUsable, refreshSec,
         />
         <MetricCard
           label="Nodes"
-          value={nodes.total}
+          value={observedNodes?.total ?? "—"}
           color={stateChipColor(nodes.state) === "default" ? "default" : stateChipColor(nodes.state)}
           hint={`State ${nodes.state}, freshness ${nodes.freshness}, observer ${nodes.observerState || "unknown"}.`}
         />
@@ -125,7 +155,7 @@ export default function DashboardDataplaneTab({ item, metricsUsable, refreshSec,
               <Typography variant="caption" color="text.secondary">
                 {label}
               </Typography>
-              <Typography variant="h6">{value}</Typography>
+              <Typography variant="h6">{value === 0 && !knownResourceZero ? "—" : value}</Typography>
             </Box>
           ))}
         </Box>
@@ -149,8 +179,8 @@ export default function DashboardDataplaneTab({ item, metricsUsable, refreshSec,
               <Typography variant="overline" color="text.secondary">Pods</Typography>
               <Table size="small">
                 <TableBody>
-                  <StatCell label="CPU" value={formatCPUMilli(usage.podCpuMilli) || "—"} />
-                  <StatCell label="Memory" value={formatMemoryBytes(usage.podMemoryBytes) || "—"} />
+                  <StatCell label="CPU" value={usage.namespaces > 0 ? formatCPUMilli(usage.podCpuMilli) : "—"} />
+                  <StatCell label="Memory" value={usage.namespaces > 0 ? formatMemoryBytes(usage.podMemoryBytes) : "—"} />
                 </TableBody>
               </Table>
             </Box>
@@ -179,8 +209,8 @@ export default function DashboardDataplaneTab({ item, metricsUsable, refreshSec,
           </Box>
           <Table size="small">
             <TableBody>
-              <StatCell label="Namespaces total / unhealthy" value={`${ns.total} / ${ns.unhealthy}`} />
-              <StatCell label="Nodes total" value={nodes.total} />
+              <StatCell label="Namespaces total / unhealthy" value={observedNamespaces ? `${observedNamespaces.total} / ${observedNamespaces.unhealthy}` : "—"} />
+              <StatCell label="Nodes total" value={observedNodes?.total ?? "—"} />
               <StatCell label="Namespace snapshot" value={`${ns.state} / ${ns.freshness} / ${ns.completeness}`} />
               <StatCell label="Node list" value={`${nodes.state} / ${nodes.freshness} / ${nodes.completeness}`} />
               <StatCell label="Namespace observer" value={ns.observerState || "-"} />
@@ -193,16 +223,16 @@ export default function DashboardDataplaneTab({ item, metricsUsable, refreshSec,
           <PanelTitle title="Coverage" hint="Row projection coverage comes from cached pod/deployment snapshots and active enrichment sessions." />
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mb: 1 }}>
             <ScopedCountChip size="small" variant="outlined" label="Known lists" count={knownScope} />
-            <ScopedCountChip size="small" variant="outlined" label="Row projections" count={cov.rowProjectionCachedNamespaces} />
+            <ScopedCountChip size="small" variant="outlined" label="Row projections" count={scope?.rowProjectionCachedNamespaces ?? "—"} />
             {cov.hasActiveEnrichmentSession ? <ScopedCountChip size="small" color="info" label="Enrichment" count="Active" /> : null}
           </Box>
           <Table size="small">
             <TableBody>
-              <StatCell label="Visible namespaces" value={cov.visibleNamespaces} />
-              <StatCell label="Without row projection" value={cov.listOnlyNamespaces} />
-              <StatCell label="Detail fetches completed" value={cov.detailEnrichedNamespaces} />
-              <StatCell label="Cached row projections" value={cov.relatedEnrichedNamespaces} />
-              <StatCell label="Awaiting row projection" value={cov.awaitingRelatedRowProjection} />
+              <StatCell label="Visible namespaces" value={scope?.visibleNamespaces ?? "—"} />
+              <StatCell label="Without row projection" value={scope?.listOnlyNamespaces ?? "—"} />
+              <StatCell label="Detail fetches completed" value={scope?.detailEnrichedNamespaces ?? "—"} />
+              <StatCell label="Cached row projections" value={scope?.relatedEnrichedNamespaces ?? "—"} />
+              <StatCell label="Awaiting row projection" value={scope?.awaitingRelatedRowProjection ?? "—"} />
               {cov.enrichmentTargets != null && cov.enrichmentTargets > 0 ? (
                 <StatCell label="Enrichment targets" value={cov.enrichmentTargets} />
               ) : null}
@@ -216,63 +246,65 @@ export default function DashboardDataplaneTab({ item, metricsUsable, refreshSec,
           title="Dataplane Stats"
           hint="Session-lifetime dataplane metrics since app startup. This tracks dataplane snapshot traffic and cache state only, not direct kube reads outside dataplane."
         />
-        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mb: 1 }}>
-          <ScopedCountChip size="small" variant="outlined" label="Uptime" count={fmtAgeShort(dataplane.uptimeSec) || "0m"} />
-          <ScopedCountChip size="small" variant="outlined" label="Requests" count={fmtRate(dataplane.traffic.requestsPerMin)} />
-          <ScopedCountChip size="small" variant="outlined" label="Traffic" count={fmtByteRate(dataplane.traffic.liveBytesPerMin)} />
-          <ScopedCountChip size="small" variant="outlined" label="Avg fetch" count={fmtBytes(dataplane.traffic.avgBytesPerFetch)} />
-        </Box>
-        <Box sx={dashboardPanelSectionSx}>
-          <GaugeTableRow
-            label="Requests"
-            hint="All dataplane snapshot requests since app startup. Green is served from fresh cache; yellow needed a fetch."
-            bar={<StackedMetricBar segments={[
-              { label: "Fresh Hit", value: dataplane.requests.freshHits, color: GAUGE_COLOR_HEALTHY },
-              { label: "Miss", value: dataplane.requests.misses, color: GAUGE_COLOR_WARNING },
-            ]} />}
-            summary={`${fmtPercent(dataplane.requests.hitRatio)} hit · ${dataplane.requests.freshHits}/${dataplane.requests.total} req`}
-          />
-          <GaugeTableRow
-            label="Traffic Mix"
-            hint="Payload bytes handled by dataplane. Green is restored from hydrated cache; yellow is newly fetched live payload."
-            bar={<StackedMetricBar segments={[
-              { label: "Hydrated Bytes", value: dataplane.traffic.hydratedBytes, color: GAUGE_COLOR_HEALTHY },
-              { label: "Live Bytes", value: dataplane.traffic.liveBytes, color: GAUGE_COLOR_WARNING },
-            ]} />}
-            summary={`${fmtBytes(dataplane.traffic.liveBytes)} live · ${fmtBytes(dataplane.traffic.hydratedBytes)} restored`}
-          />
-          <GaugeTableRow
-            label="Cache Footprint"
-            hint="Current cached snapshot bytes compared with session live payload volume. Green is retained cache bytes; yellow is live bytes fetched this session."
-            bar={<StackedMetricBar segments={[
-              { label: "Cache Bytes", value: dataplane.cache.currentBytes, color: GAUGE_COLOR_HEALTHY },
-              { label: "Session Live Bytes", value: dataplane.traffic.liveBytes, color: GAUGE_COLOR_WARNING },
-            ]} />}
-            summary={`${dataplane.cache.snapshotsStored} snapshots · ${fmtBytes(dataplane.cache.avgBytesPerSnapshot)} avg`}
-          />
-          <GaugeTableRow
-            label="Execution"
-            hint="Scheduler run-time spread. Green is average run duration; yellow is the remaining distance up to the slowest observed run."
-            bar={<StackedMetricBar segments={[
-              { label: "Average Run", value: dataplane.execution.avgRunMs, color: GAUGE_COLOR_HEALTHY },
-              { label: "Headroom To Max", value: Math.max(0, dataplane.execution.maxRunMs - dataplane.execution.avgRunMs), color: GAUGE_COLOR_WARNING },
-            ]} />}
-            summary={`${dataplane.execution.avgRunMs}ms avg · ${dataplane.execution.maxRunMs}ms max · ${dataplane.execution.preemptions} preempt`}
-          />
-          {dataplane.sources?.map((source) => (
+        {dataplane ? <>
+          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mb: 1 }}>
+            <ScopedCountChip size="small" variant="outlined" label="Uptime" count={fmtAgeShort(dataplane.uptimeSec) || "0m"} />
+            <ScopedCountChip size="small" variant="outlined" label="Requests" count={fmtRate(dataplane.traffic.requestsPerMin)} />
+            <ScopedCountChip size="small" variant="outlined" label="Traffic" count={fmtByteRate(dataplane.traffic.liveBytesPerMin)} />
+            <ScopedCountChip size="small" variant="outlined" label="Avg fetch" count={fmtBytes(dataplane.traffic.avgBytesPerFetch)} />
+          </Box>
+          <Box sx={dashboardPanelSectionSx}>
             <GaugeTableRow
-              key={source.source}
-              label={`${source.source.charAt(0).toUpperCase()}${source.source.slice(1)} Hit/Miss`}
-              hint={`Dataplane requests attributed to ${source.source}. Green is requests satisfied without a new fetch; yellow needed a fetch; red ended in error.`}
+              label="Requests"
+              hint="All dataplane snapshot requests since app startup. Green is served from fresh cache; yellow needed a fetch."
               bar={<StackedMetricBar segments={[
-                { label: `${source.source} Hit`, value: Math.max(0, source.requests - source.fetches), color: GAUGE_COLOR_HEALTHY },
-                { label: `${source.source} Fetch`, value: source.fetches, color: GAUGE_COLOR_WARNING },
-                { label: `${source.source} Error`, value: source.errors, color: GAUGE_COLOR_ERROR },
+                { label: "Fresh Hit", value: dataplane.requests.freshHits, color: GAUGE_COLOR_HEALTHY },
+                { label: "Miss", value: dataplane.requests.misses, color: GAUGE_COLOR_WARNING },
               ]} />}
-              summary={`${fmtPercent(source.requests > 0 ? ((source.requests - source.fetches) * 100) / source.requests : 0)} hit · ${Math.max(0, source.requests - source.fetches)}/${source.requests} req`}
+              summary={`${fmtPercent(dataplane.requests.hitRatio)} hit · ${dataplane.requests.freshHits}/${dataplane.requests.total} req`}
             />
-          ))}
-        </Box>
+            <GaugeTableRow
+              label="Traffic Mix"
+              hint="Payload bytes handled by dataplane. Green is restored from hydrated cache; yellow is newly fetched live payload."
+              bar={<StackedMetricBar segments={[
+                { label: "Hydrated Bytes", value: dataplane.traffic.hydratedBytes, color: GAUGE_COLOR_HEALTHY },
+                { label: "Live Bytes", value: dataplane.traffic.liveBytes, color: GAUGE_COLOR_WARNING },
+              ]} />}
+              summary={`${fmtBytes(dataplane.traffic.liveBytes)} live · ${fmtBytes(dataplane.traffic.hydratedBytes)} restored`}
+            />
+            <GaugeTableRow
+              label="Cache Footprint"
+              hint="Current cached snapshot bytes compared with session live payload volume. Green is retained cache bytes; yellow is live bytes fetched this session."
+              bar={<StackedMetricBar segments={[
+                { label: "Cache Bytes", value: dataplane.cache.currentBytes, color: GAUGE_COLOR_HEALTHY },
+                { label: "Session Live Bytes", value: dataplane.traffic.liveBytes, color: GAUGE_COLOR_WARNING },
+              ]} />}
+              summary={`${dataplane.cache.snapshotsStored} snapshots · ${fmtBytes(dataplane.cache.avgBytesPerSnapshot)} avg`}
+            />
+            <GaugeTableRow
+              label="Execution"
+              hint="Scheduler run-time spread. Green is average run duration; yellow is the remaining distance up to the slowest observed run."
+              bar={<StackedMetricBar segments={[
+                { label: "Average Run", value: dataplane.execution.avgRunMs, color: GAUGE_COLOR_HEALTHY },
+                { label: "Headroom To Max", value: Math.max(0, dataplane.execution.maxRunMs - dataplane.execution.avgRunMs), color: GAUGE_COLOR_WARNING },
+              ]} />}
+              summary={`${dataplane.execution.avgRunMs}ms avg · ${dataplane.execution.maxRunMs}ms max · ${dataplane.execution.preemptions} preempt`}
+            />
+            {dataplane.sources?.map((source) => (
+              <GaugeTableRow
+                key={source.source}
+                label={`${source.source.charAt(0).toUpperCase()}${source.source.slice(1)} Hit/Miss`}
+                hint={`Dataplane requests attributed to ${source.source}. Green is requests satisfied without a new fetch; yellow needed a fetch; red ended in error.`}
+                bar={<StackedMetricBar segments={[
+                  { label: `${source.source} Hit`, value: Math.max(0, source.requests - source.fetches), color: GAUGE_COLOR_HEALTHY },
+                  { label: `${source.source} Fetch`, value: source.fetches, color: GAUGE_COLOR_WARNING },
+                  { label: `${source.source} Error`, value: source.errors, color: GAUGE_COLOR_ERROR },
+                ]} />}
+                summary={`${fmtPercent(source.requests > 0 ? ((source.requests - source.fetches) * 100) / source.requests : 0)} hit · ${Math.max(0, source.requests - source.fetches)}/${source.requests} req`}
+              />
+            ))}
+          </Box>
+        </> : <PlaceholderBar />}
       </Paper>
     </>
   );
