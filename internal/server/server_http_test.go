@@ -680,6 +680,7 @@ func (s *stubDataplane) NoteUserActivity() {
 	s.mu.Unlock()
 }
 func (s *stubDataplane) EnsureObservers(_ context.Context, _ string)             {}
+func (s *stubDataplane) SnapshotHydrating(string) bool                           { return false }
 func (s *stubDataplane) WarmClusterBackground(_ context.Context, _ string) error { return nil }
 func (s *stubDataplane) Policy() dataplane.DataplanePolicy                       { return s.policy }
 func (s *stubDataplane) PolicyBundle() dataplane.DataplanePolicyBundle {

@@ -69,6 +69,9 @@ func (s *Server) runAllContextEnrichmentCycle(ctx context.Context, startIndex in
 
 	for i := 0; i < maxContexts; i++ {
 		idx := (startIndex + i) % len(contexts)
+		if s.dp.SnapshotHydrating(s.mgr.ActiveContext()) {
+			return idx // resume this candidate on the normal timer
+		}
 		name := contexts[idx].Name
 		if name == "" {
 			continue

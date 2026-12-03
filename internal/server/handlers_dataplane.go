@@ -731,12 +731,12 @@ func (s *Server) registerActivityAndDataplaneRoutes(api chi.Router) {
 		}
 		active := s.readContextName(r)
 		s.dp.EnsureObservers(ctx, active)
-		warmNodeMetricsAsync(s, active)
 		var setup time.Duration
 		if opts.Timings != nil {
 			setup = time.Since(start)
 		}
 		summary := s.dp.DashboardSignalsSummary(ctx, active, opts)
+		warmNodeMetricsAsync(s, active)
 		if t := opts.Timings; t != nil {
 			ms := func(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
 			w.Header().Set("Server-Timing", fmt.Sprintf("setup;dur=%.3f, plane;dur=%.3f, namespaces;dur=%.3f, nodes;dur=%.3f, projection;dur=%.3f", ms(setup), ms(t.Plane), ms(t.Namespaces), ms(t.Nodes), ms(t.Projection)))
@@ -764,9 +764,9 @@ func (s *Server) registerActivityAndDataplaneRoutes(api chi.Router) {
 		opts.ResourceTags.Context = active
 
 		s.dp.EnsureObservers(ctx, active)
-		warmNodeMetricsAsync(s, active)
 
 		summary := s.dp.DashboardSignalsSummary(ctx, active, opts)
+		warmNodeMetricsAsync(s, active)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"active": active,
 			"item":   summary,
@@ -779,9 +779,9 @@ func (s *Server) registerActivityAndDataplaneRoutes(api chi.Router) {
 
 		active := s.readContextName(r)
 		s.dp.EnsureObservers(ctx, active)
-		warmNodeMetricsAsync(s, active)
 
 		summary := s.dp.DashboardDataplaneSummary(ctx, active)
+		warmNodeMetricsAsync(s, active)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"active": active,
 			"item":   summary,
@@ -801,9 +801,9 @@ func (s *Server) registerActivityAndDataplaneRoutes(api chi.Router) {
 		// usage rollup. Pod metrics warmups are driven by the namespace
 		// pod list since they are namespace-scoped and the dashboard only
 		// rolls up namespaces that already have cached pod metrics.
-		warmNodeMetricsAsync(s, active)
 
 		summary := s.dp.DashboardSummary(ctx, active, parseClusterDashboardListOptions(r))
+		warmNodeMetricsAsync(s, active)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"active": active,
 			"item":   summary,
@@ -827,9 +827,9 @@ func (s *Server) registerActivityAndDataplaneRoutes(api chi.Router) {
 		opts.ResourceTags.Context = active
 
 		s.dp.EnsureObservers(ctx, active)
-		warmNodeMetricsAsync(s, active)
 
 		summary := s.dp.DashboardSummary(ctx, active, opts)
+		warmNodeMetricsAsync(s, active)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"active": active,
 			"item":   summary,
