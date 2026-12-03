@@ -217,7 +217,7 @@ func TestTransitionHoursCapacityDoesNotRejectMainAppend(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := s.db.View(func(tx *bolt.Tx) error {
-				s.retainedLimit = number(tx.Bucket(trendBucket).Get([]byte("bytes"))) + canonicalDelta + headroom
+				s.retainedLimit = number(tx.Bucket(trendBucket).Get([]byte("bytes"))) - quarterBytes(tx.Bucket(trendBucket).Bucket(signalContextKey(first.Context))) + canonicalDelta + headroom
 				return nil
 			}); err != nil {
 				t.Fatal(err)
@@ -244,6 +244,10 @@ func TestTransitionHoursCapacityDoesNotRejectMainAppend(t *testing.T) {
 			}
 			if headroom != 0 {
 				return
+			}
+			fine, err := s.QueryTrends(TrendQuery{Context: first.Context, From: epoch, To: epoch.Add(time.Hour), AsOf: next.At, ResolutionMinutes: 15})
+			if err != nil || fine.Severity[0].Points[0].Counts != nil {
+				t.Fatal("pressure retained an obsolete quarter", err, fine.Severity)
 			}
 			// Reopen with the default limit.
 			if err := s.Close(); err != nil {

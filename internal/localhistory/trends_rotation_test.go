@@ -37,6 +37,11 @@ func checkRotatedHours(t *testing.T, s *Store, name string, want ...int) (state 
 			if err != nil {
 				return err
 			}
+			if q := b.Bucket(quartersKey); q != nil {
+				if err := q.ForEach(func(_, v []byte) error { n += int64(len(v)); return nil }); err != nil {
+					return err
+				}
+			}
 			if target && !slices.Equal(got, want) {
 				t.Fatalf("hours %v, want %v", got, want)
 			}

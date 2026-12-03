@@ -8,7 +8,7 @@ import { closestHistoryHours, historyPeriod, historyPeriods, effectiveHistoryNam
 import InfoHint from "../../shared/InfoHint";
 import { historyError, historyStorage } from "./historyPresentation";
 import SignalTrendsChart from "./SignalTrendsChart";
-import { namespaceSelection, parseSignalTrends, sampleLabel, trendLines, trendURL, trendWindow, type NamespaceInventory, type SignalTrends, type TrendMode, type TrendQuery, type TrendSeries } from "./signalTrends";
+import { namespaceSelection, parseSignalTrends, sampleLabel, trendLines, trendURL, trendWindow, trendDetail, type NamespaceInventory, type SignalTrends, type TrendMode, type TrendQuery, type TrendSeries } from "./signalTrends";
 
 import type { HistoryNavigate } from "./historyDrilldown";
 
@@ -36,7 +36,8 @@ function SignalHistoryScope({ onNavigate, token, context, favouriteNamespaces = 
   const editContext = (patch: Partial<HistoryContextPreferences>) => edit(old => ({ ...old, contexts: { ...old.contexts, [context]: { ...normalizeHistoryContextPreferences(Object.prototype.hasOwnProperty.call(old.contexts, context) ? old.contexts[context] : undefined), ...patch } } }));
   const [choicesRetry, setChoicesRetry] = useState(0);
   const [windowAnchor] = useState(Date.now);
-  const window = useMemo(() => trendWindow(days, windowAnchor), [days, windowAnchor]);
+  const { resolutionMinutes, samplesPerBucket } = trendDetail(days, hours);
+  const window = useMemo(() => trendWindow(days, windowAnchor, resolutionMinutes), [days, windowAnchor, resolutionMinutes]);
   const [inventory, setInventory] = useState<HistoryCatalog>(emptyHistoryCatalog);
   const [inventoryError, setInventoryError] = useState("");
   const [ruleLabels, setRuleLabels] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -77,7 +78,7 @@ function SignalHistoryScope({ onNavigate, token, context, favouriteNamespaces = 
   };
   const namespacesMode = effectiveHistoryNamespaceRanking(namespaceMode, tag, namespaceFeatures);
   const selectedNamespaces = namespaceSelection(namespacesMode, { context, token, favourites: favouriteNamespaces, recent: recentNamespaces, custom: namespaces, tag, tags, inventory: namespaceInventory });
-  const query: TrendQuery = { context, ...window, rulesMode, nodesMode, namespacesMode, rules: rulesMode === "custom" ? rules : [], nodes: nodesMode === "custom" ? nodes : [], namespaces: selectedNamespaces };
+  const query: TrendQuery = { context, ...window, resolutionMinutes, rulesMode, nodesMode, namespacesMode, rules: rulesMode === "custom" ? rules : [], nodes: nodesMode === "custom" ? nodes : [], namespaces: selectedNamespaces };
   const validInventory = namespaceInventory?.context === context && namespaceInventory.token === token;
   const namespaceOptions = mergeHistoryOptions(options.namespaces, inventory.namespaces, validInventory ? namespaceInventory.items.map(item => ({ key: item.name, label: item.name })) : []);
   const nodeOptions = mergeHistoryOptions(options.nodes.map(option => ({ ...option, label: `${option.label} · retained` })), inventory.nodes.map(option => ({ ...option, label: `${option.label} · cached` })));
@@ -105,32 +106,32 @@ function SignalHistoryScope({ onNavigate, token, context, favouriteNamespaces = 
         edit(old => ({ ...old, days: nextDays, hours: closestHistoryHours(nextDays, old.hours) }));
       }}>{historyPeriods.map(period => <MenuItem key={period.days} value={period.days}>{period.days === 1 ? "24 hours" : `${period.days} days`}</MenuItem>)}</TextField>
       <TextField select size="small" label="Detail" value={hours} onChange={e => edit(old => ({ ...old, hours: Number(e.target.value) }))}>
-        {historyPeriod(days).hours.map(h => <MenuItem key={h} value={h}>{h === 1 ? "Hourly" : h === 24 ? "Daily" : h < 24 ? `${h} hours` : `${h / 24} days`}</MenuItem>)}
+        {historyPeriod(days).hours.map(h => <MenuItem key={h} value={h}>{h < 1 ? `${h * 60} minutes` : h === 1 ? "Hourly" : h === 24 ? "Daily" : h < 24 ? `${h} hours` : `${h / 24} days`}</MenuItem>)}
       </TextField>
-      <InfoHint title="Signal counts are last observed values, not live readings. Partial values are subtotals; gaps mean no data, not zero. Top Changes combines changes between observations with signals first seen without a comparison. Bars show when they were observed, not when they began." />
+      <InfoHint title="Signal counts are last observed values, not live readings. Partial values are subtotals; gaps mean no data, not zero. The 15- and 30-minute views use retained quarters only; hourly values never fill missing quarters. Top Changes combines changes between observations with signals first seen without a comparison. Bars show when they were observed, not when they began." />
     </Box>
     {namespacesMode !== namespaceMode && <Typography variant="caption">Saved {modeLabels[namespaceMode]} ranking is unavailable; showing Top signals 10. Your saved selection is preserved.</Typography>}
     {namespacesMode === "tag" && <Typography variant="caption">Tags use current cached namespace inventory, not historical tags.{!validInventory ? " Inventory unavailable for this context." : " Label/annotation rules require metadata present in that inventory."}</Typography>}
     {inventoryError && <Alert severity="warning" action={<Button onClick={() => setChoicesRetry(v => v + 1)}>Retry choices</Button>}>Cached history choices unavailable: {inventoryError}</Alert>}
     {(inventory.truncated || catalogTruncated || options.truncated || nodeOptions.length > 4096 || namespaceOptions.length > 4096 || mergeHistoryOptions(options.rules, inventory.rules).length > 4096) && <Alert severity="warning">History choices reached the bounded catalog limit (4096 per group). Selected identities remain available.</Alert>}
     {overLimit && <Alert severity="warning">This namespace selection exceeds the API limit of 20. Use Custom to choose a smaller set; no namespaces were silently omitted.</Alert>}
-    {!token || !context ? <Alert severity="info">Sign in and select an active context to read history.</Alert> : <TrendRequest onNavigate={onNavigate} ruleLabels={ruleLabels} query={query} token={token} hours={hours} controls={groupControls} blocked={overLimit} onEvidence={evidence} onCatalogTruncated={setCatalogTruncated} />}
+    {!token || !context ? <Alert severity="info">Sign in and select an active context to read history.</Alert> : <TrendRequest onNavigate={onNavigate} ruleLabels={ruleLabels} query={query} token={token} samplesPerBucket={samplesPerBucket} controls={groupControls} blocked={overLimit} onEvidence={evidence} onCatalogTruncated={setCatalogTruncated} />}
   </Box>;
 }
-function TrendRequest({ onNavigate, ruleLabels, query, token, hours, controls, blocked, onEvidence, onCatalogTruncated }: { onNavigate?: HistoryNavigate; ruleLabels: ReadonlyMap<string, string>; query: TrendQuery; token: string; hours: number; controls: Record<Group, React.ReactNode>; blocked: boolean; onEvidence: (data: SignalTrends) => void; onCatalogTruncated: (value: boolean) => void }) {
+function TrendRequest({ onNavigate, ruleLabels, query, token, samplesPerBucket, controls, blocked, onEvidence, onCatalogTruncated }: { onNavigate?: HistoryNavigate; ruleLabels: ReadonlyMap<string, string>; query: TrendQuery; token: string; samplesPerBucket: number; controls: Record<Group, React.ReactNode>; blocked: boolean; onEvidence: (data: SignalTrends) => void; onCatalogTruncated: (value: boolean) => void }) {
   // One atomic endpoint snapshot, with structural sharing for unchanged plots.
   const [snapshot, setSnapshot] = useState<TrendSnapshot | null>(null);
   const accepted = useRef<TrendSnapshot | null>(null);
   const [error, setError] = useState("");
   const [affected, setAffected] = useState<Group[]>([]);
   const [loading, setLoading] = useState(false);
-  const data = snapshot?.data;
+  const data = snapshot?.query.resolutionMinutes === query.resolutionMinutes ? snapshot?.data : undefined;
   const [retry, setRetry] = useState(0);
   const identity = JSON.stringify(query);
   useEffect(() => {
     const initial = JSON.parse(identity) as TrendQuery;
     const previous = accepted.current;
-    const commonChange = !previous || previous.query.context !== initial.context || previous.query.from !== initial.from || previous.query.to !== initial.to;
+    const commonChange = !previous || previous.query.resolutionMinutes !== initial.resolutionMinutes || previous.query.context !== initial.context || previous.query.from !== initial.from || previous.query.to !== initial.to;
     // Compare with the last accepted request, not the last attempted one: rapid
     // edits to different cards must keep BOTH selections pending until committed.
     const changed = commonChange ? [] : groups.filter(group => JSON.stringify([previous.query[`${group}Mode`], previous.query[group]]) !== JSON.stringify([initial[`${group}Mode`], initial[group]]));
@@ -141,7 +142,7 @@ function TrendRequest({ onNavigate, ruleLabels, query, token, hours, controls, b
     const load = async (rolling = false) => {
       if (!current || document.visibilityState === "hidden" || controller) return;
       const request = new AbortController(); controller = request;
-      const expected = rolling ? { ...initial, ...trendWindow((Date.parse(initial.to) - Date.parse(initial.from)) / 86400000) }
+      const expected = rolling || commonChange ? { ...initial, ...trendWindow((Date.parse(initial.to) - Date.parse(initial.from)) / 86400000, Date.now(), initial.resolutionMinutes) }
         : !commonChange && previous ? { ...initial, from: previous.data.from, to: previous.data.to } : initial;
       try {
         const raw = await apiGetWithContext<unknown>(trendURL(expected), token, expected.context, { signal: request.signal });
@@ -206,7 +207,7 @@ function TrendRequest({ onNavigate, ruleLabels, query, token, hours, controls, b
     if (!points.length || points.some(p => p.changesCoverage !== "complete" || p.carriedForward)) return "No changes or first-seen signals recorded. Coverage is incomplete or unknown.";
     return "No changes or first-seen signals recorded in this period.";
   }, [data]);
-  const graph = (group: Group | "severity", title: string) => <HistoryGraph onNavigate={onNavigate} emptyText={group !== "severity" && snapshot?.query[`${group}Mode`] === "topChanges10" ? changesEmptyText : undefined} title={title} group={group} series={data?.[group] || emptySeries} mode={group === "severity" ? "custom" : (snapshot?.query || query)[`${group}Mode`]} ruleLabels={group === "rules" ? ruleLabels : undefined} from={data?.from || query.from} to={data?.to || query.to} hours={hours} />;
+  const graph = (group: Group | "severity", title: string) => <HistoryGraph onNavigate={onNavigate} emptyText={group !== "severity" && snapshot?.query[`${group}Mode`] === "topChanges10" ? changesEmptyText : undefined} title={title} group={group} series={data?.[group] || emptySeries} mode={group === "severity" ? "custom" : (snapshot?.query || query)[`${group}Mode`]} ruleLabels={group === "rules" ? ruleLabels : undefined} from={data?.from || query.from} to={data?.to || query.to} hours={samplesPerBucket} />;
   return <>
     {!affected.length && warning}
     {!data && !error && !blocked && <Typography role="status">Loading signal trends…</Typography>}

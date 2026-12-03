@@ -41,6 +41,20 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+it("reads quarters for 24-hour fine detail, reuses them for pairs, and switches back to hourly on longer periods", async () => {
+  render(<Shell />); await loaded();
+  select("Detail", "15 minutes"); await loaded();
+  expect(query().resolutionMinutes).toBe(15);
+  expect(calls()).toHaveLength(2);
+  select("Detail", "30 minutes");
+  expect(calls()).toHaveLength(2);
+  cleanup(); render(<Shell />); await loaded();
+  expect(screen.getByRole("combobox", { name: "Detail" }).textContent).toBe("30 minutes");
+  expect(query().resolutionMinutes).toBe(15);
+  select("Period", "7 days"); await loaded();
+  expect(query().resolutionMinutes).toBeUndefined();
+  expect(screen.getByRole("combobox", { name: "Detail" }).textContent).toBe("3 hours");
+});
 it("normalizes invalid stored controls, defaults fresh/remounted Nodes to Top signals, and remembers manually empty Custom", async () => {
   localStorage.setItem(USER_SETTINGS_KEY, JSON.stringify({ ...defaultUserSettings(), history: { days: 999, hours: false, contexts: { [props.context]: { nodesMode: "recent", rulesMode: "invalid", namespaceMode: "invalid" } } } }));
   const view = render(<Shell />); await loaded();

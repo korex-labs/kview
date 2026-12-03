@@ -72,6 +72,37 @@ func TestTrendsAuthenticatedGETContextFiltersNoIO(t *testing.T) {
 			t.Fatalf("%+v: %d %s", tc, w.Code, w.Body.String())
 		}
 	}
+	fine := request("GET", path+"&resolutionMinutes=15", "secret", "synthetic-a", nil)
+	var quarters localhistory.TrendResponse
+	if fine.Code != 200 || json.Unmarshal(fine.Body.Bytes(), &quarters) != nil || len(quarters.Severity) != 1 || len(quarters.Severity[0].Points) != 8 {
+		t.Fatal(fine.Code, fine.Body.String())
+	}
+	longRange := "/api/history/signal-trends?resolutionMinutes=15&from=" + from.Format(time.RFC3339) + "&to=" + from.Add(24*time.Hour+15*time.Minute).Format(time.RFC3339)
+	if w := request("GET", longRange, "secret", "synthetic-a", nil); w.Code != 400 {
+		t.Fatal("accepted more than 96 quarters", w.Code)
+	}
+	observed := 0
+	for i, p := range quarters.Severity[0].Points {
+		if !p.At.Equal(from.Add(time.Duration(i)*15*time.Minute)) || p.CarriedForward {
+			t.Fatal(p)
+		}
+		if p.Counts != nil {
+			observed++
+			if p.Counts.High != 1 || !p.At.Equal(p.SampleAt.Truncate(15*time.Minute)) {
+				t.Fatal(p)
+			}
+		} else if p.Coverage != "unknown" {
+			t.Fatal(p)
+		}
+	}
+	if observed != 1 {
+		t.Fatalf("expected one observed quarter, got %d", observed)
+	}
+	for _, suffix := range []string{"&resolutionMinutes=30", "&resolutionMinutes=15&resolutionMinutes=15", "&resolutionMinutes=15&diagnostics=transitions"} {
+		if w := request("GET", path+suffix, "secret", "synthetic-a", nil); w.Code != 400 {
+			t.Fatal(suffix, w.Code)
+		}
+	}
 	before, calls := c.Status(), source.calls.Load()
 	for _, suffix := range []string{"", "&diagnostics=transitions", "&nodesMode=topSignals10", "&rulesMode=custom&rule=node_resource_pressure", "&nodesMode=custom&node=" + url.QueryEscape(localhistory.TrendNodeKey("worker", "uid-a")), "&namespacesMode=favourites&namespace=apps", "&namespacesMode=recent&namespace=apps", "&namespacesMode=tag&namespace=apps"} {
 		w := request("GET", path+suffix, "secret", "synthetic-a", nil)

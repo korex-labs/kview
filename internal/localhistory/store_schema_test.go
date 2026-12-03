@@ -393,10 +393,11 @@ func TestCurrentTrendRetainedCapRollsBackWritesAndDiagnostics(t *testing.T) {
 	if err := s.AppendTrends(b); err != nil {
 		t.Fatal(err)
 	}
-	var current, hour []byte
+	var current, hour, quarter []byte
 	if err := s.db.View(func(tx *bolt.Tx) error {
 		root := tx.Bucket(trendBucket)
 		c := root.Bucket(signalContextKey(b.Context))
+		quarter = bytes.Clone(c.Bucket(quartersKey).Get(stamp(epoch.Unix())))
 		current = bytes.Clone(c.Get([]byte("current")))
 		hour = bytes.Clone(c.Bucket([]byte("hours")).Get(stamp(epoch.Unix())))
 		// Force failure after the prior hour becomes eligible for eviction.
@@ -419,7 +420,8 @@ func TestCurrentTrendRetainedCapRollsBackWritesAndDiagnostics(t *testing.T) {
 		if !bytes.Equal(current, c.Get([]byte("current"))) || !bytes.Equal(hour, h.Get(stamp(epoch.Unix()))) || h.Get(stamp(b.At.Unix())) != nil {
 			t.Fatal("rejected transaction changed evidence")
 		}
-		if number(root.Get([]byte("bytes"))) != int64(len(current)+len(hour)) {
+		q := c.Bucket(quartersKey)
+		if q.Get(stamp(b.At.Unix())) != nil || !bytes.Equal(quarter, q.Get(stamp(epoch.Unix()))) || number(root.Get([]byte("bytes"))) != int64(len(current)+len(hour)+len(quarter)) {
 			t.Fatal("rejected write changed accounting")
 		}
 		return nil

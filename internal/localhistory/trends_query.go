@@ -18,6 +18,7 @@ func (s *Store) QueryTrendsContext(ctx context.Context, q TrendQuery) (TrendResp
 	if asOf.IsZero() {
 		asOf = time.Now().UTC()
 	}
+	fineCutoff := quarterStart(asOf.Add(-time.Nanosecond))
 	if asOf.After(q.To) {
 		asOf = q.To
 	}
@@ -31,7 +32,7 @@ func (s *Store) QueryTrendsContext(ctx context.Context, q TrendQuery) (TrendResp
 	budget := queryBudget{used: 4096}
 	err := s.db.View(func(tx *bolt.Tx) error {
 		run := func(h *bolt.Bucket, epoch string) error {
-			return runTrendWindow(ctx, h, epoch, q, time.Duration(s.retention)*24*time.Hour, &out, &budget)
+			return runTrendWindow(ctx, h, epoch, q, time.Duration(s.retention)*24*time.Hour, &out, &budget, fineCutoff)
 		}
 		out.Diagnostics.DatabaseBytes = tx.Size()
 		root := tx.Bucket(trendBucket)
@@ -84,6 +85,9 @@ func (s *Store) QueryTrendsContext(ctx context.Context, q TrendQuery) (TrendResp
 			return run(nil, current.Epoch)
 		}
 		out.Diagnostics.RetainedHours = h.Stats().KeyN
+		if q.ResolutionMinutes == 15 {
+			h = b.Bucket(quartersKey)
+		}
 		return run(h, current.Epoch)
 	})
 	return out, err
@@ -117,22 +121,23 @@ func pointStrings(p TrendPoint) int {
 }
 
 type trendPass struct {
-	ctx       context.Context
-	q         TrendQuery
-	out       *TrendResponse
-	budget    *queryBudget
-	retention time.Duration
-	rows      map[queryID]*querySeries
-	emit      bool
-	ranked    map[string]bool
-	options   map[string]*[]TrendOption
+	fineCutoff time.Time
+	ctx        context.Context
+	q          TrendQuery
+	out        *TrendResponse
+	budget     *queryBudget
+	retention  time.Duration
+	rows       map[queryID]*querySeries
+	emit       bool
+	ranked     map[string]bool
+	options    map[string]*[]TrendOption
 }
 
-func runTrendWindow(ctx context.Context, h *bolt.Bucket, epoch string, q TrendQuery, retention time.Duration, out *TrendResponse, budget *queryBudget) error {
+func runTrendWindow(ctx context.Context, h *bolt.Bucket, epoch string, q TrendQuery, retention time.Duration, out *TrendResponse, budget *queryBudget, fineCutoff time.Time) error {
 	out.Catalog = NewTrendCatalog()
 	isRanked := func(mode string) bool { return mode == "topChanges10" || mode == "topSignals10" }
 	p := trendPass{
-		ctx: ctx, q: q, out: out, budget: budget, retention: retention,
+		fineCutoff: fineCutoff, ctx: ctx, q: q, out: out, budget: budget, retention: retention,
 		rows:    make(map[queryID]*querySeries),
 		ranked:  map[string]bool{"rules": isRanked(q.RulesMode), "nodes": isRanked(q.NodesMode), "namespaces": isRanked(q.NamespacesMode)},
 		options: map[string]*[]TrendOption{"rules": &out.Catalog.Rules, "nodes": &out.Catalog.Nodes, "namespaces": &out.Catalog.Namespaces},
@@ -191,7 +196,7 @@ func runTrendWindow(ctx context.Context, h *bolt.Bucket, epoch string, q TrendQu
 			})
 			keys = keys[:min(len(keys), 10)]
 		}
-		hours := int(q.To.Sub(q.From) / time.Hour)
+		hours := int(q.To.Sub(q.From) / q.step())
 		*chart.dest = make([]TrendSeries, len(keys))
 		for i, k := range keys {
 			id := queryID{chart.kind, k}
@@ -219,13 +224,17 @@ func (p *trendPass) scan(h *bolt.Bucket, epoch string) error {
 	if h != nil {
 		c = h.Cursor()
 		k, v = c.Seek(start)
-		if k == nil {
+		if p.q.ResolutionMinutes == 15 {
+			if p.fineCutoff.After(p.q.From) {
+				k, v = c.Seek(stamp(p.fineCutoff.Unix()))
+			}
+		} else if k == nil {
 			k, v = c.Last()
 		} else if k, v = c.Prev(); k == nil {
 			k, v = c.First()
 		}
 	}
-	for at := p.q.From; at.Before(p.q.To); at = at.Add(time.Hour) {
+	for at := p.q.From; at.Before(p.q.To); at = at.Add(p.q.step()) {
 		if err := p.ctx.Err(); err != nil {
 			return err
 		}
@@ -244,12 +253,14 @@ func (p *trendPass) scan(h *bolt.Bucket, epoch string) error {
 			if present {
 				point = *row.current
 			}
-			projected := projectTrendPoint(at, p.out.AsOf, row.last, point, present, p.retention)
+			projected := projectTrendPoint(at, p.out.AsOf, row.last, point, present, p.retention, p.q.step())
 			if present {
-				if err := p.budget.add(pointStrings(point) - pointStrings(row.last)); err != nil {
-					return err
+				if p.q.ResolutionMinutes != 15 {
+					if err := p.budget.add(pointStrings(point) - pointStrings(row.last)); err != nil {
+						return err
+					}
+					row.last = point
 				}
-				row.last = point
 				row.current = nil
 			}
 			if projected.Counts != nil {
@@ -297,9 +308,10 @@ func (p *trendPass) catalogOption(dest *[]TrendOption, option TrendOption) error
 }
 
 type queryHour struct {
-	Epoch  string
-	At     time.Time
-	Groups []TrendGroup
+	PublicationAt time.Time
+	Epoch         string
+	At            time.Time
+	Groups        []TrendGroup
 }
 
 func (p *trendPass) readHour(raw []byte, epoch string) error {
@@ -325,7 +337,7 @@ func (p *trendPass) readHour(raw []byte, epoch string) error {
 	} else if err := json.Unmarshal(raw, &hour); err != nil {
 		return err
 	}
-	if hour.Epoch != epoch {
+	if hour.Epoch != epoch || hour.PublicationAt.After(p.out.AsOf) {
 		return nil
 	}
 	pred := hour.At.Before(p.q.From)

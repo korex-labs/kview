@@ -48,7 +48,7 @@ export function normalizeHistoryContextPreferences(input?: unknown): HistoryCont
   };
 }
 export const historyPeriods = [
-  { days: 1, hours: [1, 3], defaultHours: 1 },
+  { days: 1, hours: [0.25, 0.5, 1, 3], defaultHours: 1 },
   { days: 7, hours: [3, 6, 12, 24], defaultHours: 6 },
   { days: 30, hours: [12, 24, 72, 120], defaultHours: 24 },
   { days: 90, hours: [24, 72, 120, 240], defaultHours: 120 },

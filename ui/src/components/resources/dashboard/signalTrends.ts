@@ -3,7 +3,7 @@ import { parseHistoryCatalog, type HistoryCatalog } from "./historyOptions";
 import type { ResourceTagsSettings } from "../../../settings";
 
 export type TrendMode = "topSignals10" | "topChanges10" | "custom" | "favourites" | "recent" | "tag";
-export type TrendQuery = { context: string; from: string; to: string; rulesMode: TrendMode; nodesMode: TrendMode; namespacesMode: TrendMode; rules: string[]; nodes: string[]; namespaces: string[] };
+export type TrendQuery = { resolutionMinutes?: 15 | 60; context: string; from: string; to: string; rulesMode: TrendMode; nodesMode: TrendMode; namespacesMode: TrendMode; rules: string[]; nodes: string[]; namespaces: string[] };
 export type TrendCounts = { high: number; medium: number; low: number; changes: number; firstSeen?: number };
 export type TrendPoint = { carriedForward?: boolean; freshness?: "fresh" | "stale" | "unknown"; sourceAgeSeconds?: number | null; confirmedChanges?: number; firstSeen?: number; at: string; counts: TrendCounts | null; sampleAt: string; sourceAt: string; reason?: string; coverage?: "complete" | "partial" | "unknown"; changesCoverage?: "complete" | "partial" | "unknown" };
 export type TrendSeries = { key: string; label: string; totalScore: number; changesScore: number; points: TrendPoint[] };
@@ -17,15 +17,22 @@ function text(v: unknown, max = 1024): v is string { return typeof v === "string
 function count(v: unknown): v is number { return typeof v === "number" && Number.isSafeInteger(v) && v >= 0; }
 function instant(v: unknown): number { if (!text(v, 40) || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(v) || !Number.isFinite(Date.parse(v))) return fail("timestamp must be a valid UTC instant"); return Date.parse(v); }
 function strings(v: unknown, max: number): string[] { if (!Array.isArray(v) || v.length > max || !v.every(x => text(x) && x.length > 0) || new Set(v).size !== v.length) return fail("rule list must be bounded unique strings"); return v; }
-export function trendWindow(days: number, now = Date.now()) { const to = Math.floor(now / trendHour) * trendHour + trendHour; return { from: new Date(to - days * 24 * trendHour).toISOString(), to: new Date(to).toISOString() }; }
+// Both sub-hour details read quarters. Only display grouping changes between them.
+export function trendDetail(days: number, hours: number): { resolutionMinutes?: 15; samplesPerBucket: number } {
+  if (days === 1 && (hours === 0.25 || hours === 0.5)) return { resolutionMinutes: 15, samplesPerBucket: hours * 4 };
+  return { samplesPerBucket: hours };
+}
+export function trendWindow(days: number, now = Date.now(), resolutionMinutes: 15 | 60 = 60) { const step = resolutionMinutes * 60000; const to = Math.floor(now / step) * step + step; return { from: new Date(to - days * 24 * trendHour).toISOString(), to: new Date(to).toISOString() }; }
 export function trendURL(q: TrendQuery): string {
   const p = new URLSearchParams({ from: q.from, to: q.to, rulesMode: q.rulesMode, nodesMode: q.nodesMode, namespacesMode: q.namespacesMode });
+  if (q.resolutionMinutes) p.set("resolutionMinutes", String(q.resolutionMinutes));
   for (const [key, values] of [["rule", q.rules], ["node", q.nodes], ["namespace", q.namespaces]] as const) for (const value of values) p.append(key, value);
   return `/api/history/signal-trends?${p}`;
 }
 export function parseSignalTrends(raw: unknown, q: TrendQuery): SignalTrends {
-  const v = object(raw), from = instant(q.from), to = instant(q.to), hours = (to - from) / trendHour;
-  if (hours <= 0 || hours > 2160 || from % trendHour || to % trendHour || v.schemaVersion !== 1 || v.context !== q.context || instant(v.from) !== from || instant(v.to) !== to) fail("context, schemaVersion or query bounds mismatch");
+  const v = object(raw), from = instant(q.from), to = instant(q.to), step = (q.resolutionMinutes ?? 60) * 60000;
+  const buckets = (to - from) / step;
+  if (buckets <= 0 || buckets > (q.resolutionMinutes === 15 ? 96 : 2160) || from % step || to % step || v.schemaVersion !== 1 || v.context !== q.context || instant(v.from) !== from || instant(v.to) !== to) fail("context, schemaVersion or query bounds mismatch");
   const asOf = v.asOf === undefined ? to : instant(v.asOf);
   if (asOf > to || asOf < 0) fail("asOf outside query bounds");
   for (const group of ["severity", "rules", "nodes", "namespaces"] as const) {
@@ -36,19 +43,19 @@ export function parseSignalTrends(raw: unknown, q: TrendQuery): SignalTrends {
     const keys = new Set<string>();
     for (const rawSeries of series as unknown[]) {
       const s = object(rawSeries);
-      if (!text(s.key) || !s.key || !text(s.label) || !s.label || keys.has(s.key) || !count(s.totalScore) || !count(s.changesScore) || !Array.isArray(s.points) || s.points.length !== hours) fail("series identity, scores or point count");
+      if (!text(s.key) || !s.key || !text(s.label) || !s.label || keys.has(s.key) || !count(s.totalScore) || !count(s.changesScore) || !Array.isArray(s.points) || s.points.length !== buckets) fail("series identity, scores or point count");
       const key = s.key as string; keys.add(key);
       if (!mode.startsWith("top") && !chosen.includes(key)) fail("series key outside requested selection");
       if (group === "nodes") { let node: unknown; try { node = JSON.parse(key); } catch { fail("node key must be canonical JSON"); } if (!Array.isArray(node) || node.length !== 2 || !node.every(n => text(n, 512) && n.length > 0) || JSON.stringify(node) !== key) fail("node key must include name and UID"); }
       let total = 0, changes = 0;
       (s.points as unknown[]).forEach((rawPoint, i) => {
         const p = object(rawPoint), at = instant(p.at), sample = instant(p.sampleAt), source = instant(p.sourceAt);
-        if (at !== from + i * trendHour || (p.reason !== undefined && !text(p.reason))) fail("point at or reason invalid");
+        if (at !== from + i * step || (p.reason !== undefined && !text(p.reason))) fail("point at or reason invalid");
         for (const key of ["coverage", "changesCoverage"] as const) {
           if (p[key] === undefined || p[key] === "") p[key] = "unknown";
           if (!["complete", "partial", "unknown"].includes(p[key] as string)) fail("point coverage invalid");
         }
-        const zero = "0001-01-01T00:00:00Z", end = Math.min(at + trendHour, asOf);
+        const zero = "0001-01-01T00:00:00Z", end = Math.min(at + step, asOf);
         if (p.carriedForward !== undefined && typeof p.carriedForward !== "boolean") fail("point carriedForward must be boolean");
         if (p.freshness !== undefined && !["fresh", "stale", "unknown"].includes(p.freshness as string)) fail("point freshness invalid");
         if (p.sourceAgeSeconds !== undefined && p.sourceAgeSeconds !== null && !count(p.sourceAgeSeconds)) fail("point sourceAgeSeconds invalid");
@@ -59,14 +66,14 @@ export function parseSignalTrends(raw: unknown, q: TrendQuery): SignalTrends {
         if (p.counts !== null) {
           const c = object(p.counts);
           if (c.firstSeen !== undefined && (!count(c.firstSeen) || (p.firstSeen !== undefined && p.firstSeen !== c.firstSeen))) fail("point firstSeen invalid");
-          if (![c.high, c.medium, c.low, c.changes].every(count) || sample < 0 || (!p.carriedForward && sample < at) || sample >= at + trendHour || at >= asOf) fail("point counts or sampleAt outside bucket bounds");
+          if (![c.high, c.medium, c.low, c.changes].every(count) || sample < 0 || (!p.carriedForward && sample < at) || sample >= at + step || at >= asOf) fail("point counts or sampleAt outside bucket bounds");
           if (sample < at && (c.changes !== 0 || Number(c.firstSeen ?? 0) !== 0 || p.confirmedChanges !== 0)) fail("point confirmedChanges before bucket");
           total += (c.high as number) + (c.medium as number) + (c.low as number);
         }
         // Go timestamps retain nanoseconds; Date.parse truncates to milliseconds.
         if (p.sourceAgeSeconds !== undefined && p.sourceAgeSeconds !== null && (source < 0 || Math.abs(Number(p.sourceAgeSeconds) - Math.floor((end - source) / 1000)) > 1)) fail("point sourceAgeSeconds does not match sourceAt");
         // Empty future/pre-observation hours cannot carry transition evidence.
-        if ((Number(p.confirmedChanges) > 0 || Number(p.firstSeen) > 0) && (sample < at || sample >= at + trendHour || at >= asOf)) fail("point confirmedChanges without an in-bucket observation");
+        if ((Number(p.confirmedChanges) > 0 || Number(p.firstSeen) > 0) && (sample < at || sample >= at + step || at >= asOf)) fail("point confirmedChanges without an in-bucket observation");
         changes += trendValue(p as TrendPoint, "changes") ?? 0;
       });
       if (s.totalScore !== total || s.changesScore !== changes) fail("series scores do not match points");

@@ -165,6 +165,7 @@ type TrendResponse struct {
 	Diagnostics           TrendDiagnostics         `json:"diagnostics"`
 }
 type TrendQuery struct {
+	ResolutionMinutes                    int // 0 and 60 select hourly history; 15 selects retained quarters.
 	TransitionDetails                    bool
 	AsOf                                 time.Time
 	Context                              string
@@ -190,9 +191,26 @@ func (q *TrendQuery) Normalize() {
 		q.NamespacesMode = "topSignals10"
 	}
 }
+func (q TrendQuery) step() time.Duration {
+	if q.ResolutionMinutes == 15 {
+		return trendQuarter
+	}
+	return time.Hour
+}
 func (q TrendQuery) Validate() error {
 	q.Normalize()
-	if ValidateScope(Scope{Context: q.Context}) != nil || q.From.Unix() < 0 || !q.To.After(q.From) || q.To.Sub(q.From) > 90*24*time.Hour || !q.From.Equal(q.From.Truncate(time.Hour)) || !q.To.Equal(q.To.Truncate(time.Hour)) {
+	maxRange := 90 * 24 * time.Hour
+	switch q.ResolutionMinutes {
+	case 0, 60:
+	case 15:
+		maxRange = 24 * time.Hour
+		if q.TransitionDetails {
+			return ErrInvalidQuery
+		} // Detailed decision evidence is hourly only.
+	default:
+		return ErrInvalidQuery
+	}
+	if ValidateScope(Scope{Context: q.Context}) != nil || q.From.Unix() < 0 || !q.To.After(q.From) || q.To.Sub(q.From) > maxRange || !q.From.Equal(q.From.Truncate(q.step())) || !q.To.Equal(q.To.Truncate(q.step())) {
 		return ErrInvalidQuery
 	}
 	for i, mode := range []string{q.RulesMode, q.NodesMode, q.NamespacesMode} {

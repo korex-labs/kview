@@ -30,14 +30,14 @@ it("migrates saved Top High rankings through settings and profile normalization 
   expect(applyOperatorProfile(imported, imported.operatorProfiles.activeProfileId).history).toEqual(expected);
 });
 it.each([
-  { days: 1, options: [1, 3], fallback: 1 },
+  { days: 1, options: [0.25, 0.5, 1, 3], fallback: 1 },
   { days: 7, options: [3, 6, 12, 24], fallback: 6 },
   { days: 30, options: [12, 24, 72, 120], fallback: 24 },
   { days: 90, options: [24, 72, 120, 240], fallback: 120 },
 ])("validates detail for $days days", ({ days, options, fallback }) => {
   expect(historyPeriod(days).hours).toEqual(options);
   for (const hours of options) expect(normalizeHistoryPreferences({ days, hours }).hours).toBe(hours);
-  for (const hours of [undefined, 0.5, "24", 999]) expect(normalizeHistoryPreferences({ days, hours }).hours).toBe(fallback);
+  for (const hours of [undefined, 0.1, "24", 999, ...(days === 1 ? [] : [0.25, 0.5])]) expect(normalizeHistoryPreferences({ days, hours }).hours).toBe(fallback);
 });
 it("preserves compatible durations and breaks a closest-duration tie toward finer detail", () => {
   expect(closestHistoryHours(7, 24)).toBe(24);

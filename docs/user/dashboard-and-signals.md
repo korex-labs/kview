@@ -57,7 +57,7 @@ sit beside the ranking dropdown when space permits; controls wrap on narrow card
 Changing a chart’s ranking or selection keeps the other charts visible and shows
 loading or retry feedback only on the affected chart. New shared observations may
 still update their values without clearing them. **Period** reloads the shared
-view immediately; **Detail** only changes local display aggregation.
+view immediately. Switching between hourly and quarter-hour source data also reloads the charts.
 
 Your selections survive leaving History and returning, including browser reloads.
 **Period** and **Detail** are shared across contexts; chart rankings, custom
@@ -70,19 +70,24 @@ and saved operator profiles; they do not enable history collection or consent.
 ### Signal trends
 
 - **Period** selects 24 hours, 7 days, 30 days or 90 days, including the current
-  incomplete UTC hour. **Detail** groups the same hourly observations into
+  incomplete UTC interval. **Detail** groups retained observations into
   intervals. The choices depend on the period:
-  - **24 hours:** 1 or 3 hours.
+  - **24 hours:** 15 minutes, 30 minutes, 1 hour (default), or 3 hours.
   - **7 days:** 3, 6 or 12 hours, or 1 day.
   - **30 days:** 12 hours, or 1, 3 or 5 days.
   - **90 days:** 1, 3, 5 or 10 days.
+
+  The 15-minute view shows retained quarter-hour observations. The 30-minute
+  view combines adjacent pairs: active counts use the last observed value and
+  changes are summed. A missing quarter makes the pair incomplete; two missing
+  quarters leave a gap. Hourly-only history is never split to fill gaps.
 
   When switching periods, History keeps your interval if available; otherwise
   it picks the nearest duration (the finer interval in a tie).
   Severity stacks active High, Medium and Low as areas: the upper boundary shows
   their total, or the known subtotal when coverage is incomplete. Risk colors
   and stack order stay High, Medium, Low.
-- **Top signals 10** ranks the sum of hourly active totals over the whole period
+- **Top signals 10** ranks the sum of active totals at the requested source resolution over the whole period
   and plots active signals across High, Medium and Low. Only Severity splits
   counts by severity; Custom, Favourites, Recent and Tag also plot all-severity totals.
   Nodes offer **Top signals 10**, **Top Changes 10**, and **Custom**, and default to

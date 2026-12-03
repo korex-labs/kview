@@ -63,6 +63,12 @@ func (s *Store) expireTrends(at time.Time) error {
 			}
 			cutoff := stamp(at.Add(-time.Duration(s.retention) * 24 * time.Hour).Truncate(time.Hour).Unix())
 			before := retained
+			priorFine := quarterBytes(b)
+			fine, err := trimQuarters(b, quarterStart(at), priorFine)
+			if err != nil {
+				return err
+			}
+			retained += fine - priorFine
 			c := h.Cursor()
 			for key, value := c.First(); key != nil && bytes.Compare(key, cutoff) < 0; key, value = c.First() {
 				retained -= int64(len(value))
@@ -187,6 +193,7 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 		batch.transitionTrace = trace
 		batch.comparisonCutoff = batch.At.Add(-time.Duration(s.retention) * 24 * time.Hour)
 		next, hour := reduceTrends(old, batch)
+		quarter := quarterSnapshot(hour, batch.At)
 		tx.OnCommit(func() {
 			trace.hour = nil
 			if s.transitions == nil {
@@ -226,62 +233,7 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 		if old.Epoch != next.Epoch {
 			prior = TrendHour{}
 		}
-		// Last observed active subtotal, summed confirmed transitions; retain coverage
-		// warnings across the hour without erasing usable contributions.
-		groups := map[string]*TrendGroup{}
-		for i := range hour.Groups {
-			g := &hour.Groups[i]
-			groups[trendKey(g.Kind, g.Key)] = g
-		}
-		extra := []TrendGroup{}
-		for _, p := range prior.Groups {
-			g := groups[trendKey(p.Kind, p.Key)]
-			if g == nil {
-				if p.Counts != nil {
-					p.ConfirmedChanges = p.Counts.Changes
-				}
-				p.Counts = nil
-				p.Reason = "coverage-changed-within-hour"
-				p.Coverage = "unknown"
-				p.ChangesCoverage = "unknown"
-				extra = append(extra, p)
-				continue
-			}
-			if p.Counts != nil {
-				p.ConfirmedChanges = p.Counts.Changes
-			}
-			g.FirstSeen += p.FirstSeen
-			g.ConfirmedChanges += p.ConfirmedChanges
-			if g.ConfirmedChanges > 0 && g.ChangesCoverage == "unknown" {
-				g.ChangesCoverage = "partial"
-			}
-			if p.ChangesCoverage != "complete" || old.Policy != next.Policy || old.Epoch != next.Epoch {
-				if g.ChangesCoverage == "complete" {
-					g.ChangesCoverage = "partial"
-				}
-			}
-			if p.Counts == nil || g.Counts == nil {
-				if g.Reason == "" {
-					g.Reason = "gap-within-hour"
-				}
-			}
-			if g.Counts != nil {
-				g.Counts.FirstSeen = g.FirstSeen
-				g.Counts.Changes = g.ConfirmedChanges
-			}
-			if old.Policy != next.Policy || old.Epoch != next.Epoch {
-				g.Reason = "policy-changed-within-hour"
-			}
-			if p.Coverage != "complete" && g.Reason == "" {
-				g.Reason = "partial-within-hour"
-			}
-			if g.Counts == nil {
-				g.Coverage = "unknown"
-			} else if g.Reason != "" {
-				g.Coverage = "partial"
-			}
-		}
-		hour.Groups = append(hour.Groups, extra...)
+		mergeTrendSlot(&hour, prior, old.Policy != next.Policy || old.Epoch != next.Epoch)
 		if !prior.At.IsZero() && prior.TransitionEvidence == nil {
 			trace.hour.Incomplete = true
 		}
@@ -315,7 +267,8 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 			return e
 		}
 		limit := s.trendBudget()
-		retained := previous + int64(len(current)-len(b.Get([]byte("current")))+len(payload)-len(h.Get(hk)))
+		// Fine history is disposable: reserve canonical data and diagnostics first.
+		retained := previous - quarterBytes(b) + int64(len(current)-len(b.Get([]byte("current")))+len(payload)-len(h.Get(hk)))
 		retained, e = rotatePriorHours(h, hk, retained, limit)
 		if e != nil {
 			return e
@@ -372,7 +325,11 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 		if e = h.Put(hk, payload); e != nil {
 			return e
 		}
-		return putContextBytes(root, b, previous, retained)
+		fine, err := storeQuarter(b, quarter, old, limit-retained)
+		if err != nil {
+			return err
+		}
+		return putContextBytes(root, b, previous, retained+fine)
 	})
 }
 func (s *Store) QueryTrends(q TrendQuery) (TrendResponse, error) {

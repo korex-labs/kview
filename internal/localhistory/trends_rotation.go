@@ -3,6 +3,7 @@ package localhistory
 import (
 	"bytes"
 	"errors"
+	"time"
 
 	bolt "go.etcd.io/bbolt"
 )
@@ -25,7 +26,7 @@ func contextRetainedBytes(b *bolt.Bucket) (int64, error) {
 		}
 		return number(raw), nil
 	}
-	total := int64(len(b.Get([]byte("current"))))
+	total := int64(len(b.Get([]byte("current")))) + quarterBytes(b)
 	if h := b.Bucket([]byte("hours")); h != nil {
 		err := h.ForEach(func(_, v []byte) error { total += int64(len(v)); return nil })
 		return total, err
@@ -103,7 +104,12 @@ func (s *Store) rotateContext(root, b *bolt.Bucket) error {
 		return capacity("retained_bytes", "trend retained byte cap", prev, s.trendBudget())
 	}
 	latest, _ := h.Cursor().Last()
-	next, err := rotatePriorHours(h, bytes.Clone(latest), prev, s.trendBudget())
+	canonical := prev - quarterBytes(b)
+	fine, err := trimQuarters(b, time.Time{}, max(0, s.trendBudget()-canonical))
+	if err != nil {
+		return err
+	}
+	next, err := rotatePriorHours(h, bytes.Clone(latest), canonical+fine, s.trendBudget())
 	if err != nil {
 		return err
 	}

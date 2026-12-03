@@ -21,7 +21,7 @@ func parseSignalTrendsQuery(r *http.Request) (localhistory.TrendQuery, error) {
 	}
 	for k, values := range q {
 		multi := k == "rule" || k == "node" || k == "namespace"
-		if !multi && k != "from" && k != "to" && k != "rulesMode" && k != "nodesMode" && k != "namespacesMode" && k != "diagnostics" {
+		if !multi && k != "from" && k != "to" && k != "rulesMode" && k != "nodesMode" && k != "namespacesMode" && k != "diagnostics" && k != "resolutionMinutes" {
 			return out, localhistory.ErrInvalidQuery
 		}
 		if (!multi && len(values) != 1) || len(values) > localhistory.TrendMaxSelections {
@@ -46,6 +46,15 @@ func parseSignalTrendsQuery(r *http.Request) (localhistory.TrendQuery, error) {
 	out.To, e = time.Parse(time.RFC3339, q.Get("to"))
 	if e != nil {
 		return out, e
+	}
+	switch q.Get("resolutionMinutes") {
+	case "": // Existing clients request hourly history.
+	case "15":
+		out.ResolutionMinutes = 15
+	case "60":
+		out.ResolutionMinutes = 60
+	default:
+		return out, localhistory.ErrInvalidQuery
 	}
 	if values, ok := q["diagnostics"]; ok {
 		if len(values) != 1 || values[0] != "transitions" {

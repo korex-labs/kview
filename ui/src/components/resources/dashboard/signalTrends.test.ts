@@ -1,10 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { defaultResourceTagsSettings } from "../../../settings";
-import { isZeroTrendLine, namespaceSelection, parseSignalTrends, trendLines, trendURL, trendWindow, trendValue, type SignalTrends } from "./signalTrends";
+import { isZeroTrendLine, namespaceSelection, parseSignalTrends, trendLines, trendURL, trendWindow, trendDetail, trendValue, type SignalTrends } from "./signalTrends";
 import { chartBuckets } from "./SignalTrendsChart";
 import { fixtureQuery as q, carriedTrendFixture, trendFixture } from "./signalTrends.testFixtures";
 
 describe("bounded retained signal trends", () => {
+  it("requests and validates real quarters for both fine details, without filling gaps", () => {
+    const now = Date.parse("2026-01-02T10:16:00Z");
+    const fine = { ...q, ...trendDetail(1, 0.25), ...trendWindow(1, now, 15) };
+    expect(fine.to).toBe("2026-01-02T10:30:00.000Z");
+    expect(trendURL(fine)).toContain("resolutionMinutes=15");
+    expect(trendDetail(1, 0.5).resolutionMinutes).toBe(fine.resolutionMinutes);
+    expect(trendURL(q)).not.toContain("resolutionMinutes");
+    const data = trendFixture(fine);
+    const points = parseSignalTrends(data, fine).severity[0].points;
+    expect(chartBuckets(points, fine.samplesPerBucket)).toHaveLength(96);
+    const pairs = chartBuckets(points, trendDetail(1, 0.5).samplesPerBucket);
+    expect(pairs).toHaveLength(48);
+    expect(pairs[0]).toMatchObject({ counts: { high: 2 }, confirmedChanges: 4, coverage: "unknown" });
+    expect(trendValue(pairs[1], "total")).toBeNull();
+    expect(trendValue(pairs[1], "changes")).toBeNull();
+    expect(() => parseSignalTrends(trendFixture(q), { ...q, resolutionMinutes: 15 })).toThrow("point count");
+    expect(() => parseSignalTrends(trendFixture({ ...q, resolutionMinutes: 15 }), q)).toThrow("point count");
+    points[0].sampleAt = points[1].at;
+    expect(() => parseSignalTrends(data, fine)).toThrow("bucket bounds");
+  });
   it("keeps the trailing hourly observations in a ten-day detail bucket", () => {
     const base = trendFixture(q).severity[0].points[0];
     const points = Array.from({ length: 242 }, (_, hour) => ({ ...base,

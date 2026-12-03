@@ -15,11 +15,11 @@ function metricCoverage(point: TrendPoint, metric: ChartLine["metric"]) {
 function bucketCoverage(points: TrendPoint[], key: "coverage" | "changesCoverage") {
   return points.some(p => (key === "coverage" ? !p.counts : trendValue(p, "changes") === null) || !p[key] || p[key] === "unknown") ? "unknown" : points.some(p => p[key] === "partial") ? "partial" : "complete";
 }
-export function chartBuckets(points: TrendPoint[], hours: number, _metric: ChartLine["metric"] = "high"): TrendPoint[] {
-  if (hours === 1) return points;
+export function chartBuckets(points: TrendPoint[], samplesPerBucket: number, _metric: ChartLine["metric"] = "high"): TrendPoint[] {
+  if (samplesPerBucket === 1) return points;
   const out: TrendPoint[] = [];
-  for (let i = 0; i < points.length; i += hours) {
-    const bucket = points.slice(i, i + hours), last = bucket[bucket.length - 1];
+  for (let i = 0; i < points.length; i += samplesPerBucket) {
+    const bucket = points.slice(i, i + samplesPerBucket), last = bucket[bucket.length - 1];
     const observed = bucket.filter(p => p.counts !== null);
     const evidence = observed[observed.length - 1];
     const changed = bucket.filter(p => trendValue(p, "changes") !== null);
@@ -199,7 +199,7 @@ export default function SignalTrendsChart({ group, onNavigate, title, lines, fro
       </g>}
     </LineChart>}
     {kind !== "stacked-bar" && !lines.length && <Typography variant="caption">No selected retained series.</Typography>}
-    {kind !== "stacked-bar" && hidden.length > 0 && <Typography variant="caption" color="text.secondary" title={`Hidden for this period: ${hidden.map(line => line.label).join(", ")}. All observed values of the plotted measure are zero with complete coverage; missing hours remain unknown. Custom selections are unchanged.`}>{hidden.length} zero-only series hidden.</Typography>}
+    {kind !== "stacked-bar" && hidden.length > 0 && <Typography variant="caption" color="text.secondary" title={`Hidden for this period: ${hidden.map(line => line.label).join(", ")}. All observed values of the plotted measure are zero with complete coverage; missing intervals remain unknown. Custom selections are unchanged.`}>{hidden.length} zero-only series hidden.</Typography>}
     {kind !== "stacked-bar" && plotted.length > 0 && !hasObservations && <Typography variant="caption" color="text.secondary">No observed samples in this period — unknown is not zero.</Typography>}
     <Box className="kview-native-scrollbar" sx={{ fontSize: "0.75rem", lineHeight: legendLineHeight, maxHeight: `calc(${(legendVisibleRows + 1) * legendLineHeight}em + ${theme.spacing((legendVisibleRows + 1) * 2 * legendCellPaddingY)})`, overflow: "auto", mt: 0.5 }}>
       <Box component="table" aria-label={`${title} legend`} sx={{ width: "100%", borderCollapse: "collapse", fontSize: "inherit", lineHeight: "inherit", fontVariantNumeric: "tabular-nums", "& th, & td": { px: 0.75, py: legendCellPaddingY, textAlign: "right", whiteSpace: "nowrap" }, "& th:first-of-type": { textAlign: "left" } }}>
