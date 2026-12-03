@@ -26,12 +26,15 @@ func signalContextKey(name string) []byte { b, _ := json.Marshal([]string{name})
 
 func decodeTrend(v []byte, out any, limit int) error {
 	if len(v) > limit {
-		return errors.New("trend payload cap")
+		return capacity("decode_bytes", "trend payload cap", int64(len(v)), int64(limit))
 	}
 	if len(v) == 0 {
 		return nil
 	}
-	return json.Unmarshal(v, out)
+	if err := json.Unmarshal(v, out); err != nil {
+		return gate("decode_payload", err)
+	}
+	return nil
 }
 
 // Prune commits independently of admission, so a full store can recover. No old
@@ -46,7 +49,7 @@ func (s *Store) expireTrends(at time.Time) error {
 	return s.db.Update(func(tx *bolt.Tx) error {
 		root := tx.Bucket(trendBucket)
 		if root == nil {
-			return errors.New("trends unavailable")
+			return gate("store_schema", errors.New("trends unavailable"))
 		}
 		retained := number(root.Get([]byte("bytes")))
 		returnErr := root.ForEach(func(k, v []byte) error {
@@ -68,7 +71,7 @@ func (s *Store) expireTrends(at time.Time) error {
 				}
 			}
 			var old TrendBatch
-			if e := decodeTrend(b.Get([]byte("current")), &old, trendStateMaxBytes); e != nil {
+			if e := decodeState(b.Get([]byte("current")), &old); e != nil {
 				return e
 			}
 			cut := at.Add(-time.Duration(s.retention) * 24 * time.Hour)
@@ -102,9 +105,12 @@ func (s *Store) expireTrends(at time.Time) error {
 			}
 			if len(kept) != len(old.Domains) || observationsExpired {
 				old.Domains = kept
-				data, err := json.Marshal(old)
+				data, err := encodeState(old)
 				if err != nil {
-					return err
+					return gate("encode_payload", err)
+				}
+				if len(data) > trendStateMaxBytes {
+					return capacity("encoded_state_bytes", "trend payload cap", int64(len(data)), trendStateMaxBytes)
 				}
 				retained += int64(len(data) - len(b.Get([]byte("current"))))
 				if err = b.Put([]byte("current"), data); err != nil {
@@ -115,7 +121,7 @@ func (s *Store) expireTrends(at time.Time) error {
 			if raw := b.Get(contextBytesKey); raw != nil && retained != before {
 				n := number(raw) + retained - before
 				if n < 0 {
-					return errors.New("invalid trend accounting")
+					return gate("retained_accounting", errors.New("invalid trend accounting"))
 				}
 				return b.Put(contextBytesKey, stamp(n))
 			}
@@ -125,7 +131,7 @@ func (s *Store) expireTrends(at time.Time) error {
 			return returnErr
 		}
 		if retained < 0 {
-			return errors.New("invalid trend accounting")
+			return gate("retained_accounting", errors.New("invalid trend accounting"))
 		}
 		return root.Put([]byte("bytes"), stamp(retained))
 	})
@@ -142,7 +148,7 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 	return s.db.Update(func(tx *bolt.Tx) error {
 		root := tx.Bucket(trendBucket)
 		if root == nil || string(root.Get([]byte("schema"))) != "1" {
-			return errors.New("trends unavailable")
+			return gate("store_schema", errors.New("trends unavailable"))
 		}
 		freeBytes := int64(s.db.Stats().FreePageN) * int64(s.db.Info().PageSize)
 		if e := historyDiskGuard(tx.Size(), freeBytes, s.trendBudget()); e != nil {
@@ -158,7 +164,7 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 				return nil
 			})
 			if n >= MaxScopes {
-				return errors.New("trend context cap")
+				return capacity("context_count", "trend context cap", int64(n+1), MaxScopes)
 			}
 		}
 		b, e := root.CreateBucketIfNotExists(key)
@@ -166,7 +172,7 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 			return e
 		}
 		var old TrendBatch
-		if e = decodeTrend(b.Get([]byte("current")), &old, trendStateMaxBytes); e != nil {
+		if e = decodeState(b.Get([]byte("current")), &old); e != nil {
 			return e
 		}
 		if batch.At.Before(old.At) {
@@ -189,7 +195,10 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 			s.transitions[batch.Context] = trace
 		})
 		if batch.FullProjection && next.Diagnostics.CapLosses > batch.Diagnostics.CapLosses {
-			return errors.New("canonical projection storage cap: no partial total accepted")
+			if next.admissionFailure == nil {
+				return gate("canonical_admission", errors.New(canonicalCap))
+			}
+			return next.admissionFailure
 		}
 
 		next.Diagnostics.LastSample = time.Time{}
@@ -279,21 +288,27 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 		evidence := mergeTransitionHours(prior.TransitionEvidence, trace.hour)
 		admitTrendGroups(&next, &hour, prior)
 		if batch.FullProjection && next.Diagnostics.CapLosses > batch.Diagnostics.CapLosses {
-			return errors.New("canonical projection storage cap: no partial total accepted")
+			if next.admissionFailure == nil {
+				return gate("canonical_admission", errors.New(canonicalCap))
+			}
+			return next.admissionFailure
 		}
 
 		observations := next.PodObservations
 		next.PodObservations = nil // admit canonical state and existing hourly evidence first
-		current, e := json.Marshal(next)
+		current, e := encodeState(next)
 		if e != nil {
-			return e
+			return gate("encode_payload", e)
 		}
 		payload, e := json.Marshal(hour)
 		if e != nil {
-			return e
+			return gate("encode_payload", e)
 		}
-		if len(current) > trendStateMaxBytes || len(payload) > trendHourMaxBytes {
-			return errors.New("trend payload cap")
+		if len(current) > trendStateMaxBytes {
+			return capacity("encoded_state_bytes", "trend payload cap", int64(len(current)), trendStateMaxBytes)
+		}
+		if len(payload) > trendHourMaxBytes {
+			return capacity("encoded_hour_bytes", "trend payload cap", int64(len(payload)), trendHourMaxBytes)
 		}
 		previous, e := contextRetainedBytes(b)
 		if e != nil {
@@ -315,9 +330,9 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 				}
 			}
 			before := len(current)
-			current, e = json.Marshal(next)
+			current, e = encodeState(next)
 			if e != nil {
-				return e
+				return gate("encode_payload", e)
 			}
 			retained += int64(len(current) - before)
 		}
@@ -328,16 +343,16 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 		if hour.TransitionEvidence != nil {
 			withEvidence, err := json.Marshal(hour)
 			if err != nil {
-				return err
+				return gate("encode_payload", err)
 			}
 			retained += int64(len(withEvidence) - len(payload))
 			payload = withEvidence
 		}
 		if len(observations) > 0 {
 			next.PodObservations = observations
-			withObservations, err := json.Marshal(next)
+			withObservations, err := encodeState(next)
 			if err != nil {
-				return err
+				return gate("encode_payload", err)
 			}
 			extra := int64(len(withObservations) - len(current))
 			if len(withObservations) <= trendStateMaxBytes && retained+extra <= limit {
@@ -345,8 +360,11 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 				retained += extra
 			}
 		}
-		if retained < 0 || retained > limit {
-			return errors.New("trend retained byte cap")
+		if retained < 0 {
+			return gate("retained_accounting", errors.New("trend retained byte cap"))
+		}
+		if retained > limit {
+			return capacity("retained_bytes", "trend retained byte cap", retained, limit)
 		}
 		if e = b.Put([]byte("current"), current); e != nil {
 			return e

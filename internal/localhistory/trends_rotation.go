@@ -21,7 +21,7 @@ func (s *Store) trendBudget() int64 {
 func contextRetainedBytes(b *bolt.Bucket) (int64, error) {
 	if raw := b.Get(contextBytesKey); raw != nil {
 		if len(raw) != 8 || number(raw) < 0 {
-			return 0, errors.New("invalid trend accounting")
+			return 0, gate("retained_accounting", errors.New("invalid trend accounting"))
 		}
 		return number(raw), nil
 	}
@@ -36,7 +36,7 @@ func contextRetainedBytes(b *bolt.Bucket) (int64, error) {
 func putContextBytes(root, b *bolt.Bucket, old, next int64) error {
 	total := number(root.Get([]byte("bytes")))
 	if old > total || next < 0 {
-		return errors.New("invalid trend accounting")
+		return gate("retained_accounting", errors.New("invalid trend accounting"))
 	}
 	if err := b.Put(contextBytesKey, stamp(next)); err != nil {
 		return err
@@ -100,7 +100,7 @@ func (s *Store) rotateContext(root, b *bolt.Bucket) error {
 	}
 	h := b.Bucket([]byte("hours"))
 	if h == nil {
-		return errors.New("trend retained byte cap")
+		return capacity("retained_bytes", "trend retained byte cap", prev, s.trendBudget())
 	}
 	latest, _ := h.Cursor().Last()
 	next, err := rotatePriorHours(h, bytes.Clone(latest), prev, s.trendBudget())
@@ -108,7 +108,7 @@ func (s *Store) rotateContext(root, b *bolt.Bucket) error {
 		return err
 	}
 	if next > s.trendBudget() {
-		return errors.New("trend retained byte cap")
+		return capacity("retained_bytes", "trend retained byte cap", next, s.trendBudget())
 	}
 	return putContextBytes(root, b, prev, next)
 }

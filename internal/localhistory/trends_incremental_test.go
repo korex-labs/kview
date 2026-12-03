@@ -19,7 +19,7 @@ func retainedTrend(t *testing.T, s *Store, context string) TrendBatch {
 	t.Helper()
 	var b TrendBatch
 	if err := s.db.View(func(tx *bolt.Tx) error {
-		return json.Unmarshal(tx.Bucket(trendBucket).Bucket(signalContextKey(context)).Get([]byte("current")), &b)
+		return decodeState(tx.Bucket(trendBucket).Bucket(signalContextKey(context)).Get([]byte("current")), &b)
 	}); err != nil {
 		t.Fatal(err)
 	}

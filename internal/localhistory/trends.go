@@ -88,6 +88,7 @@ type TrendDiagnostics struct {
 	Reasons          map[string]int `json:"reasons"`
 }
 type TrendBatch struct {
+	admissionFailure *gateError // transient first rejected canonical domain/group
 	suppressEvents   bool
 	comparisonCutoff time.Time
 	// Optional current-only diagnostic sample. Not a source of domains or candidates.
@@ -220,31 +221,34 @@ func (q TrendQuery) Validate() error {
 	return nil
 }
 func (b TrendBatch) Validate() error {
-	if ValidateScope(Scope{Context: b.Context}) != nil || b.Epoch == "" || len(b.Epoch) > 128 || b.Policy == "" || len(b.Policy) > 128 || b.At.IsZero() || len(b.Domains) > TrendMaxDomains || len(b.Diagnostics.SupportedRules) > 128 || len(b.Diagnostics.UnsupportedRules) > 128 || len(b.Diagnostics.Reasons) > 64 {
-		return errors.New("invalid trend batch")
+	if ValidateScope(Scope{Context: b.Context}) != nil || b.Epoch == "" || len(b.Epoch) > 128 || b.Policy == "" || len(b.Policy) > 128 || b.At.IsZero() || len(b.Diagnostics.SupportedRules) > 128 || len(b.Diagnostics.UnsupportedRules) > 128 || len(b.Diagnostics.Reasons) > 64 {
+		return gate("invalid_batch", errors.New("invalid trend batch"))
+	}
+	if len(b.Domains) > TrendMaxDomains {
+		return capacity("input_domains", "invalid trend batch", int64(len(b.Domains)), TrendMaxDomains)
 	}
 	n := 0
 	seen := map[string]bool{}
 	for _, d := range b.Domains {
 		k := trendDomainKey(d)
 		if ValidateScope(Scope{Context: b.Context, Namespace: d.Namespace}) != nil || d.Rule == "" || len(d.Rule) > 128 || len(d.Reason) > 128 || len(d.PolicyFingerprint) > 64 || len(d.Generation) > 128 || !validTransitionSourceStatus(d.SourceStatus) || seen[k] {
-			return errors.New("invalid trend domain")
+			return gate("invalid_domain", errors.New("invalid trend domain"))
 		}
 		seen[k] = true
 		n += len(d.Signals)
 		if n > TrendMaxSignals {
-			return errors.New("trend signal cap")
+			return capacity("input_signals", "trend signal cap", int64(n), TrendMaxSignals)
 		}
 		ids := map[string]bool{}
 		for _, s := range d.Signals {
 			if len(s.ResourceUID) > 512 || s.Multiplicity < 0 || (s.Multiplicity > 0 && s.IdentityKnown) || s.ID == "" || len(s.ID) > 128 || len(s.IdentityKey) > 128 || ids[s.ID] || (s.Severity != "high" && s.Severity != "medium" && s.Severity != "low") || len(s.Node) > 1024 {
-				return errors.New("invalid trend signal")
+				return gate("invalid_signal", errors.New("invalid trend signal"))
 			}
 			ids[s.ID] = true
 			if s.Node != "" {
 				var node []string
 				if json.Unmarshal([]byte(s.Node), &node) != nil || len(node) != 2 || node[0] == "" || node[1] == "" || TrendNodeKey(node[0], node[1]) != s.Node {
-					return errors.New("invalid trend node")
+					return gate("invalid_node", errors.New("invalid trend node"))
 				}
 			}
 		}

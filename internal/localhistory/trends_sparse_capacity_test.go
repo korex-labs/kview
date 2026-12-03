@@ -56,7 +56,7 @@ func TestSparseCanonicalComparatorCapacity(t *testing.T) {
 			if err := s.db.View(func(tx *bolt.Tx) error {
 				root := tx.Bucket(trendBucket)
 				var state TrendBatch
-				if err := decodeTrend(root.Bucket(signalContextKey(b.Context)).Get([]byte("current")), &state, trendStateMaxBytes); err != nil {
+				if err := decodeState(root.Bucket(signalContextKey(b.Context)).Get([]byte("current")), &state); err != nil {
 					return err
 				}
 				got := state.Domains[0]

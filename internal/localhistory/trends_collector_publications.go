@@ -48,7 +48,7 @@ func (v *Collector) runPublications(ctx context.Context) {
 	_ = v.publicationQueue.RunMaintenance(ctx, 10*time.Millisecond, v.consumePublication, func(ctx context.Context) {
 		if ctx.Err() == nil {
 			v.consumePublication(ctx, Publication{Context: v.config.QueryContext, Epoch: v.config.SignalEpoch, Kind: "canonical-maintenance"})
-			v.record(time.Now().UTC(), 0, v.store.pruneTrends(time.Now().UTC()))
+			v.record(time.Now().UTC(), "prune", v.store.pruneTrends(time.Now().UTC()))
 		}
 	})
 }
@@ -75,13 +75,13 @@ func (v *Collector) consumePublication(ctx context.Context, event Publication) {
 		return
 	}
 	if b.Context != event.Context || b.Epoch != event.Epoch || !b.At.Equal(at) {
-		v.record(at, 0, errors.New("publication identity mismatch"))
+		v.record(at, "append", gate("publication_identity", errors.New("publication identity mismatch")))
 		return
 	}
 	// An unavailable source has no policy. A session suffix must not turn
 	// that sentinel into an admissible empty projection.
 	if b.Policy == "" {
-		v.record(at, 0, ErrHistorySourceUnavailable)
+		v.record(at, "append", gate("source_unavailable", ErrHistorySourceUnavailable))
 		return
 	}
 	status := v.publicationQueue.Status()
@@ -103,5 +103,5 @@ func (v *Collector) consumePublication(ctx context.Context, event Publication) {
 	if event.Kind == "" {
 		b.Diagnostics.Reasons["publication-baseline"] = 1
 	}
-	v.record(at, 0, v.store.AppendTrends(b))
+	v.record(at, "append", v.store.AppendTrends(b))
 }

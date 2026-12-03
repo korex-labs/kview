@@ -26,8 +26,12 @@ func historyDiskGuard(size, reusable, retainedLimit int64) error {
 	// Allow reuse of freed pages, but keep an independent absolute ceiling.
 	const headroom = 16 << 20
 	const absolute = (int64(MaxMaxRetainedMiB) << 20) * 2
-	if size > absolute-headroom || size-reusable > max(MaxDatabaseBytes, 2*retainedLimit)-headroom {
-		return errors.New("history disk safety threshold reached; collection paused")
+	const msg = "history disk safety threshold reached; collection paused"
+	if size > absolute-headroom {
+		return capacity("database_file_bytes", msg, size, absolute-headroom)
+	}
+	if limit := max(MaxDatabaseBytes, 2*retainedLimit) - headroom; size-reusable > limit {
+		return capacity("database_used_bytes", msg, size-reusable, limit)
 	}
 	return nil
 }

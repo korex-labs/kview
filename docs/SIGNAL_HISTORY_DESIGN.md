@@ -5,6 +5,19 @@ This is the current signal-only History contract. Operator instructions live in
 contains four charts; Settings → Dataplane → History owns collection consent.
 There is no gauge/import mode, resource table or instance Timeline in the UI.
 
+## Collector error logs
+
+Search server logs for `history collector failed`. `operation` distinguishes append,
+prune and startup budget enforcement; `context_id` is the first eight SHA-256
+bytes of the exact context name, in hex. `reason` identifies the rejecting gate.
+Capacity errors include numeric `actual` and `limit` (counts or bytes as named).
+Reducer and hourly group limits are independent of the retained-byte setting:
+raising that setting only helps a `retained_bytes` rejection. `decode_payload`
+points to unreadable stored data; `storage_io` calls for checking server storage.
+Logs omit raw errors, paths and source identities. A persistent failure repeats
+at most once per reason and operation every five minutes; only success of the
+same operation reports recovery. No log reconstructs an earlier rejected batch.
+
 ## Ownership and consent
 
 - `internal/dataplane` reads already-published caches and reuses the pure Dashboard
@@ -167,6 +180,12 @@ mutated, and missing/derived/stale evidence cannot prove disappearance.
 
 Boundaries include 1024 scopes, 32768 domains, 20000 compact signals, 4096 groups,
 8 MiB current evidence, 2 MiB per hour and 64 MiB retained trend payload per DB.
+Canonical reducer admission sizes the same compact domain representation stored
+in `current`. It preserves each rule/namespace domain, including observed empty
+and unavailable sources, and references common policy and observation time only
+when equal. The current reader also accepts legacy domain arrays; there is no
+startup migration or backfill. Older writers cannot decode compact domain objects.
+Hourly documents and the query contract are unchanged.
 The reader scans one bbolt snapshot twice, starting at the single predecessor
 hour. The first pass collects the period catalog and accumulates Top scores
 from projected hourly values, including carry-forward in gaps. Explicit selections

@@ -199,7 +199,7 @@ func TestTransitionHoursCapacityDoesNotRejectMainAppend(t *testing.T) {
 			if err := s.db.View(func(tx *bolt.Tx) error {
 				b := tx.Bucket(trendBucket).Bucket(signalContextKey(first.Context))
 				var old TrendBatch
-				if err := json.Unmarshal(b.Get([]byte("current")), &old); err != nil {
+				if err := decodeState(b.Get([]byte("current")), &old); err != nil {
 					return err
 				}
 				state, hour := reduceTrends(old, next)
@@ -209,7 +209,7 @@ func TestTransitionHoursCapacityDoesNotRejectMainAppend(t *testing.T) {
 				for i := range hour.Groups {
 					hour.Groups[i].ChangesCoverage = "partial"
 				}
-				current, _ := json.Marshal(state)
+				current, _ := encodeState(state)
 				payload, _ := json.Marshal(hour)
 				canonicalDelta = int64(len(current) - len(b.Get([]byte("current"))) + len(payload) - len(b.Bucket([]byte("hours")).Get(stamp(epoch.Unix()))))
 				return nil

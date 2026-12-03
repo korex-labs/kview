@@ -112,6 +112,10 @@ func TestTrendsCanonicalCapRejectionAtomicAndReopen(t *testing.T) {
 	if err = s.AppendTrends(b); err == nil || !strings.Contains(err.Error(), "canonical projection storage cap") {
 		t.Fatal("canonical cap not rejected", err)
 	}
+	detail, ok := err.(*gateError)
+	if !ok || (detail.reason != "hour_groups" && detail.reason != "hour_group_bytes") || detail.actual <= detail.limit {
+		t.Fatalf("wrong rejection gate: %+v", detail)
+	}
 	if !reflect.DeepEqual(prior, current()) {
 		t.Fatal("rejected batch replaced current projection")
 	}

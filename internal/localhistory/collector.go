@@ -3,6 +3,7 @@ package localhistory
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
@@ -65,6 +66,8 @@ type CollectorStatus struct {
 	SkippedUnloaded int                     `json:"skippedUnloaded"`
 }
 type Collector struct {
+	logger             *slog.Logger
+	failures           map[string]*operationFailure
 	publicationSession string
 	publicationQueue   *PublicationQueue
 	publicationRelease func()
@@ -124,6 +127,7 @@ func start(parent context.Context, c Config, source PublicationTrendSource, mana
 		return nil, err
 	}
 	if err := store.applyTrendBudget(c.QueryContext); err != nil {
+		v.record(time.Now().UTC(), "budget", err)
 		v.publicationRelease()
 		cancel()
 		_ = store.Close()
@@ -137,18 +141,7 @@ func start(parent context.Context, c Config, source PublicationTrendSource, mana
 	}()
 	return v, nil
 }
-func (v *Collector) record(at time.Time, skipped int, err error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	v.status.LastAttempt = at
-	v.status.SkippedUnloaded = skipped
-	v.status.LastError = ""
-	if err != nil {
-		v.status.LastError = "Local history write failed; stored data is preserved. Check server storage."
-	} else {
-		v.status.LastSuccess = at
-	}
-}
+
 func (v *Collector) Status() CollectorStatus {
 	if v == nil {
 		return CollectorStatus{AdapterVersion: AdapterVersion, SampleSeconds: SampleSeconds}
