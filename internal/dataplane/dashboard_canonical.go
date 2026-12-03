@@ -39,9 +39,9 @@ type canonicalDashboardProjection struct {
 
 func (projection canonicalDashboardProjection) dashboardSummary(limit int, opts ClusterDashboardListOptions) ClusterDashboardSignalsPanel {
 	opts.signalNodeKey = projection.signalNodeKey
-	signals := newDashboardSignalStore()
-	signals.Add(projection.items...)
-	panel := signals.Summary(limit, opts)
+	// The panel needs ordered items, not the per-resource drilldown index.
+	// summarizeDashboardSignals copies non-empty input before sorting.
+	panel := summarizeDashboardSignals(projection.items, limit, opts)
 	panel.Suppressed = projection.suppression
 	panel.SuppressedItems = suppressionProjectionSample(projection.suppressed)
 	return panel

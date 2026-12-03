@@ -262,6 +262,8 @@ type ClusterDashboardSignal struct {
 }
 
 type ClusterDashboardListOptions struct {
+	// Timings is optional, request-owned, and populated synchronously only.
+	Timings                    *DashboardSignalsTimings `json:"-"`
 	signalNodeKey              func(ClusterDashboardSignal) string
 	SignalsFilter              string
 	SignalsFilters             []string
@@ -391,15 +393,35 @@ func (m *manager) DashboardDataplaneSummary(ctx context.Context, clusterName str
 	}
 }
 
+// DashboardSignalsTimings measures foreground stages, not background worker lifetimes.
+type DashboardSignalsTimings struct{ Plane, Namespaces, Nodes, Projection time.Duration }
+
 func (m *manager) dashboardSummary(ctx context.Context, clusterName string, opts ClusterDashboardListOptions, includeSignals, includeDataplane bool) ClusterDashboardSummary {
 	ctx = ContextWithWorkSourceIfUnset(ctx, WorkSourceDashboard)
+	var started time.Time
+	if opts.Timings != nil {
+		started = time.Now()
+	}
 	policy := m.EffectivePolicy(clusterName)
 	planeAny, _ := m.PlaneForCluster(ctx, clusterName)
 	plane := planeAny.(*clusterPlane)
 
+	if opts.Timings != nil {
+		opts.Timings.Plane = time.Since(started)
+		started = time.Now()
+	}
 	nsSnap, _ := plane.NamespacesSnapshot(ctx, m.scheduler, m.clients, WorkPriorityMedium)
+	if opts.Timings != nil {
+		opts.Timings.Namespaces = time.Since(started)
+		started = time.Now()
+	}
 	nodesSnap, _ := plane.NodesSnapshot(ctx, m.scheduler, m.clients, WorkPriorityMedium)
 
+	if opts.Timings != nil {
+		opts.Timings.Nodes = time.Since(started)
+		started = time.Now()
+		defer func() { opts.Timings.Projection = time.Since(started) }()
+	}
 	nsObs := "not_loaded"
 	nodeObs := "not_loaded"
 	if !policy.Observers.Enabled || !policy.Observers.NamespacesEnabled {

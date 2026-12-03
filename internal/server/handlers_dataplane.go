@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -721,11 +723,24 @@ func (s *Server) registerActivityAndDataplaneRoutes(api chi.Router) {
 		ctx, cancel := context.WithTimeout(r.Context(), ctxTimeoutDetail)
 		defer cancel()
 
+		opts := parseClusterDashboardListOptions(r)
+		var start time.Time
+		if r.Header.Get("X-Kview-Signals-Timing") == "1" {
+			opts.Timings = &dataplane.DashboardSignalsTimings{}
+			start = time.Now()
+		}
 		active := s.readContextName(r)
 		s.dp.EnsureObservers(ctx, active)
 		warmNodeMetricsAsync(s, active)
-
-		summary := s.dp.DashboardSignalsSummary(ctx, active, parseClusterDashboardListOptions(r))
+		var setup time.Duration
+		if opts.Timings != nil {
+			setup = time.Since(start)
+		}
+		summary := s.dp.DashboardSignalsSummary(ctx, active, opts)
+		if t := opts.Timings; t != nil {
+			ms := func(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
+			w.Header().Set("Server-Timing", fmt.Sprintf("setup;dur=%.3f, plane;dur=%.3f, namespaces;dur=%.3f, nodes;dur=%.3f, projection;dur=%.3f", ms(setup), ms(t.Plane), ms(t.Namespaces), ms(t.Nodes), ms(t.Projection)))
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"active": active,
 			"item":   summary,

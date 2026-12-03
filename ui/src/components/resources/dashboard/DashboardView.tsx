@@ -1,3 +1,4 @@
+import DashboardSignalsPlaceholder from "./DashboardSignalsPlaceholder";
 import { selectDashboardSignalFilter, normalizeSignalFilters } from "../../../dashboardSignalFilters";
 import type { HistoryNavigate } from "./historyDrilldown";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
@@ -170,8 +171,17 @@ function dashboardNeedsWarmupRetry(res: DashboardTabResponse): boolean {
   );
 }
 
-function dashboardWarmupRenderDeferAttempts(res: DashboardTabResponse): number {
-  return dashboardNeedsWarmupRetry(res) ? DASHBOARD_WARMUP_RETRY_ATTEMPTS : 0;
+type SignalsItem = NonNullable<ApiDashboardSignalsResponse["item"]>;
+function hasTriageData({ signals, derived }: SignalsItem): boolean {
+  return Boolean(signals?.total || signals?.itemsTotal || signals?.items?.length || signals?.top?.length ||
+    signals?.suppressed?.total || signals?.suppressedItems?.length || signals?.filters?.some(filter => filter.count > 0) ||
+    derived?.nodes?.total || derived?.nodes?.nodes?.length || derived?.helmCharts?.total || derived?.helmCharts?.charts?.length);
+}
+
+function signalsWarmupMessage({ coverage }: SignalsItem): string {
+  return coverage && coverage.visibleNamespaces > 0
+    ? `Loading signals… Resource totals cover ${coverage.namespacesInResourceTotals} of ${coverage.visibleNamespaces} namespaces.`
+    : "Loading signals from cached snapshots…";
 }
 
 function dashboardSavedViewSnapshot(view: SavedResourceViewDefinition | null | undefined): SavedDashboardViewSnapshot | null {
@@ -367,6 +377,9 @@ export default function DashboardView(props: Props) {
   const [dataplaneData, setDataplaneData] = useState<ApiDashboardDataplaneResponse | null>(null);
   const [signalsDataScope, setSignalsDataScope] = useState("");
   const [dataplaneDataScope, setDataplaneDataScope] = useState("");
+  const [signalsWarmup, setSignalsWarmup] = useState<{ scope: string; message: string } | null>(null);
+  const usableSignalsKey = useRef("");
+  const signalsRetryKey = useRef("");
   const [signalsError, setSignalsError] = useState<DashboardTabError | null>(null);
   const [dataplaneError, setDataplaneError] = useState<DashboardTabError | null>(null);
   const [retryRevision, setRetryRevision] = useState(0);
@@ -440,6 +453,7 @@ export default function DashboardView(props: Props) {
   const visibleSignalsData = signalsDataScope === dashboardDataScope ? signalsData : null;
   const visibleDataplaneData = dataplaneDataScope === dashboardDataScope ? dataplaneData : null;
   const visibleSignalsError = signalsError?.scope === dashboardDataScope ? signalsError.message : "";
+  const warmup = signalsWarmup?.scope === dashboardDataScope ? signalsWarmup : null;
   const visibleDataplaneError = dataplaneError?.scope === dashboardDataScope ? dataplaneError.message : "";
   const lastLoadScopeRef = useRef<Partial<Record<DashboardTab, string>>>({});
   const lastSignalsParamsRef = useRef("");
@@ -603,11 +617,10 @@ export default function DashboardView(props: Props) {
     };
     const canScheduleWarmupRetry = (cacheKey: string) =>
       (warmupRetryAttemptsRef.current[cacheKey] ?? 0) < DASHBOARD_WARMUP_RETRY_ATTEMPTS;
-    const canDeferWarmupRender = (cacheKey: string, res: DashboardTabResponse) =>
-      (warmupRetryAttemptsRef.current[cacheKey] ?? 0) < dashboardWarmupRenderDeferAttempts(res);
     const scheduleWarmupRetry = (cacheKey: string) => {
       const attempts = warmupRetryAttemptsRef.current[cacheKey] ?? 0;
-      if (attempts >= DASHBOARD_WARMUP_RETRY_ATTEMPTS) return;
+      const slow = attempts >= DASHBOARD_WARMUP_RETRY_ATTEMPTS;
+      if (slow && tab !== "signals") return;
       warmupRetryAttemptsRef.current[cacheKey] = attempts + 1;
       if (warmupRetryTimerRef.current != null) {
         window.clearTimeout(warmupRetryTimerRef.current);
@@ -615,7 +628,7 @@ export default function DashboardView(props: Props) {
       warmupRetryTimerRef.current = window.setTimeout(() => {
         warmupRetryTimerRef.current = null;
         if (!cancelled) void load(false, true);
-      }, DASHBOARD_WARMUP_RETRY_MS);
+      }, slow ? DASHBOARD_PROFILE_REFRESH_FLOOR_SEC * 1000 : DASHBOARD_WARMUP_RETRY_MS);
     };
     const load = async (initial: boolean, force = false) => {
       const resetView = initial && lastLoadScopeRef.current[tab] !== loadScope;
@@ -645,11 +658,22 @@ export default function DashboardView(props: Props) {
         const cacheKey = tab === "signals"
           ? `${loadScope}:signals:${signalsParamsKey}:${resourceTagsSignature}:${signalExclusionsRevision}:${activeSignalSuppressionsRevision}`
           : `${loadScope}:dataplane`;
+        if (tab === "signals" && signalsRetryKey.current !== cacheKey) {
+          delete warmupRetryAttemptsRef.current[signalsRetryKey.current];
+          signalsRetryKey.current = cacheKey;
+          setTabError(null);
+          setSignalsWarmup(null);
+        }
         const cached = responseCacheRef.current[tab];
         if (!force && cached && cached.key === cacheKey && Date.now() - cached.at < DASHBOARD_LOAD_DEDUPE_MS) {
           if (!cancelled) {
             lastLoadScopeRef.current[tab] = loadScope;
-            if (tab === "signals") lastSignalsParamsRef.current = signalsParamsKey;
+            if (tab === "signals") {
+              lastSignalsParamsRef.current = signalsParamsKey;
+              const item = (cached.data as ApiDashboardSignalsResponse).item;
+              usableSignalsKey.current = item && hasTriageData(item) ? cacheKey : "";
+              setSignalsWarmup(null);
+            }
             setTabError(null);
             setTabData(cached.data);
           }
@@ -663,7 +687,7 @@ export default function DashboardView(props: Props) {
           lastSignalsParamsRef.current !== signalsParamsKey;
         if (showSignalsLoading) setSignalsLoading(true);
 
-        setTabError(null);
+        if (tab !== "signals") setTabError(null);
         let pending = loadInFlightRef.current.get(cacheKey);
         if (!pending) {
           const request = async (): Promise<DashboardTabResponse> => {
@@ -697,26 +721,48 @@ export default function DashboardView(props: Props) {
         }
         const res = await pending;
         if (!cancelled) {
+          setTabError(null);
           const needsWarmupRetry = dashboardNeedsWarmupRetry(res);
-          if (needsWarmupRetry && canDeferWarmupRender(cacheKey, res)) {
+          if (tab === "signals" && needsWarmupRetry) {
+            // Publish useful observations now, but don't cache them as a completed load.
+            const item = (res as ApiDashboardSignalsResponse).item!;
+            const useful = hasTriageData(item);
+            delete responseCacheRef.current.signals;
+            lastLoadScopeRef.current.signals = loadScope;
+            lastSignalsParamsRef.current = signalsParamsKey;
+            if (useful) {
+              usableSignalsKey.current = cacheKey;
+              setTabData(res);
+            } else if (usableSignalsKey.current !== cacheKey) {
+              setTabData(null);
+            }
+            setSignalsWarmup({ scope: loadScope, message: signalsWarmupMessage(item) });
+            scheduleWarmupRetry(cacheKey);
+            return;
+          }
+          if (needsWarmupRetry && canScheduleWarmupRetry(cacheKey)) {
             deferredWarmupRender = true;
             scheduleWarmupRetry(cacheKey);
             return;
           }
-          responseCacheRef.current[tab] = { key: cacheKey, at: Date.now(), data: res };
           lastLoadScopeRef.current[tab] = loadScope;
-          if (tab === "signals") lastSignalsParamsRef.current = signalsParamsKey;
-          setTabData(res);
-          if (needsWarmupRetry && canScheduleWarmupRetry(cacheKey)) {
-            scheduleWarmupRetry(cacheKey);
-          } else {
-            delete warmupRetryAttemptsRef.current[cacheKey];
+          if (tab === "signals") {
+            if (!res.item) throw new Error("Missing dashboard signals snapshot");
+            usableSignalsKey.current = hasTriageData((res as ApiDashboardSignalsResponse).item!) ? cacheKey : "";
+            lastSignalsParamsRef.current = signalsParamsKey;
+            setSignalsWarmup(null);
           }
+          responseCacheRef.current[tab] = { key: cacheKey, at: Date.now(), data: res };
+          setTabData(res);
+          delete warmupRetryAttemptsRef.current[cacheKey];
         }
       } catch {
         // Keep stale dashboard data visible while retries continue.
         if (!cancelled) {
-          setTabError(tab === "signals" ? "Failed to load dashboard signals." : "Failed to load dataplane statistics.");
+          if (tab === "signals") {
+            setTabError("Couldn’t update signals. Retrying automatically…");
+            scheduleWarmupRetry(signalsRetryKey.current);
+          } else setTabError("Failed to load dataplane statistics.");
         }
       } finally {
         if (!cancelled) {
@@ -735,7 +781,9 @@ export default function DashboardView(props: Props) {
         }
       };
     }
-    const id = window.setInterval(() => void load(false), effectiveDashboardRefreshSec * 1000);
+    const id = window.setInterval(() => {
+      if (tab !== "signals" || warmupRetryTimerRef.current == null) void load(false);
+    }, effectiveDashboardRefreshSec * 1000);
     return () => {
       cancelled = true;
       window.clearInterval(id);
@@ -784,6 +832,10 @@ export default function DashboardView(props: Props) {
   }, [combinedSignalFilters, signalFilters]);
 
   const retryActiveDashboardTab = () => {
+    if (activeDashboardTab === "signals") {
+      delete warmupRetryAttemptsRef.current[signalsRetryKey.current];
+      setSignalsWarmup(null);
+    }
     delete responseCacheRef.current[activeDashboardTab];
     setLoading(true);
     setRetryRevision((value) => value + 1);
@@ -873,7 +925,7 @@ export default function DashboardView(props: Props) {
         </Box>
       ) : null}
 
-      {loading && activeDashboardTab !== "history" && (
+      {loading && activeDashboardTab === "dataplane" && (
         <Box sx={{ px: 2, display: "flex", alignItems: "center", gap: 1 }}>
           <CircularProgress size={18} />
           <Typography variant="body2" color="text.secondary">
@@ -891,12 +943,17 @@ export default function DashboardView(props: Props) {
           tabIndex={0}
           sx={{ display: activeDashboardTab === "signals" ? "flex" : "none", flexDirection: "column", gap: 2 }}
         >
-          {visibleSignalsError ? (
-            <Paper variant="outlined" role="alert" sx={{ p: 2, display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-              <Typography variant="body2" color="error">{visibleSignalsError}</Typography>
-              <AppButton intent="neutral" size="small" variant="outlined" onClick={retryActiveDashboardTab}>Retry</AppButton>
-            </Paper>
-          ) : null}
+          {activeDashboardTab === "signals" && (visibleSignalsError || warmup || !visibleSignalsData?.item) && (
+            <Box role="status" aria-label="Signals loading status" sx={{ display: "flex", gap: 1, alignItems: "center" }}>
+              {health !== "unhealthy" && <CircularProgress size={16} aria-hidden="true" />}
+              <Typography variant="body2" color="text.secondary">
+                {health === "unhealthy" ? "Waiting for connection…" : visibleSignalsError || warmup?.message || "Requesting dashboard signals…"}
+              </Typography>
+            </Box>
+          )}
+          {activeDashboardTab === "signals" && !visibleSignalsData?.item && (
+            <DashboardSignalsPlaceholder metricsUsable={metricsUsable} busy={health !== "unhealthy"} />
+          )}
           {visibleSignalsData?.item ? (
             <DashboardSignalsTab
               token={props.token}

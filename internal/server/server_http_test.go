@@ -531,6 +531,30 @@ func TestResourceMapHandlerHasNoHiddenReadPaths(t *testing.T) {
 	}
 }
 
+func TestDashboardSignalsTimingOptIn(t *testing.T) {
+	_, h := newTestServer(t)
+	path := "/api/dashboard/signals"
+	plain := doReq(t, h, http.MethodGet, path, testToken, nil)
+	if plain.Header().Get("Server-Timing") != "" {
+		t.Fatal("default request emitted timings")
+	}
+	timed := doReqWithHeader(t, h, http.MethodGet, path, map[string]string{"Authorization": "Bearer " + testToken, "X-Kview-Signals-Timing": "1"}, nil)
+	if timed.Code != http.StatusOK || !bytes.Equal(plain.Body.Bytes(), timed.Body.Bytes()) {
+		t.Fatal("timing changed response")
+	}
+	values := strings.Split(timed.Header().Get("Server-Timing"), ", ")
+	names := []string{"setup", "plane", "namespaces", "nodes", "projection"}
+	if len(values) != len(names) {
+		t.Fatal(values)
+	}
+	for i, name := range names {
+		value, ok := strings.CutPrefix(values[i], name+";dur=")
+		if _, err := time.ParseDuration(value + "ms"); !ok || err != nil {
+			t.Fatal(values)
+		}
+	}
+}
+
 func TestDashboardSplitEndpointsKeepPayloadsSeparate(t *testing.T) {
 	s, h := newTestServer(t)
 	dp := s.dp.(*stubDataplane)
