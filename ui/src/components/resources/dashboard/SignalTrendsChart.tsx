@@ -4,7 +4,7 @@ import { LineChart, type LineChartProps } from "@mui/x-charts/LineChart";
 import { BarChart } from "@mui/x-charts/BarChart";
 import { useChartRootRef, useChartsLayerContainerRef, useXScale, useYScale } from "@mui/x-charts/hooks";
 import { getChartPoint, useChartsContext, type LineChartPluginSignatures } from "@mui/x-charts/internals";
-import { formatTrendLegendValue, trendLegendColorIndex, trendLegendStats } from "./signalTrendsLegend";
+import { formatTrendLegendValue, trendColorSlots, trendPalette, trendLegendStats } from "./signalTrendsLegend";
 import { isZeroTrendLine, trendFirstSeen, trendValue, type ChartLine, type TrendPoint } from "./signalTrends";
 
 import { historyDestinations, type HistoryGroup, type HistoryNavigate } from "./historyDrilldown";
@@ -133,12 +133,14 @@ export default function SignalTrendsChart({ group, onNavigate, title, lines, fro
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const [chartHighlight, setChartHighlight] = useState<{ seriesId: string } | null>(null);
   const hidden = useMemo(() => kind === "stacked-bar" ? lines.filter(line => !line.points.some(point => (trendValue(point, line.metric) ?? 0) > 0)) : preserveZero ? [] : lines.filter(isZeroTrendLine), [lines, preserveZero, kind]);
+  const visible = useMemo(() => lines.filter(line => line.points.length > 0 && !hidden.includes(line)), [lines, hidden]);
+  const [previousSlots, setSlots] = useState(() => new Map<string, number>());
+  const slots = trendColorSlots(visible.filter(line => !line.color).map(line => line.key), previousSlots);
+  if (slots !== previousSlots) setSlots(slots);
   const plotted = useMemo(() => {
-    const colors = theme.palette.mode === "dark"
-      ? ["#64b5f6", "#4db6ac", "#ffb74d", "#81c784", "#f48fb1", "#90a4ae", "#4dd0e1", "#dce775", "#ff8a65", "#a5d6a7"]
-      : ["#1976d2", "#008577", "#a86300", "#38863c", "#b33970", "#526975", "#007f93", "#747b13", "#be5128", "#527536"];
-    return lines.filter(line => line.points.length > 0 && !hidden.includes(line)).map(line => ({ ...line, color: line.color || colors[trendLegendColorIndex(line.key, colors.length)], points: chartBuckets(line.points, hours, line.metric) }));
-  }, [lines, hidden, hours, theme.palette.mode]);
+    const colors = trendPalette[theme.palette.mode];
+    return visible.map(line => ({ ...line, color: line.color || colors[slots.get(line.key)! % colors.length], points: chartBuckets(line.points, hours, line.metric) }));
+  }, [visible, slots, hours, theme.palette.mode]);
   // Removed rows do not reliably emit mouseleave/blur. Forget their selection
   // before it can revive if a later response reintroduces the same series.
   if (hoveredKey !== null && !plotted.some(line => line.key === hoveredKey)) setHoveredKey(null);
