@@ -262,6 +262,7 @@ type ClusterDashboardSignal struct {
 }
 
 type ClusterDashboardListOptions struct {
+	signalNodeKey              func(ClusterDashboardSignal) string
 	SignalsFilter              string
 	SignalsFilters             []string
 	SignalsCombined            bool

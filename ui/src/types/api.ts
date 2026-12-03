@@ -1178,6 +1178,7 @@ export type NamespaceResourceUsage = {
 // ---------------------------------------------------------------------------
 
 export type NodeSummary = {
+  uid?: string;
   name: string;
   status: string;
   roles?: string[];

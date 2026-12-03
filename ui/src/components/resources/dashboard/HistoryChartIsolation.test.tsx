@@ -155,7 +155,7 @@ it("publishes genuinely changed shared values without replacing other chart SVGs
 it.each(["context", "token"] as const)("reloads all for period changes, aggregates detail locally and clears old %s data", async field => {
   const view = render(<DashboardHistoryTab {...props} />); await flush();
   const count = fetchMock.mock.calls.length;
-  select("Detail", "Daily"); await flush(); expect(fetchMock.mock.calls).toHaveLength(count);
+  select("Detail", "3 hours"); await flush(); expect(fetchMock.mock.calls).toHaveLength(count);
   defer = true; select("Period", "7 days");
   expect(screen.getByText("Loading signal trends…")).toBeTruthy();
   expect(screen.queryByLabelText("History diagnostics")).toBeNull();

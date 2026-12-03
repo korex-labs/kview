@@ -38,12 +38,24 @@ type canonicalDashboardProjection struct {
 }
 
 func (projection canonicalDashboardProjection) dashboardSummary(limit int, opts ClusterDashboardListOptions) ClusterDashboardSignalsPanel {
+	opts.signalNodeKey = projection.signalNodeKey
 	signals := newDashboardSignalStore()
 	signals.Add(projection.items...)
 	panel := signals.Summary(limit, opts)
 	panel.Suppressed = projection.suppression
 	panel.SuppressedItems = suppressionProjectionSample(projection.suppressed)
 	return panel
+}
+
+func (projection canonicalDashboardProjection) signalNodeKey(s ClusterDashboardSignal) string {
+	kind, name := signalIdentityKind(s), signalIdentityName(s)
+	if kind == "Node" {
+		return projection.nodes[name]
+	}
+	if kind != "Pod" || s.Scope == "cluster" {
+		return ""
+	}
+	return projection.nodes[projection.placement[canonicalKey(s.Namespace, kind, name)]]
 }
 
 func canonicalKey(parts ...string) string { b, _ := json.Marshal(parts); return string(b) }
@@ -185,8 +197,12 @@ func canonicalSnapshotIdentity[I any](out *canonicalDashboardProjection, s Snaps
 			uid = ""
 		}
 		out.identities[key] = uid
-		if kind == "Node" && uid != "" {
-			out.nodes[n.String()] = localhistory.TrendNodeKey(n.String(), uid)
+		if kind == "Node" {
+			if uid == "" {
+				delete(out.nodes, n.String())
+			} else {
+				out.nodes[n.String()] = localhistory.TrendNodeKey(n.String(), uid)
+			}
 		}
 		if kind == "Pod" {
 			if f := v.FieldByName("Node"); f.IsValid() && f.Kind() == reflect.String {
@@ -419,12 +435,7 @@ func (projection canonicalDashboardProjection) historyBatch(name, epoch string) 
 		d := domain(ns, s.SignalType)
 		resource := canonicalKey(ns, signalIdentityKind(s), signalIdentityName(s))
 		uid := projection.identities[resource]
-		node := ""
-		if signalIdentityKind(s) == "Node" {
-			node = projection.nodes[signalIdentityName(s)]
-		} else {
-			node = projection.nodes[projection.placement[resource]]
-		}
+		node := projection.signalNodeKey(s)
 		if ns != "" && node == "" {
 			b.Diagnostics.Reasons["node-membership-unknown"]++
 		}

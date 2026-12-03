@@ -59,7 +59,7 @@ it.each(["favourites", "recent", "tag"] as const)("projects disabled saved %s to
   expect(screen.queryByRole("combobox", { name: "Namespace tag" })).toBeNull();
   view.rerender(<Shell favourite="synthetic-changed" />); await flush();
   expect(requests()).toHaveLength(1);
-  select("Detail", "Daily"); await flush();
+  select("Detail", "3 hours"); await flush();
   expect(requests()).toHaveLength(1);
   expect(loadUserSettings().history.contexts).toEqual(settings.history.contexts);
   cleanup(); render(<Shell />); await flush();

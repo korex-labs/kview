@@ -39,6 +39,31 @@ function line(values: Array<number | null>, key = "alpha", coverage: TrendPoint[
 function mount(lines: ChartLine[], mode: "light" | "dark" = "light") {
   return render(<ThemeProvider theme={createTheme({ palette: { mode } })}><SignalTrendsChart title="Signals" lines={lines} from={from} to={new Date(Date.parse(from) + (lines[0]?.points.length || 4) * trendHour).toISOString()} hours={1} /></ThemeProvider>);
 }
+it("keeps legend hover and focus passive, then navigates once from the keyboard menu", async () => {
+  const navigate = vi.fn();
+  const key = JSON.stringify(["worker-a", "uid-a"]);
+  const { container } = render(<SignalTrendsChart title="Nodes" group="nodes" onNavigate={navigate}
+    lines={[{ ...line([2, 1], key), label: "Worker A" }]} from={from} to={fixtureQuery.to} hours={1} />);
+  const button = screen.getByRole("button", { name: "Worker A: current actions" });
+  const path = container.querySelector(".MuiLineChart-line")!;
+  fireEvent.mouseEnter(button);
+  expect(path.getAttribute("data-highlighted")).toBe("true");
+  fireEvent.mouseLeave(button);
+  expect(path.getAttribute("data-highlighted")).not.toBe("true");
+  act(() => button.focus());
+  expect(path.getAttribute("data-highlighted")).toBe("true");
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(navigate).not.toHaveBeenCalled();
+
+  fireEvent.keyDown(button, { key: "ArrowDown" });
+  const menu = await screen.findByRole("menu", { name: "Actions for Worker A" });
+  expect(document.activeElement).toBe(within(menu).getByText("View current signals"));
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(within(menu).getByText("Open current Node (matching UID)"));
+  fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+  expect(navigate.mock.calls).toEqual([[{ resource: { kind: "Node", name: "worker-a", namespace: "", expectedUID: "uid-a" } }]]);
+  expect(screen.queryByRole("menu")).toBeNull();
+});
 it("uses real library paths with null gaps and visible isolated observations", () => {
   const { container } = mount([line([1, 2, null, 4, null, 0])]);
   const path = container.querySelector(".MuiLineChart-line")!;
@@ -474,7 +499,7 @@ it.each([3, 10, 11])("budgets the legend header and ten natural rows for %i seri
   const headerPadding = padding(table.querySelector("thead th")!);
   const rowPadding = padding(rows[0].querySelector("th")!);
   for (const cell of table.querySelectorAll("th, td")) expect(padding(cell)).toBe(rowPadding);
-  const textHeight = Number(style.lineHeight) * parseFloat(style.fontSize);
+  const textHeight = style.lineHeight.endsWith("px") ? parseFloat(style.lineHeight) : Number(style.lineHeight) * parseFloat(style.fontSize);
   expect(parseFloat(style.maxHeight)).toBe(11 * textHeight + headerPadding + 10 * rowPadding);
   expect(getComputedStyle(table.querySelector("thead")!).position).toBe("sticky");
   const label = rows[0].querySelector("th")!;

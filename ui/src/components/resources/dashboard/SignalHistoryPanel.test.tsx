@@ -250,7 +250,7 @@ it("uses period-fixed rankings in a single request and detail is display-only", 
   render(<DashboardHistoryTab {...props} />); await loaded();
   select("Signal types ranking", "Top Changes 10"); await loaded();
   expect(lastQuery().rulesMode).toBe("topChanges10"); expect(trendCalls()).toHaveLength(2);
-  select("Detail", "Daily"); expect(trendCalls()).toHaveLength(2);
+  select("Detail", "3 hours"); expect(trendCalls()).toHaveLength(2);
   select("Period", "7 days"); await loaded();
   expect(Date.parse(lastQuery().to) - Date.parse(lastQuery().from)).toBe(7 * 24 * 3600000);
   expect(trendCalls()).toHaveLength(3);

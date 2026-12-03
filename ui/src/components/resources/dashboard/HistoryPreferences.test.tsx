@@ -59,6 +59,7 @@ it("persists manual period/detail/ranking and Node UID through section back and 
   const view = render(<Shell />); await loaded();
   expect(query().nodesMode).toBe("topSignals10"); expect(calls()).toHaveLength(1);
   select("Period", "7 days"); await loaded();
+  expect(screen.getByRole("combobox", { name: "Detail" }).textContent).toBe("3 hours");
   select("Detail", "Daily"); expect(calls()).toHaveLength(2);
   select("Signal types ranking", "Top Changes 10"); await loaded();
   select("Nodes ranking", "Custom"); await loaded();

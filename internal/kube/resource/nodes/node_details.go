@@ -37,6 +37,7 @@ func GetNodeDetails(ctx context.Context, c *cluster.Clients, name string) (*dto.
 	}
 
 	summary := dto.NodeSummaryDTO{
+		UID:            string(node.UID),
 		Name:           node.Name,
 		Status:         nodeReadyStatus(node.Status.Conditions),
 		Roles:          deriveNodeRoles(node.Labels),

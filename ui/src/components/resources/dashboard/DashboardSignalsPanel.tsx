@@ -38,6 +38,7 @@ import {
   signalSeverityColor,
 } from "../../shared/signalFormat";
 import type { InspectTarget } from "./dashboardTypes";
+import { nodeFilterLabel } from "./historyDrilldown";
 import SignalFilterToolbar from "./SignalFilterToolbar";
 import type { ListResourceKey } from "../../../utils/k8sResources";
 import { useActiveContext } from "../../../activeContext";
@@ -148,6 +149,7 @@ function signalHasFocusHint(signal: DashboardSignalItem): signal is DashboardSig
 }
 
 function signalFilterLabel(filter: string): string {
+  if (filter.startsWith("node:")) return nodeFilterLabel(filter);
   if (isTagSignalFilter(filter)) return filter.slice(4);
   switch (filter) {
     case "namespace_recent:all": return "Recent: All";

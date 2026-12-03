@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it } from "vitest";
-import { effectiveHistoryNamespaceRanking, historyNamespaceRankings, normalizeHistoryContextPreferences, normalizeHistoryPreferences } from "./historyPreferences";
+import { closestHistoryHours, historyPeriod, effectiveHistoryNamespaceRanking, historyNamespaceRankings, normalizeHistoryContextPreferences, normalizeHistoryPreferences } from "./historyPreferences";
 import { addOperatorProfile, applyOperatorProfile, defaultUserSettings, exportFullProfileJSON, exportUserSettingsJSON, loadUserSettings, parseFullProfileJSON, parseUserSettingsJSON, saveUserSettings, validateUserSettings } from "./settings";
 
 afterEach(() => localStorage.clear());
@@ -20,7 +20,7 @@ it("migrates saved Top High rankings through settings and profile normalization 
   const context = { rulesMode: "topHigh10", nodesMode: "topHigh10", namespaceMode: "topHigh10", rules: ["retained"], nodes: ['["worker","uid"]'], namespaces: ["apps"], tag: "tag-a" };
   const history = { days: 30, hours: 6, contexts: { "exact context": context, other: { ...context, rulesMode: "custom", nodesMode: "topChanges10", namespaceMode: "tag" } } };
   const expected = normalizeHistoryPreferences(history);
-  expect(expected).toMatchObject({ days: 30, hours: 6, contexts: { "exact context": { ...context, rulesMode: "topSignals10", nodesMode: "topSignals10", namespaceMode: "topSignals10" }, other: history.contexts.other } });
+  expect(expected).toMatchObject({ days: 30, hours: 24, contexts: { "exact context": { ...context, rulesMode: "topSignals10", nodesMode: "topSignals10", namespaceMode: "topSignals10" }, other: history.contexts.other } });
   const raw = { ...defaultUserSettings(), history };
   expect(parseUserSettingsJSON(JSON.stringify(raw)).history).toEqual(expected);
   const profile = addOperatorProfile(defaultUserSettings(), { name: "Migrated history" });
@@ -28,6 +28,20 @@ it("migrates saved Top High rankings through settings and profile normalization 
   serialized.operatorProfiles.definitions[0].snapshot.history = history;
   const imported = parseUserSettingsJSON(JSON.stringify(serialized));
   expect(applyOperatorProfile(imported, imported.operatorProfiles.activeProfileId).history).toEqual(expected);
+});
+it.each([
+  { days: 1, options: [1, 3], fallback: 1 },
+  { days: 7, options: [3, 6, 12, 24], fallback: 6 },
+  { days: 30, options: [12, 24, 72, 120], fallback: 24 },
+  { days: 90, options: [24, 72, 120, 240], fallback: 120 },
+])("validates detail for $days days", ({ days, options, fallback }) => {
+  expect(historyPeriod(days).hours).toEqual(options);
+  for (const hours of options) expect(normalizeHistoryPreferences({ days, hours }).hours).toBe(hours);
+  for (const hours of [undefined, 0.5, "24", 999]) expect(normalizeHistoryPreferences({ days, hours }).hours).toBe(fallback);
+});
+it("preserves compatible durations and breaks a closest-duration tie toward finer detail", () => {
+  expect(closestHistoryHours(7, 24)).toBe(24);
+  expect(closestHistoryHours(7, 9)).toBe(6);
 });
 const node = '["synthetic-worker","synthetic-uid"]';
 it("defaults missing and unsupported options safely, including Node Top signals", () => {
@@ -46,7 +60,7 @@ it("preserves valid modes, explicit empty Custom, exact bounded identities and d
 });
 it("round-trips through existing settings, full backups and operator profiles without losing independent contexts or false settings", () => {
   const settings = defaultUserSettings();
-  settings.history = normalizeHistoryPreferences({ days: 30, hours: 6, contexts: {
+  settings.history = normalizeHistoryPreferences({ days: 30, hours: 72, contexts: {
     "synthetic-a": { nodesMode: "custom", nodes: [node], namespaceMode: "tag", tag: "synthetic-tag" },
     "synthetic-b": { nodesMode: "topChanges10", namespaceMode: "custom", namespaces: [] },
   } });

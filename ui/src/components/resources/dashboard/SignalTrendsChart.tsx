@@ -1,11 +1,13 @@
 import React, { useEffect, useId, useMemo, useState } from "react";
-import { Box, Typography, useTheme } from "@mui/material";
+import { Box, Menu, MenuItem, Typography, useTheme } from "@mui/material";
 import { LineChart, type LineChartProps } from "@mui/x-charts/LineChart";
 import { BarChart } from "@mui/x-charts/BarChart";
 import { useChartRootRef, useChartsLayerContainerRef, useXScale, useYScale } from "@mui/x-charts/hooks";
 import { getChartPoint, useChartsContext, type LineChartPluginSignatures } from "@mui/x-charts/internals";
 import { formatTrendLegendValue, trendLegendColorIndex, trendLegendStats } from "./signalTrendsLegend";
 import { isZeroTrendLine, trendFirstSeen, trendValue, type ChartLine, type TrendPoint } from "./signalTrends";
+
+import { historyDestinations, type HistoryGroup, type HistoryNavigate } from "./historyDrilldown";
 
 function metricCoverage(point: TrendPoint, metric: ChartLine["metric"]) {
   return (metric === "changes" ? point.changesCoverage : point.coverage) || "unknown";
@@ -122,9 +124,11 @@ const legendLineHeight = 1.5;
 const legendCellPaddingY = 0.25;
 
 export type TrendChartKind = "line" | "stacked-area" | "stacked-bar";
-export default function SignalTrendsChart({ title, lines, from, to, hours, preserveZero = false, kind = "line", emptyText }: { emptyText?: string; title: string; lines: ChartLine[]; from: string; to: string; hours: number; preserveZero?: boolean; kind?: TrendChartKind }) {
+export default function SignalTrendsChart({ group, onNavigate, title, lines, from, to, hours, preserveZero = false, kind = "line", emptyText }: { onNavigate?: HistoryNavigate; group?: HistoryGroup; emptyText?: string; title: string; lines: ChartLine[]; from: string; to: string; hours: number; preserveZero?: boolean; kind?: TrendChartKind }) {
   const theme = useTheme();
   const chartId = useId();
+  const menuId = useId();
+  const [menu, setMenu] = useState<{ key: string; anchor: HTMLElement } | null>(null);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const [chartHighlight, setChartHighlight] = useState<{ seriesId: string } | null>(null);
@@ -144,6 +148,9 @@ export default function SignalTrendsChart({ title, lines, from, to, hours, prese
   const highlightedKey = plotted.some(line => line.key === candidateKey) ? candidateKey : null;
   const highlightedItem = useMemo(() => highlightedKey === null ? null : { seriesId: highlightedKey }, [highlightedKey]);
   const legend = useMemo(() => plotted.map(line => ({ ...line, stats: trendLegendStats(line) })), [plotted]);
+  const selected = menu && legend.find(line => line.key === menu.key);
+  if (menu && !selected) setMenu(null);
+  const destination = selected && group && historyDestinations(group, selected.key);
   // The validated wire contract aligns all series to the same hourly window.
   const timestamps = useMemo(() => plotted[0]?.points.map(point => new Date(point.at)) || [], [plotted]);
   const series = useMemo(() => plotted.map(line => ({
@@ -199,17 +206,32 @@ export default function SignalTrendsChart({ title, lines, from, to, hours, prese
         <Box component="thead" sx={{ position: "sticky", top: 0, bgcolor: "background.paper", zIndex: 1, color: "text.secondary" }}>
           <tr><th scope="col">Series</th>{["Min", "Avg", "Max", "Last"].map(label => <th key={label} scope="col">{label}</th>)}</tr>
         </Box>
-        <tbody>{legend.map((line, i) => <Box component="tr" key={line.key} tabIndex={0} aria-label={line.label} data-legend-series={line.key}
+        <tbody>{legend.map((line, i) => <Box component="tr" key={line.key} tabIndex={group && onNavigate ? undefined : 0} aria-label={line.label} data-legend-series={line.key}
           onMouseEnter={() => setHoveredKey(line.key)} onMouseLeave={() => setHoveredKey(null)}
           onFocus={() => setFocusedKey(line.key)} onBlur={() => setFocusedKey(null)}
           sx={{ bgcolor: highlightedKey === line.key ? "action.selected" : undefined, color: "text.primary", opacity: highlightedKey !== null && highlightedKey !== line.key ? 0.55 : 1, "&:focus-visible": { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 } }}>
           <th scope="row" title={line.label}><Box component="span" sx={{ display: "flex", alignItems: "center", gap: 0.75, fontWeight: highlightedKey === line.key ? 700 : 400 }}>
             <Box component="span" aria-hidden="true" sx={{ width: 18, flexShrink: 0, borderTop: `2px ${i >= 10 ? "dashed" : "solid"} ${line.color}` }} />
-            <Box component="span" sx={{ maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{line.label}</Box>
+            {group && onNavigate ? <Box component="button" type="button" aria-label={`${line.label}: current actions`} aria-haspopup="menu"
+              aria-expanded={menu?.key === line.key} aria-controls={menu?.key === line.key ? menuId : undefined}
+              onClick={event => setMenu({ key: line.key, anchor: event.currentTarget })}
+              onKeyDown={event => {
+                if (event.key !== "ArrowDown") return;
+                event.preventDefault();
+                setMenu({ key: line.key, anchor: event.currentTarget });
+              }}
+              sx={{ font: "inherit", color: "inherit", background: "none", border: 0, p: 0, cursor: "pointer", maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis", textDecoration: "underline" }}>{line.label}</Box> : <Box component="span" sx={{ maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{line.label}</Box>}
           </Box></th>
           {(["min", "avg", "max", "last"] as const).map(stat => <td key={stat}>{formatTrendLegendValue(line.stats[stat])}</td>)}
         </Box>)}</tbody>
       </Box>
     </Box>
+    {menu && selected && destination && onNavigate && <Menu open anchorEl={menu.anchor} onClose={() => setMenu(null)}
+      slotProps={{ list: { id: menuId, "aria-label": `Actions for ${selected.label}` } }}>
+      <MenuItem onClick={() => { setMenu(null); onNavigate({ filter: destination.filter }); }}>View current signals</MenuItem>
+      {destination.resource && <MenuItem onClick={() => { setMenu(null); onNavigate({ resource: destination.resource! }); }}>
+        {destination.resource.kind === "Node" ? "Open current Node (matching UID)" : "Open current Namespace by name"}
+      </MenuItem>}
+    </Menu>}
   </Box>;
 }

@@ -70,7 +70,15 @@ and saved operator profiles; they do not enable history collection or consent.
 ### Signal trends
 
 - **Period** selects 24 hours, 7 days, 30 days or 90 days, including the current
-  incomplete UTC hour. **Detail** selects hourly, six-hour or daily intervals.
+  incomplete UTC hour. **Detail** groups the same hourly observations into
+  intervals. The choices depend on the period:
+  - **24 hours:** 1 or 3 hours.
+  - **7 days:** 3, 6 or 12 hours, or 1 day.
+  - **30 days:** 12 hours, or 1, 3 or 5 days.
+  - **90 days:** 1, 3, 5 or 10 days.
+
+  When switching periods, History keeps your interval if available; otherwise
+  it picks the nearest duration (the finer interval in a tie).
   Severity stacks active High, Medium and Low as areas: the upper boundary shows
   their total, or the known subtotal when coverage is incomplete. Risk colors
   and stack order stay High, Medium, Low.
@@ -143,6 +151,12 @@ and saved operator profiles; they do not enable history collection or consent.
   unknown rather than an earlier known value. Severity statistics describe each
   layer, not cumulative stack heights. Hover or keyboard-focus a legend row to
   emphasize its series, including coincident lines, without changing the data.
+  Activate the series label to open its actions. **View current signals** opens
+  the Signals dashboard filtered to that severity, signal type, namespace or
+  node. Results are current, not a reconstruction of the plotted interval;
+  an empty list can be correct. Select the **History** tab to return. Node rows
+  also let you inspect the node with the recorded UID, not a same-name
+  replacement. Namespace rows can open the current namespace by name.
   Up to ten series fit without vertical scrolling; larger Custom or Tag legends
   scroll within the same bounded area. Shorter legends use only the space needed.
 - Hover a chart or focus it and use <kbd>ArrowLeft</kbd>/<kbd>ArrowRight</kbd>

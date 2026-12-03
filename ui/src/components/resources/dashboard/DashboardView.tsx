@@ -1,5 +1,6 @@
 import { selectDashboardSignalFilter, normalizeSignalFilters } from "../../../dashboardSignalFilters";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import type { HistoryNavigate } from "./historyDrilldown";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
   CircularProgress,
@@ -236,6 +237,7 @@ function DashboardInspectDrawers({
         podName={target?.kind === "Pod" ? name : null}
       />
       <NodeDrawer
+        expectedUID={target?.expectedUID}
         open={open && target?.kind === "Node"}
         onClose={onClose}
         token={token}
@@ -408,6 +410,33 @@ export default function DashboardView(props: Props) {
   const [acceptedFacetKey, setAcceptedFacetKey] = useState("");
   const deferredSignalsQuery = useDeferredValue(signalsQuery);
   const dashboardDataScope = `${activeContext || ""}:${props.token}`;
+  const [historyOrigin, setHistoryOrigin] = useState<{ scope: string; filters: string[]; query: string; page: number; viewId: string } | null>(null);
+  const [historyResource, setHistoryResource] = useState<{ scope: string; target: InspectTarget } | null>(null);
+  const restoreSignalSelection = () => {
+    if (!historyOrigin) return;
+    setSignalFilters(historyOrigin.filters);
+    setSignalsQuery(historyOrigin.query);
+    setSignalsPage(historyOrigin.page);
+    setActiveDashboardSavedViewId(historyOrigin.viewId);
+    setHistoryOrigin(null);
+  };
+  if (historyOrigin && historyOrigin.scope !== dashboardDataScope) restoreSignalSelection();
+  if (historyResource && historyResource.scope !== dashboardDataScope) setHistoryResource(null);
+  const navigateFromHistory = useCallback<HistoryNavigate>(destination => {
+    if ("resource" in destination) {
+      setHistoryResource({ scope: dashboardDataScope, target: destination.resource });
+      return;
+    }
+    setHistoryOrigin({ scope: dashboardDataScope, filters: signalFilters, query: signalsQuery, page: signalsPage, viewId: activeDashboardSavedViewId });
+    setSignalsData(null);
+    setSignalsPage(0);
+    setSignalsQuery("");
+    setActiveDashboardSavedViewId("");
+    setSignalFilters([destination.filter]);
+    setActiveDashboardTab("signals");
+    persistDashboardTab("signals");
+    document.getElementById("dashboard-tab-signals")?.focus();
+  }, [dashboardDataScope, signalFilters, signalsQuery, signalsPage, activeDashboardSavedViewId]);
   const visibleSignalsData = signalsDataScope === dashboardDataScope ? signalsData : null;
   const visibleDataplaneData = dataplaneDataScope === dashboardDataScope ? dataplaneData : null;
   const visibleSignalsError = signalsError?.scope === dashboardDataScope ? signalsError.message : "";
@@ -802,6 +831,7 @@ export default function DashboardView(props: Props) {
       <Tabs
         value={activeDashboardTab}
         onChange={(_, value: DashboardTab) => {
+          if (value === "history") restoreSignalSelection();
           setActiveDashboardTab(value);
           persistDashboardTab(value);
         }}
@@ -816,6 +846,7 @@ export default function DashboardView(props: Props) {
 
       {activeDashboardTab === "signals" ? (
         <Box sx={{ px: 2, display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+
           <SavedViewPicker
           savedViews={savedViews}
           selectedSavedViewId={activeDashboardProfile ? activeDashboardSavedViewId : ""}
@@ -919,13 +950,13 @@ export default function DashboardView(props: Props) {
       <Box id="dashboard-panel-history" role="tabpanel" aria-labelledby="dashboard-tab-history"
         hidden={activeDashboardTab !== "history"} tabIndex={0}
         sx={{ px: 2, display: activeDashboardTab === "history" ? "block" : "none" }}>
-        <DashboardHistoryTab token={props.token} context={activeContext} active={activeDashboardTab === "history"} {...props.historySelection} />
+        <DashboardHistoryTab onNavigate={navigateFromHistory} token={props.token} context={activeContext} active={activeDashboardTab === "history"} {...props.historySelection} />
       </Box>
 
       <DashboardInspectDrawers
         token={props.token}
-        target={inspectTarget}
-        onClose={() => setInspectTarget(null)}
+        target={historyResource?.scope === dashboardDataScope ? historyResource.target : inspectTarget}
+        onClose={() => { setHistoryResource(null); setInspectTarget(null); }}
         onNavigate={props.onNavigate}
       />
       <Dialog open={dashboardProfileDialogOpen} onClose={closeDashboardProfileDialog} fullWidth maxWidth="xs">

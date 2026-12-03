@@ -1361,6 +1361,9 @@ func dashboardSignalMatchesFilter(f ClusterDashboardSignal, id string, opts Clus
 		return f.Kind == value
 	case "signal":
 		return f.SignalType == value
+	case "node":
+		key, err := url.PathUnescape(value)
+		return err == nil && key != "" && opts.signalNodeKey != nil && opts.signalNodeKey(f) == key
 	case "namespace":
 		return f.Namespace == value
 	case "tag":

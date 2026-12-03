@@ -47,11 +47,23 @@ export function normalizeHistoryContextPreferences(input?: unknown): HistoryCont
     tag: identity(raw.tag) ? raw.tag : "",
   };
 }
+export const historyPeriods = [
+  { days: 1, hours: [1, 3], defaultHours: 1 },
+  { days: 7, hours: [3, 6, 12, 24], defaultHours: 6 },
+  { days: 30, hours: [12, 24, 72, 120], defaultHours: 24 },
+  { days: 90, hours: [24, 72, 120, 240], defaultHours: 120 },
+];
+export const historyPeriod = (days: unknown) => historyPeriods.find(period => period.days === days) ?? historyPeriods[0];
+export function closestHistoryHours(days: number, previous: number) {
+  // Options are ascending: an equal distance keeps the finer bucket.
+  return historyPeriod(days).hours.reduce((best, hours) => Math.abs(hours - previous) < Math.abs(best - previous) ? hours : best);
+}
 export function normalizeHistoryPreferences(input?: unknown): HistoryPreferences {
   const raw = record(input);
+  const period = historyPeriod(raw.days);
   return {
-    days: [1, 7, 30, 90].includes(raw.days as number) ? raw.days as number : 1,
-    hours: [1, 6, 24].includes(raw.hours as number) ? raw.hours as number : 1,
+    days: period.days,
+    hours: typeof raw.hours === "number" && period.hours.includes(raw.hours) ? raw.hours : period.defaultHours,
     contexts: Object.fromEntries(Object.entries(record(raw.contexts)).filter(([key]) => identity(key)).map(([key, value]) => [key, normalizeHistoryContextPreferences(value)])),
   };
 }

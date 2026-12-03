@@ -5,6 +5,17 @@ import { chartBuckets } from "./SignalTrendsChart";
 import { fixtureQuery as q, carriedTrendFixture, trendFixture } from "./signalTrends.testFixtures";
 
 describe("bounded retained signal trends", () => {
+  it("keeps the trailing hourly observations in a ten-day detail bucket", () => {
+    const base = trendFixture(q).severity[0].points[0];
+    const points = Array.from({ length: 242 }, (_, hour) => ({ ...base,
+      at: new Date(Date.parse(base.at) + hour * 3600000).toISOString(),
+      counts: { high: hour, medium: 0, low: 0, changes: 1 }, confirmedChanges: 1,
+    }));
+    const buckets = chartBuckets(points, 240);
+    expect(buckets).toHaveLength(2);
+    expect(buckets[0]).toMatchObject({ at: points[0].at, counts: { high: 239 }, confirmedChanges: 240 });
+    expect(buckets[1]).toMatchObject({ at: points[240].at, counts: { high: 241 }, confirmedChanges: 2 });
+  });
   it("reports a safe field reason without echoing response identifiers", () => {
     const data = trendFixture(q);
     data.context = "synthetic-private-context";

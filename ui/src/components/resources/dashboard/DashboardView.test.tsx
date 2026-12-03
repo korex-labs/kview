@@ -10,6 +10,7 @@ import { notifyStatus } from "../../../connectionState";
 import { UserSettingsProvider } from "../../../settingsContext";
 import type { ApiDashboardClusterResponse } from "../../../types/api";
 import { dispatchSignalSuppressionsChanged } from "../../../signalSuppressions";
+import { queryFromTrendURL, trendFixture } from "./signalTrends.testFixtures";
 import { trendWindow } from "./signalTrends";
 
 const themeCss = readFileSync("src/styles/theme.css", "utf8");
@@ -238,6 +239,48 @@ afterEach(() => {
 });
 
 describe("DashboardView warmup loading", () => {
+  it.each([
+    ["High", "high"],
+    ["Pending pods", "signal:synthetic_rule"],
+    ["synthetic-apps", "namespace:synthetic-apps"],
+    ["synthetic-worker", `node:${encodeURIComponent('["synthetic-worker","synthetic-uid"]')}`],
+  ])("drills from %s into current Signals and restores the previous search on Back", async (label, filter) => {
+    apiGet.mockImplementation(async (path: string, _token: string, context: string) => {
+      if (path.startsWith("/api/history/signal-trends?")) return trendFixture(queryFromTrendURL(path, context));
+      if (path === "/api/history/inventory") return { context, rules: [], nodes: [], namespaces: [], truncated: false };
+      if (path === "/api/dataplane/signals/catalog") return { active: context, items: [{ type: "synthetic_rule", label: "Pending pods" }] };
+      return readyDashboardResponse();
+    });
+    sessionStorage.setItem("kview:savedResourceView:pending", JSON.stringify({
+      id: "origin-view", name: "Pod signals", viewType: "dashboard", context: "synthetic-context", resource: "pods",
+      namespace: "", filter: "", sortModel: [], columnVisibilityModel: {}, columnWidths: {},
+      dashboardSnapshot: { signalFilter: "kind:Pod", signalFilters: ["kind:Pod"], signalsQuery: "", signalsSort: "last_seen_desc", signalsRowsPerPage: 25 },
+    }));
+    const requests = () => apiGet.mock.calls.filter(([path]) => path.startsWith("/api/dashboard/signals?"))
+      .map(([path]) => new URL(path, "http://localhost").searchParams);
+    renderDashboard("synthetic-context");
+    fireEvent.change(await screen.findByLabelText("Dashboard query"), { target: { value: "previous search" } });
+    await waitFor(() => expect(requests().pop()?.get("signalsQ")).toBe("previous search"));
+    const previous = requests().pop()!;
+    expect(previous.get("signalsFilter")).toBe("kind:Pod");
+    const origin = previous.toString();
+    const before = requests().length;
+    const history = screen.getByRole("tab", { name: "History" });
+    const signals = screen.getByRole("tab", { name: "Signals" });
+    fireEvent.click(history);
+    fireEvent.click(await screen.findByLabelText(`${label}: current actions`));
+    fireEvent.click(screen.getByRole("menuitem", { name: "View current signals" }));
+    await waitFor(() => expect(requests().slice(before).map(p => [p.get("signalsFilter"), p.get("signalsQ"), p.get("signalsOffset")]))
+      .toEqual([[filter, "", "0"]]));
+    expect(signals.getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByRole("button", { name: "Back to History" })).toBeNull();
+    fireEvent.click(history);
+    expect(history.getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(signals);
+    await waitFor(() => expect(requests().pop()?.toString()).toBe(origin));
+    expect((screen.getByLabelText("Dashboard query") as HTMLInputElement).value).toBe("previous search");
+    expect(screen.queryByRole("button", { name: "Back to History" })).toBeNull();
+  });
   it("keeps real history independent of live dashboard polling and binds requests to context", async () => {
     localStorage.setItem("kview:dashboardTab:v1", "history");
     apiGet.mockImplementation((path: string, _token: string, context: string) => {
