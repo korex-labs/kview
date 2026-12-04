@@ -15,12 +15,14 @@ import {
   ListItemText,
   Divider,
   Autocomplete,
+  useTheme,
 } from "@mui/material";
 import HistoryIcon from "@mui/icons-material/History";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import KeyboardArrowRightIcon from "@mui/icons-material/KeyboardArrowRight";
 import StarIcon from "@mui/icons-material/Star";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
+import { namespacePopupWidth } from "../theme/namespacePopupWidth";
 import { sortNamespaces, type Section } from "../state";
 import ResourceIcon from "./icons/resources/ResourceIcon";
 import { getResourceIcon, getResourceLabel, isClusterScopedSection, sidebarGroups } from "../utils/k8sResources";
@@ -69,6 +71,8 @@ export default function Sidebar(props: Props) {
   const isClusterScoped = isClusterScopedSection(props.section);
   const currentVersion = props.buildVersion || "dev";
 
+  const { typography } = useTheme();
+  const popupWidth = useMemo(() => namespacePopupWidth(props.namespaces, typography.fontFamily, 76, sideRailWidth - 32), [props.namespaces, typography.fontFamily]);
   const favSet = useMemo(() => new Set(props.favourites), [props.favourites]);
 
   const sortedNamespaces = useMemo(() => {
@@ -174,6 +178,9 @@ export default function Sidebar(props: Props) {
               freeSolo={props.namespaceInventoryUnavailable}
               onOpen={props.onOpenNamespaceSelector}
               size="small"
+              slotProps={{ popper: { placement: "bottom-start", style: {
+                width: popupWidth, maxWidth: "calc(100vw - 32px)",
+              } } }}
               options={sortedNamespaces}
               value={props.namespace || null}
               inputValue={nsInput}
@@ -184,7 +191,7 @@ export default function Sidebar(props: Props) {
                 const isFav = favSet.has(option);
                 return (
                   <li {...optionProps} key={option} style={{ display: "flex", alignItems: "center" }}>
-                    <Box sx={{ flexGrow: 1 }}>{option}</Box>
+                    <Box sx={{ flex: "1 1 auto", minWidth: 0, overflowWrap: "anywhere" }}>{option}</Box>
                     <AppIconButton
                       tooltip={isFav ? `Remove ${option} from favourites` : `Add ${option} to favourites`}
                       label={isFav ? `Remove ${option} from favourites` : `Add ${option} to favourites`}

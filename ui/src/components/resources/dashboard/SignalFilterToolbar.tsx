@@ -15,6 +15,7 @@ import CheckBoxOutlineBlankIcon from "@mui/icons-material/CheckBoxOutlineBlank";
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import type { DashboardSignalFilter } from "../../../types/api";
 import { getDashboardSignalFilterCategoryPolicy } from "../../../utils/k8sResources";
+import { namespacePopupWidth } from "../../../theme/namespacePopupWidth";
 import ScopedCountChip from "../../shared/ScopedCountChip";
 
 type Option = Omit<DashboardSignalFilter, "count"> & { count?: number; group: string; sections: string[] };
@@ -84,7 +85,8 @@ function tone(option: Option) {
 
 export default function SignalFilterToolbar(props: Props) {
   const { selected, combined, onSelect, query, onQuery } = props;
-  const narrow = useMediaQuery(useTheme().breakpoints.down("md"));
+  const theme = useTheme();
+  const narrow = useMediaQuery(theme.breakpoints.down("md"));
   const [menu, setMenu] = useState<{ name: string; anchor: HTMLElement } | null>(null);
   const [search, setSearch] = useState("");
   const popupId = useId();
@@ -95,6 +97,8 @@ export default function SignalFilterToolbar(props: Props) {
   if (menu && !menuOptions.length) setMenu(null);
   const matches = menuOptions.filter(f => [f.label, ...f.sections].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
 
+  const isNamespaceMenu = menu?.name === "Namespace" || menu?.name === "Filters";
+  const popupWidth = isNamespaceMenu ? namespacePopupWidth(menuOptions.map(f => f.label), theme.typography.fontFamily, combined ? 148 : 124, 310) : 310;
   const firstNamespace = matches.find(option => option.group === "Namespace");
 
   function chooser(name: string) {
@@ -126,7 +130,7 @@ export default function SignalFilterToolbar(props: Props) {
     {(narrow ? ["Filters"] : [...groups.slice(1), "More filters"]).map(chooser)}
     <Popover open={Boolean(menu)} anchorEl={menu?.anchor} onClose={() => setMenu(null)}
       anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
-      slotProps={{ paper: { id: popupId, role: "dialog", "aria-label": menu?.name, sx: { p: 1, width: 310, maxWidth: "calc(100vw - 32px)", maxHeight: "min(65vh, 440px)", overflowY: "auto" } } }}>
+      slotProps={{ paper: { id: popupId, role: "dialog", "aria-label": menu?.name, sx: { p: 1, width: popupWidth, maxWidth: "calc(100vw - 32px)", maxHeight: "min(65vh, 440px)", overflowY: "auto" } } }}>
       {menu && <>
         {(menuOptions.length > 7 || search) && <TextField size="small" fullWidth label={`Search ${menu.name.toLowerCase()}`} value={search} onChange={e => setSearch(e.target.value)} />}
         {matches.map(f => {
