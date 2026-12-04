@@ -3,6 +3,61 @@
 Release notes for kview are kept in this file. The format is newest first, with
 each release summarizing user-facing changes from the previous tag.
 
+## v5.20.0 - 2026-12-04
+
+- Expanded resource inspection with read-only Storage Classes, Volume Attachments,
+  Pod Disruption Budgets, API Services, and admission webhook configurations.
+  Follow links from Pods to claims, volumes, priority classes, and matching
+  disruption budgets, or from Ingresses to their explicit Ingress Class.
+  Related drawers preserve the return path to the original object and tab.
+- Added Service endpoint inspection with backend addresses and ports, independent
+  readiness, serving, and termination conditions, and links to reported Nodes and
+  Pod targets. Partial results and unavailable EndpointSlice coverage remain
+  distinct from a complete, empty endpoint list. Added native API support for
+  the new resource inspection workflows.
+- Added confirmed bulk actions for up to 50 explicitly selected resources in one
+  context: delete on supported lists, rollout restart and scale on supported
+  workloads, and suspend or resume CronJob schedules. Object identity guards
+  protect against same-name replacements; results report success or failure per
+  object, and read-only mode blocks changes.
+- Expanded **Dashboard → History** with separate chart type and filter controls,
+  severity change bars, multi-tag Node and Namespace filters, and distinct,
+  stable series colors. Period-aware detail includes retained 15-minute trends
+  for the last day; legend actions open current matching signals and related
+  resources without presenting them as historical snapshots.
+- Simplified History setup to one off-by-default **Record signal history** switch.
+  Existing settings migrate with recording enabled only where both former
+  switches were effectively on. Added **Retained size (MiB)** per context,
+  defaulting to 256 MiB, alongside 30- or 90-day retention; the first limit reached
+  removes older hours while preserving the newest available history.
+- Reduced History storage and long-range query memory use, compacted stored
+  signal state, and improved diagnostics for rejected writes. Missing evidence
+  stays unknown, and the retained-payload limit does not imply a matching
+  physical database file size.
+- Made Dashboard totals and signals available progressively during startup cache
+  restoration, with partial coverage shown explicitly. Deferred speculative
+  background reads while saved snapshots load to reduce competing startup work.
+- Replaced crowded Dashboard signal chips with compact, searchable filter menus
+  and contextual counts across pages. Improved the displayed latest known signal
+  verification time, namespace dropdown sizing, shared dropdowns, and scrollbars.
+- Tightened signal evidence: HPA upper-limit warnings require controller-reported
+  scaling limits, and endpoint warnings distinguish absent endpoints from all
+  endpoints being unready. Ingress routes sharing an affected backend are grouped
+  together, reducing duplicate noise.
+- Added **Schedule overdue** evidence for CronJobs with an active Job extending
+  past a later scheduled time, with schedule timing and links to verified Job or
+  Pod maps. Overdue evidence indicates possible overlap, not proof of a skipped
+  run. Job **Failed attempts** now distinguishes failed Pods from a terminally
+  failed Job, including while a Job is still running.
+- Fixed Helm resource navigation to offer supported drawers only and preserved
+  the active map theme after upgrading React Flow. Refreshed Kubernetes,
+  frontend runtime and tooling, and GitHub Actions dependencies, including
+  security-analysis infrastructure, and restored project checks.
+- Expanded regression coverage for resource inspection, bulk actions, CronJob
+  evidence, signal filters, startup restoration, and History migration,
+  retention, and long-range queries. Updated in-app Help and engineering
+  documentation, retired iteration plans, and focused the roadmap on open work.
+
 ## v5.19.0 - 2026-11-22
 
 - Added opt-in **Dashboard → History** with Severity, Signal types, Nodes, and
