@@ -59,7 +59,10 @@ func (s *Server) readPDBs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for key, values := range q {
-		if len(values) != 1 || !(key == "namespace" || key == "pod" && name == "" && len(validation.IsDNS1123Subdomain(pod)) == 0 || key == "uid" && pod != "" && uid != "" && strings.TrimSpace(uid) == uid && len(uid) <= 128) {
+		allowed := key == "namespace" ||
+			key == "pod" && name == "" && len(validation.IsDNS1123Subdomain(pod)) == 0 ||
+			key == "uid" && pod != "" && uid != "" && strings.TrimSpace(uid) == uid && len(uid) <= 128
+		if len(values) != 1 || !allowed {
 			writeErrorResponse(w, 400, "invalid disruption budget query")
 			return
 		}

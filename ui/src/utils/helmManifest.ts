@@ -127,7 +127,6 @@ const kindToNavKey: Record<string, string> = {
   Namespace: "namespaces",
   Node: "nodes",
   Pod: "pods",
-  ReplicaSet: "replicasets",
 };
 
 /**

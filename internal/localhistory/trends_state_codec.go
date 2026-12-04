@@ -45,7 +45,7 @@ func packDomain(d TrendDomain, b *TrendBatch) storedDomain {
 		w.CommonPolicy = true
 		w.BaselinePolicy = ""
 	}
-	if !d.ObservedAt.IsZero() && d.ObservedAt == b.At {
+	if !d.ObservedAt.IsZero() && d.ObservedAt.Equal(b.At) && d.ObservedAt.Location() == b.At.Location() {
 		w.BatchClock = true
 		w.ObservedAt = time.Time{}
 	}

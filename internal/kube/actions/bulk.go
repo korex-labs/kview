@@ -2,9 +2,10 @@ package actions
 
 import (
 	"fmt"
-	pathvalidation "k8s.io/apimachinery/pkg/api/validation/path"
-	"k8s.io/apimachinery/pkg/util/validation"
 	"strings"
+
+	"k8s.io/apimachinery/pkg/api/validate/content"
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 type BulkTarget struct {
@@ -93,7 +94,9 @@ func (r *ActionRegistry) PrepareBulk(b BulkRequest) (ActionHandler, []ActionRequ
 	}
 	base := ActionRequest{Action: b.Action, Group: b.Group, Resource: b.Resource, APIVersion: b.APIVersion, Params: b.Params}
 	for k := range b.Params {
-		if !(a.operation == "delete" && (k == "force" || k == "propagationPolicy") || a.operation == "scale" && k == "replicas" || a.operation == "suspend" && k == "suspend") {
+		allowed := a.operation == "delete" && (k == "force" || k == "propagationPolicy") ||
+			a.operation == "scale" && k == "replicas" || a.operation == "suspend" && k == "suspend"
+		if !allowed {
 			return nil, nil, fmt.Errorf("unsupported parameter %q", k)
 		}
 	}
@@ -114,7 +117,7 @@ func (r *ActionRegistry) PrepareBulk(b BulkRequest) (ActionHandler, []ActionRequ
 	seen := make(map[[2]string]bool)
 	reqs := make([]ActionRequest, 0, len(b.Targets))
 	for i, t := range b.Targets {
-		if strings.TrimSpace(t.UID) == "" || strings.TrimSpace(t.UID) != t.UID || t.Name == "" || t.Name != strings.TrimSpace(t.Name) || len(pathvalidation.IsValidPathSegmentName(t.Name)) != 0 {
+		if strings.TrimSpace(t.UID) == "" || strings.TrimSpace(t.UID) != t.UID || t.Name == "" || t.Name != strings.TrimSpace(t.Name) || len(content.IsPathSegmentName(t.Name)) != 0 {
 			return nil, nil, fmt.Errorf("targets[%d]: invalid name or uid", i)
 		}
 		if (a.clusterScoped && t.Namespace != "") || (!a.clusterScoped && len(validation.IsDNS1123Label(t.Namespace)) != 0) {

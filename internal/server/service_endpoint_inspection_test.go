@@ -28,16 +28,22 @@ func TestServiceEndpointInspection(t *testing.T) {
 				}
 				switch r.URL.Path {
 				case "/api/v1/namespaces/apps/services/api":
-					fmt.Fprint(w, `{"apiVersion":"v1","kind":"Service","metadata":{"namespace":"apps","name":"api"},"spec":{"ports":[{"port":80}]}}`)
+					if _, err := fmt.Fprint(w, `{"apiVersion":"v1","kind":"Service","metadata":{"namespace":"apps","name":"api"},"spec":{"ports":[{"port":80}]}}`); err != nil {
+						t.Error(err)
+					}
 				case "/apis/discovery.k8s.io/v1/namespaces/apps/endpointslices":
 					if r.URL.Query().Get("labelSelector") != "kubernetes.io/service-name=api" {
 						t.Error("wrong service selector")
 					}
 					w.WriteHeader(tc.status)
 					if tc.status == 200 {
-						fmt.Fprintf(w, `{"apiVersion":"discovery.k8s.io/v1","kind":"EndpointSliceList","items":%s}`, tc.items)
+						if _, err := fmt.Fprintf(w, `{"apiVersion":"discovery.k8s.io/v1","kind":"EndpointSliceList","items":%s}`, tc.items); err != nil {
+							t.Error(err)
+						}
 					} else {
-						fmt.Fprintf(w, `{"apiVersion":"v1","kind":"Status","code":%d}`, tc.status)
+						if _, err := fmt.Fprintf(w, `{"apiVersion":"v1","kind":"Status","code":%d}`, tc.status); err != nil {
+							t.Error(err)
+						}
 					}
 				default:
 					t.Errorf("unexpected upstream read: %s", r.URL)
