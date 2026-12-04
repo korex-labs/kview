@@ -1,5 +1,5 @@
+import DenseSelectField from "../shared/DenseSelectField";
 import { useStatisticsConsent, setStatisticsConsent } from "../../installationStatistics";
-import { denseSelectMenuProps } from "./shared/denseSelectMenuProps";
 import { overflowOnlyTabsProps } from "../../theme/tabTokens";
 import HistorySettings from "./HistorySettings";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -1358,12 +1358,9 @@ export default function SettingsView({
         />
         <SettingGrid variant="auto">
           <SettingField label="Context scope">
-            <TextField
-              select
-              size="small"
+            <DenseSelectField
               fullWidth
               value={rule.context || "__all"}
-              slotProps={{ select: { MenuProps: denseSelectMenuProps } }}
               onChange={(e) => setRule(index, { context: e.target.value === "__all" ? "" : e.target.value })}
             >
               <MenuItem value="__all">All contexts</MenuItem>
@@ -1372,15 +1369,12 @@ export default function SettingsView({
                   {ctx}
                 </MenuItem>
               ))}
-            </TextField>
+            </DenseSelectField>
           </SettingField>
           <SettingField label="Cluster scope">
-            <TextField
-              select
-              size="small"
+            <DenseSelectField
               fullWidth
               value={rule.scope}
-              slotProps={{ select: { MenuProps: denseSelectMenuProps } }}
               onChange={(e) => {
                 const scope = e.target.value as SettingsScopeMode;
                 const allowed = new Set(smartFilterResourceKeysForScope(scope));
@@ -1393,18 +1387,15 @@ export default function SettingsView({
               <MenuItem value="all">All</MenuItem>
               <MenuItem value="cluster">Cluster-scoped lists</MenuItem>
               <MenuItem value="namespace">Namespace-scoped lists</MenuItem>
-            </TextField>
+            </DenseSelectField>
           </SettingField>
           <SettingField
             label="Namespace"
             hint={rule.scope === "namespace" ? "Leave as Any namespace for all namespace-scoped lists." : "Only used for namespace-scoped rules."}
           >
-            <TextField
-              select
-              size="small"
+            <DenseSelectField
               fullWidth
               value={rule.namespace || "__any"}
-              slotProps={{ select: { MenuProps: denseSelectMenuProps } }}
               onChange={(e) => setRule(index, { namespace: e.target.value === "__any" ? "" : e.target.value })}
               disabled={rule.scope !== "namespace"}
             >
@@ -1414,20 +1405,17 @@ export default function SettingsView({
                   {ns}
                 </MenuItem>
               ))}
-            </TextField>
+            </DenseSelectField>
           </SettingField>
           <SettingField label="Resource scope">
-            <TextField
-              select
-              size="small"
+            <DenseSelectField
               fullWidth
               value={rule.resourceScope}
-              slotProps={{ select: { MenuProps: denseSelectMenuProps } }}
               onChange={(e) => setRule(index, { resourceScope: e.target.value as SettingsResourceScopeMode })}
             >
               <MenuItem value="any">Any resource</MenuItem>
               <MenuItem value="selected">Selected resources</MenuItem>
-            </TextField>
+            </DenseSelectField>
           </SettingField>
         </SettingGrid>
         {rule.resourceScope === "selected" ? (
@@ -1444,7 +1432,6 @@ export default function SettingsView({
               options={resourceMultiSelectOptions(resourceOptions)}
               onChange={(resources) => setRule(index, { resources })}
               emptyLabel="No resources selected"
-              menuProps={denseSelectMenuProps}
             />
           </Box>
         ) : null}
@@ -1729,21 +1716,17 @@ export default function SettingsView({
                     options={settings.resourceTags.definitions.map((tag) => ({ value: tag.id, label: tag.name }))}
                     onChange={(tagIds) => setResourceAutoTagRule(index, { tagIds })}
                     emptyLabel="No tags selected"
-                    menuProps={denseSelectMenuProps}
                   />
                 </SettingField>
                 <SettingField label="Context">
-                  <TextField
-                    select
-                    size="small"
+                  <DenseSelectField
                     value={rule.context || "__any"}
                     onChange={(event) => setResourceAutoTagRule(index, { context: event.target.value === "__any" ? "" : event.target.value })}
                     fullWidth
-                    slotProps={{ select: { MenuProps: denseSelectMenuProps } }}
                   >
                     <MenuItem value="__any">Any context</MenuItem>
                     {contextOptions.map((contextName) => <MenuItem key={contextName} value={contextName}>{contextName}</MenuItem>)}
-                  </TextField>
+                  </DenseSelectField>
                 </SettingField>
                 <SettingField label="Resources">
                   <SettingsMultiSelect<ListResourceKey>
@@ -1753,13 +1736,10 @@ export default function SettingsView({
                     options={resourceMultiSelectOptions(resourceOptions)}
                     onChange={(resources) => setResourceAutoTagRule(index, { resources })}
                     emptyLabel="Any resource"
-                    menuProps={denseSelectMenuProps}
                   />
                 </SettingField>
                 <SettingField label="Source">
-                  <TextField
-                    select
-                    size="small"
+                  <DenseSelectField
                     value={rule.source}
                     onChange={(event) => setResourceAutoTagRule(index, {
                       source: event.target.value as ResourceAutoTagRuleDefinition["source"],
@@ -1770,7 +1750,7 @@ export default function SettingsView({
                     <MenuItem value="name">name</MenuItem>
                     <MenuItem value="label">label</MenuItem>
                     <MenuItem value="annotation">annotation</MenuItem>
-                  </TextField>
+                  </DenseSelectField>
                 </SettingField>
                 <SettingField label="Key" value={rule.key} onChange={(value) => setResourceAutoTagRule(index, { key: value })} disabled={rule.source === "name"} />
                 <SettingField label="Pattern" value={rule.pattern} onChange={(value) => setResourceAutoTagRule(index, { pattern: value })} />
@@ -1882,24 +1862,24 @@ export default function SettingsView({
               <SettingField label="Macro" value={definition.macroName} onChange={(value) => setMacroDefinition(index, { macroName: value.replace(/^\$/, "").toUpperCase() })} />
               <SettingField label="Value" value={definition.value} onChange={(value) => setMacroDefinition(index, { value })} />
               <SettingField label="Scope">
-                <TextField select size="small" value={definition.scope.scope} onChange={(event) => setMacroDefinition(index, { scope: { ...definition.scope, scope: event.target.value as ResourceMacroDefinition["scope"]["scope"] } })} fullWidth>
+                <DenseSelectField value={definition.scope.scope} onChange={(event) => setMacroDefinition(index, { scope: { ...definition.scope, scope: event.target.value as ResourceMacroDefinition["scope"]["scope"] } })} fullWidth>
                   {["global", "context", "namespace", "node", "resource"].map((scope) => <MenuItem key={scope} value={scope}>{scope}</MenuItem>)}
-                </TextField>
+                </DenseSelectField>
               </SettingField>
               {definition.scope.scope !== "global" ? (
                 <SettingField label="Context">
-                  <TextField select size="small" value={definition.scope.context} onChange={(event) => setMacroDefinition(index, { scope: { ...definition.scope, context: event.target.value } })} fullWidth>
+                  <DenseSelectField value={definition.scope.context} onChange={(event) => setMacroDefinition(index, { scope: { ...definition.scope, context: event.target.value } })} fullWidth>
                     <MenuItem value="">Any context</MenuItem>
                     {macroContextOptions.map((contextName) => <MenuItem key={contextName} value={contextName}>{contextName}</MenuItem>)}
-                  </TextField>
+                  </DenseSelectField>
                 </SettingField>
               ) : null}
               {definition.scope.scope === "namespace" || definition.scope.scope === "resource" ? (
                 <SettingField label="Namespace">
-                  <TextField select size="small" value={definition.scope.namespace} onChange={(event) => setMacroDefinition(index, { scope: { ...definition.scope, namespace: event.target.value } })} fullWidth>
+                  <DenseSelectField value={definition.scope.namespace} onChange={(event) => setMacroDefinition(index, { scope: { ...definition.scope, namespace: event.target.value } })} fullWidth>
                     <MenuItem value="">Any namespace</MenuItem>
                     {macroNamespaceOptions.map((namespaceName) => <MenuItem key={namespaceName} value={namespaceName}>{namespaceName}</MenuItem>)}
-                  </TextField>
+                  </DenseSelectField>
                 </SettingField>
               ) : null}
               {definition.scope.scope === "node" ? (
@@ -1908,10 +1888,10 @@ export default function SettingsView({
               {definition.scope.scope === "resource" ? (
                 <>
                   <SettingField label="Resource">
-                    <TextField select size="small" value={definition.scope.resource} onChange={(event) => setMacroDefinition(index, { scope: { ...definition.scope, resource: event.target.value as ListResourceKey | "" } })} fullWidth>
+                    <DenseSelectField value={definition.scope.resource} onChange={(event) => setMacroDefinition(index, { scope: { ...definition.scope, resource: event.target.value as ListResourceKey | "" } })} fullWidth>
                       <MenuItem value="">Any resource type</MenuItem>
                       {resourceOptions.map((resource) => <MenuItem key={resource} value={resource}>{getResourceLabel(resource)}</MenuItem>)}
-                    </TextField>
+                    </DenseSelectField>
                   </SettingField>
                   <SettingField label="Name" value={definition.scope.name} onChange={(value) => setMacroDefinition(index, { scope: { ...definition.scope, name: value } })} placeholder="Any resource name" />
                 </>
@@ -1957,25 +1937,24 @@ export default function SettingsView({
                   options={resourceMultiSelectOptions(resourceOptions)}
                   onChange={(resources) => setMacroExtractor(index, { resources })}
                   emptyLabel="Any resource"
-                  menuProps={denseSelectMenuProps}
                 />
               </SettingField>
               <SettingField label="Source">
-                <TextField select size="small" value={extractor.source} onChange={(event) => setMacroExtractor(index, { source: event.target.value as ResourceMacroExtractorDefinition["source"] })} fullWidth>
+                <DenseSelectField value={extractor.source} onChange={(event) => setMacroExtractor(index, { source: event.target.value as ResourceMacroExtractorDefinition["source"] })} fullWidth>
                   {["name", "label", "annotation"].map((source) => <MenuItem key={source} value={source}>{source}</MenuItem>)}
-                </TextField>
+                </DenseSelectField>
               </SettingField>
               <SettingField label="Key" value={extractor.key} onChange={(value) => setMacroExtractor(index, { key: value })} disabled={extractor.source === "name"} />
               <SettingField label="Pattern" value={extractor.pattern} onChange={(value) => setMacroExtractor(index, { pattern: value })} />
               <SettingField label="Flags" value={extractor.flags} onChange={(value) => setMacroExtractor(index, { flags: sanitizeRegexFlags(value) })} />
               <SettingField label="Value template" value={extractor.valueTemplate} onChange={(value) => setMacroExtractor(index, { valueTemplate: value })} />
               <SettingField label="Transform">
-                <TextField select size="small" value={extractor.transform} onChange={(event) => setMacroExtractor(index, { transform: event.target.value as ResourceMacroExtractorDefinition["transform"] })} fullWidth>
+                <DenseSelectField value={extractor.transform} onChange={(event) => setMacroExtractor(index, { transform: event.target.value as ResourceMacroExtractorDefinition["transform"] })} fullWidth>
                   <MenuItem value="none">None</MenuItem>
                   <MenuItem value="uppercase">Uppercase</MenuItem>
                   <MenuItem value="lowercase">Lowercase</MenuItem>
                   <MenuItem value="ucfirst">Uppercase first letter</MenuItem>
-                </TextField>
+                </DenseSelectField>
               </SettingField>
             </SettingGrid>
           </Box>
@@ -2266,7 +2245,7 @@ export default function SettingsView({
           icon={<SettingsIcon name="dataplane" />}
           hint={
             dataplaneTab === "history"
-              ? "History consent and retention autosave on this server. Global defaults apply to inheriting contexts; custom fields override them. Browser profiles do not change consent."
+              ? "History consent and retention autosave on the machine running kview. Global defaults apply to inheriting contexts; custom fields override them. Browser profiles do not change consent."
               : dataplaneEditScope === "context" && activeContext
               ? `Dataplane controls cached Kubernetes snapshots, namespace enrichment, metrics sampling cadence, and derived signals. Editing sparse overrides for ${activeContext}; unchanged fields inherit from global defaults.`
               : "Dataplane controls cached Kubernetes snapshots, namespace enrichment, metrics sampling cadence, and derived signals. Editing global defaults shared by all contexts without local overrides."
@@ -2332,12 +2311,9 @@ export default function SettingsView({
                   overrideState={os(["profile"])}
                   onReset={() => resetOverridePath(["profile"])}
                 >
-                  <TextField
-                    select
-                    size="small"
+                  <DenseSelectField
                     fullWidth
                     value={dp.profile}
-                    slotProps={{ select: { MenuProps: denseSelectMenuProps } }}
                     onChange={(e) => {
                       const nextProfile = e.target.value as DataplaneProfile;
                       if (dataplaneEditScope === "global") {
@@ -2353,7 +2329,7 @@ export default function SettingsView({
                     <MenuItem value="balanced">Balanced: modest idle sweep</MenuItem>
                     <MenuItem value="wide">Wide: broad adaptive coverage</MenuItem>
                     <MenuItem value="diagnostic">Diagnostic: high-load troubleshooting</MenuItem>
-                  </TextField>
+                  </DenseSelectField>
                 </SettingField>
                 <SettingField
                   label="Scheduler concurrency"
@@ -2480,7 +2456,6 @@ export default function SettingsView({
                   options={dataplaneNamespaceWarmResourceKeys.map((kind) => ({ value: kind, label: dataplaneWarmResourceLabel(kind) }))}
                   onChange={(warmResourceKinds) => setNamespaceEnrichment({ warmResourceKinds })}
                   emptyLabel="No resources selected"
-                  menuProps={denseSelectMenuProps}
                 />
               </Box>
             </SettingSection>
@@ -2802,12 +2777,9 @@ export default function SettingsView({
                             label="Severity"
                             hint={`Default value: ${item.defaultSeverity || "dynamic"}. Inherited value: ${inheritedSeverity}.`}
                           >
-                            <TextField
-                              select
-                              size="small"
+                            <DenseSelectField
                               fullWidth
                               value={severityValue}
-                              slotProps={{ select: { MenuProps: denseSelectMenuProps } }}
                               onChange={(e) => {
                                 const value = e.target.value;
                                 setSignalOverride(item.type, dataplaneEditScope, {
@@ -2818,7 +2790,7 @@ export default function SettingsView({
                               <MenuItem value="low">Low</MenuItem>
                               <MenuItem value="medium">Medium</MenuItem>
                               <MenuItem value="high">High</MenuItem>
-                            </TextField>
+                            </DenseSelectField>
                           </SettingField>
                           <SettingField
                             label="Priority"

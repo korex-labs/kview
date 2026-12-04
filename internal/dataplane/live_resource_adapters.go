@@ -293,8 +293,15 @@ func resourceAdapter(kind ResourceKind) resourceLiveAdapter {
 				}
 				livePublish(p, &p.cjStore, ns, cronjobs.MapCronJobs(items, time.Now(), nil), false)
 			},
-			cached: func(p *clusterPlane, ns string) (ResourceLiveSnapshot, bool) { return liveCache(&p.cjStore, ns) },
-			stale:  func(p *clusterPlane, ns string) { liveStale(&p.cjStore, ns) },
+			cached: func(p *clusterPlane, ns string) (ResourceLiveSnapshot, bool) {
+				s, ok := peekNamespacedSnapshot(&p.cjStore, ns)
+				if !ok {
+					return ResourceLiveSnapshot{}, false
+				}
+				s = p.withScheduleBlocks(ns, s)
+				return ResourceLiveSnapshot{Items: s.Items, Meta: s.Meta, Err: s.Err, Relationships: s.Relationships, RelationshipMetadata: s.RelationshipMetadata}, true
+			},
+			stale: func(p *clusterPlane, ns string) { liveStale(&p.cjStore, ns) },
 		}
 	}
 	return resourceLiveAdapter{}

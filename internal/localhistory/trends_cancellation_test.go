@@ -51,7 +51,7 @@ func TestTrendsQueryCancellationAndCompatibility(t *testing.T) {
 	if err != nil || len(after.Severity[0].Points) != len(baseline.Severity[0].Points) || after.Severity[0].Points[0].Counts.High != 1 {
 		t.Fatal("cancel damaged readback", after, err)
 	}
-	c := &Collector{store: s, config: Config{Enabled: true, SignalHistory: true, QueryContext: q.Context}}
+	c := &Collector{store: s, config: Config{Enabled: true, QueryContext: q.Context}}
 	if _, err := c.QueryTrendsContext(ctx, q); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("collector lost context", err)
 	}

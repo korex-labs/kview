@@ -23,5 +23,6 @@ export type InspectTarget = {
     | "HelmChart";
   namespace: string;
   name: string;
+  expectedUID?: string;
   chart?: HelmChart;
 };

@@ -323,33 +323,37 @@ only; it is not a cross-context scan.
 ### History
 
 Open **Settings → Dataplane → History** and use the shared **Global defaults** /
-**This context** selector. History settings are saved on the server, separately
+**This context** selector. History settings are saved on the machine running kview, separately
 from browser profiles and other Dataplane controls. Global defaults apply to
 inheriting contexts, including newly added contexts; context edits override only
 changed fields. **Reset to global defaults** removes this context's overrides.
 
-- **Enable history by default** or **Enable history for this context** requests
-  collection in the selected scope. Collection and identity consent default OFF;
-  new contexts inherit any explicit global consent.
-- **Enable signal history** is separate consent to retain resource identities and
-  signal observations. Enabling collection alone does not grant this consent.
+- **Record signal history** is off by default. Turn it on to collect Dashboard
+  signal observations and store resource identities and transitions locally.
+  Turning it off stops recording and hides graphs without deleting retained data.
 - **History retention** selects 30 or 90 days. History records the full Dashboard
   signal population after Dashboard policy filters, including Node and namespace
   signals. Dataplane enrichment controls upstream cached data, not a separate
   History filter. History never makes additional Kubernetes reads.
-- Edits autosave after a short pause and confirm server readback. Rapid edits are
+- **Retained size (MiB)** limits retained signal payload per context (default
+  256 MiB; whole numbers from 64 to 2048). Press Enter or leave the field to
+  save. The age or size limit can remove older hours, whichever is reached
+  first. Raising either limit cannot restore them. The database file includes
+  overhead and need not shrink when hours are removed.
+- Edits autosave after a short pause and read back the saved settings before confirming. Rapid edits are
   serialized; conflicts keep your latest edits for explicit **Retry settings** or
   **Discard edits**. Opening the tab never saves, enables or resets consent.
   Read-only mode locks editing. Startup failures name affected contexts: saved
   defaults remain durable even if collection cannot start in another inheritor.
-- Identity generations belong to exact contexts, are created by the server, and
+- Identity generations belong to exact contexts, are created by kview, and
   are never copied from global defaults. Applying an unrelated browser profile
-  cannot enable collection or grant identity consent.
+  cannot turn on recording.
 
-An unreadable, malformed or obsolete History settings file disables only History;
+On upgrade from the two-switch settings format, kview enables recording only where both switches were effectively on after applying context overrides. It preserves the original `settings.json` as `settings.json.pre-unified`; the history database does not need conversion. For a downgrade, stop kview and review that backup before restoring it: it does not reflect recording permissions revoked after the upgrade.
+
+An unreadable, malformed or unsupported History settings file disables only History;
 kview still starts. **History** shows the recovery error and blocks edits so that
-autosave cannot overwrite unreadable consent. No settings migration or automatic
-deletion is performed. Check `kview/local-history/settings.json` under your user
+autosave cannot overwrite unreadable consent. Such files are not automatically replaced or deleted. Check `kview/local-history/settings.json` under your user
 configuration directory (on Linux, `${XDG_CONFIG_HOME:-$HOME/.config}`). To reset
 History explicitly, stop kview, move that file aside as a backup, restart, then
 opt in again. This leaves history database files untouched; incompatible databases

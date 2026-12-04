@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/korex-labs/kview/v5/internal/kube"
 	"github.com/korex-labs/kview/v5/internal/kube/dto"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -47,9 +49,12 @@ func GetServiceDetails(ctx context.Context, c *cluster.Clients, namespace, name 
 		LoadBalancerIngress:   mapLoadBalancerIngress(svc.Status.LoadBalancer.Ingress),
 	}
 
-	ready, notReady, endpointPods, err := listServiceEndpointPods(ctx, c, svc)
-	if err != nil {
-		return nil, err
+	endpointSlices, err := ListServiceEndpointSlices(ctx, c, namespace, name)
+	endpoints := dto.ServiceEndpointsDTO{Coverage: "unknown", Rows: []dto.ServiceEndpointRowDTO{}}
+	if err == nil {
+		endpoints = serviceEndpoints(endpointSlices)
+	} else if ctx.Err() == context.Canceled {
+		return nil, ctx.Err()
 	}
 
 	summary := dto.ServiceSummaryDTO{
@@ -66,15 +71,11 @@ func GetServiceDetails(ctx context.Context, c *cluster.Clients, namespace, name 
 	}
 
 	return &dto.ServiceDetailsDTO{
-		Summary: summary,
-		Ports:   ports,
-		Traffic: traffic,
-		Endpoints: dto.ServiceEndpointsDTO{
-			Ready:    int32(ready),
-			NotReady: int32(notReady),
-			Pods:     endpointPods,
-		},
-		YAML: string(y),
+		Summary:   summary,
+		Ports:     ports,
+		Traffic:   traffic,
+		Endpoints: endpoints,
+		YAML:      string(y),
 	}, nil
 }
 
@@ -93,44 +94,68 @@ func mapLoadBalancerIngress(items []corev1.LoadBalancerIngress) []string {
 	return out
 }
 
-func listServiceEndpointPods(ctx context.Context, c *cluster.Clients, svc *corev1.Service) (int, int, []dto.ServiceEndpointPodDTO, error) {
-	slices, err := ListServiceEndpointSlices(ctx, c, svc.Namespace, svc.Name)
-	if err != nil {
-		return 0, 0, nil, err
-	}
+const maxServiceEndpointRows = 250
 
-	readyCount, notReadyCount := EndpointSlicesCounts(slices)
-	podRefs := EndpointSlicePodRefs(slices, svc.Namespace)
-
-	pods := make([]dto.ServiceEndpointPodDTO, 0, len(podRefs))
-	for _, ref := range podRefs {
-		if ref.Kind != "Pod" || ref.Name == "" {
-			continue
+func serviceEndpoints(items []discoveryv1.EndpointSlice) dto.ServiceEndpointsDTO {
+	ready, notReady := EndpointSlicesCounts(items)
+	out := dto.ServiceEndpointsDTO{Coverage: "complete", Ready: new(int32(ready)), NotReady: new(int32(notReady)), Rows: []dto.ServiceEndpointRowDTO{}}
+	// LIST ordering is not guaranteed. Limit display rows, not aggregate counts.
+	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
+	pods := map[[2]string]dto.ServiceEndpointPodDTO{}
+	for _, slice := range items {
+		ports := make([]dto.ServiceEndpointPortDTO, 0, len(slice.Ports))
+		for _, p := range slice.Ports {
+			port := dto.ServiceEndpointPortDTO{Name: p.Name, Port: p.Port}
+			if p.Protocol != nil {
+				port.Protocol = string(*p.Protocol)
+			}
+			ports = append(ports, port)
 		}
-		ns := ref.Namespace
-		if ns == "" {
-			ns = svc.Namespace
+		for _, ep := range slice.Endpoints {
+			slices.Sort(ep.Addresses)
 		}
-		pod, err := c.Clientset.CoreV1().Pods(ns).Get(ctx, ref.Name, metav1.GetOptions{})
-		if err != nil {
-			continue
-		}
-		pods = append(pods, dto.ServiceEndpointPodDTO{
-			Name:      pod.Name,
-			Namespace: pod.Namespace,
-			Node:      pod.Spec.NodeName,
-			Ready:     IsPodReady(pod),
+		sort.SliceStable(slice.Endpoints, func(i, j int) bool {
+			return slices.Compare(slice.Endpoints[i].Addresses, slice.Endpoints[j].Addresses) < 0
 		})
-	}
-
-	sort.Slice(pods, func(i, j int) bool {
-		if pods[i].Namespace == pods[j].Namespace {
-			return pods[i].Name < pods[j].Name
+		for _, ep := range slice.Endpoints {
+			row := dto.ServiceEndpointRowDTO{Addresses: ep.Addresses, Ports: ports, Ready: ep.Conditions.Ready, Serving: ep.Conditions.Serving, Terminating: ep.Conditions.Terminating, NodeName: ep.NodeName}
+			if ref := ep.TargetRef; ref != nil {
+				row.TargetRef = &dto.ServiceEndpointTargetDTO{Kind: ref.Kind, Name: ref.Name, Namespace: ref.Namespace, UID: string(ref.UID)}
+				if ref.Kind == "Pod" && ref.Name != "" {
+					ns := ref.Namespace
+					if ns == "" {
+						ns = slice.Namespace
+					}
+					key := [2]string{ns, ref.Name}
+					pod := pods[key]
+					pod.Namespace = ns
+					pod.Name = ref.Name
+					if ep.NodeName != nil {
+						pod.Node = *ep.NodeName
+					}
+					pod.Ready = pod.Ready || ep.Conditions.Ready == nil || *ep.Conditions.Ready
+					pods[key] = pod
+				}
+			}
+			if len(out.Rows) < maxServiceEndpointRows {
+				out.Rows = append(out.Rows, row)
+			} else {
+				out.Truncated = true
+				out.Coverage = "partial"
+			}
 		}
-		return pods[i].Namespace < pods[j].Namespace
+	}
+	for _, pod := range pods {
+		out.Pods = append(out.Pods, pod)
+	}
+	sort.Slice(out.Pods, func(i, j int) bool {
+		a, b := out.Pods[i], out.Pods[j]
+		if a.Namespace != b.Namespace {
+			return a.Namespace < b.Namespace
+		}
+		return a.Name < b.Name
 	})
-
-	return readyCount, notReadyCount, pods, nil
+	return out
 }
 
 func IsPodReady(pod *corev1.Pod) bool {

@@ -70,6 +70,8 @@ func (s *Server) registerCapabilitiesAndActionsRoutes(api chi.Router) {
 		writeJSON(w, http.StatusOK, map[string]any{"context": ctxName, "capabilities": caps})
 	})
 
+	api.Post("/actions/bulk", s.handleBulkActions)
+
 	api.Post("/actions", func(w http.ResponseWriter, r *http.Request) {
 		ctxName := r.Header.Get("X-Kview-Context")
 		if ctxName == "" {

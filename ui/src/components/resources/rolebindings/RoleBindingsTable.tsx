@@ -13,6 +13,7 @@ import { dataplaneRevisionFetcher, defaultRevisionPollSec } from "../../../utils
 import ListSignalChip from "../../shared/ListSignalChip";
 
 type RoleBinding = {
+  uid?: string;
   name: string;
   namespace: string;
   roleRefKind: string;
@@ -27,6 +28,7 @@ type RoleBinding = {
 };
 
 type Row = RoleBinding & { id: string };
+const getBulkTarget = (row: Row) => ({ name: row.name, namespace: row.namespace, uid: row.uid ?? "" });
 
 function formatRoleRef(kind?: string, name?: string) {
   return `${kind || "-"}/${name || "-"}`;
@@ -97,6 +99,7 @@ export default function RoleBindingsTable({
         pollSec: defaultRevisionPollSec,
       }}
       enabled={!!namespace}
+      getBulkTarget={getBulkTarget}
       resourceKey="rolebindings"
       namespace={namespace}
       renderDrawer={({ selectedId, open, onClose }) => {

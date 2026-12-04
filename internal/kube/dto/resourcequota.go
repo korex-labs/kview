@@ -7,6 +7,7 @@ type ResourceQuotaListDTO struct {
 type ResourceQuotaDTO struct {
 	ResourceRelationshipCarrier `json:"-"`
 	Name                        string                  `json:"name"`
+	UID                         string                  `json:"uid,omitempty"`
 	Namespace                   string                  `json:"namespace"`
 	Labels                      map[string]string       `json:"-"`
 	Annotations                 map[string]string       `json:"-"`
@@ -34,6 +35,7 @@ type LimitRangeListDTO struct {
 type LimitRangeDTO struct {
 	ResourceRelationshipCarrier `json:"-"`
 	Name                        string              `json:"name"`
+	UID                         string              `json:"uid,omitempty"`
 	Namespace                   string              `json:"namespace"`
 	AgeSec                      int64               `json:"ageSec"`
 	Items                       []LimitRangeItemDTO `json:"items"`

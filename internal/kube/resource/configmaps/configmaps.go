@@ -34,6 +34,7 @@ func ListConfigMaps(ctx context.Context, c *cluster.Clients, namespace string) (
 		out = append(out, dto.ConfigMapDTO{
 			ResourceRelationshipCarrier: relationships.Capture(&cm, relationships.ConfigMapDescriptor),
 			Name:                        cm.Name,
+			UID:                         string(cm.UID),
 			Namespace:                   cm.Namespace,
 			Labels:                      cm.Labels,
 			Annotations:                 cm.Annotations,

@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -291,6 +292,7 @@ func buildSnapshotSetForNamespace(plane *clusterPlane, ns string, thresholds res
 	lrSnap, lrOK := plane.lrStore.getCached(ns)
 	podMetricsSnap, podMetricsOK := plane.podMetricsStore.getCached(ns)
 	return dashboardSnapshotSet{
+		scheduleEvidenceTTL:    scheduleTTL(plane.currentPolicy()),
 		restartThreshold:       thresholds.PodRestartCount,
 		pods:                   podsSnap,
 		podsOK:                 podsOK && podsSnap.Err == nil,
@@ -347,6 +349,7 @@ func buildSnapshotSetForNamespace(plane *clusterPlane, ns string, thresholds res
 }
 
 type dashboardSnapshotSet struct {
+	scheduleEvidenceTTL scheduleTTLs
 	// restartThreshold is the minimum restart count to raise a pod restart signal.
 	// Set from policy.Signals.Detectors.PodRestarts.RestartCount.
 	restartThreshold int32
@@ -587,7 +590,7 @@ func summarizeDashboardSignals(signals []ClusterDashboardSignal, limit int, opts
 	} else {
 		out.Top = append(out.Top, signals...)
 	}
-	out.Filters = buildDashboardSignalFilters(signals, len(out.Top), out, opts)
+	out.Filters = buildDashboardSignalFilters(signals, len(out.Top), opts)
 	pageSource := filterDashboardSignals(signals, opts.SignalsFilters, opts.SignalsQuery, opts)
 	if len(opts.SignalsFilters) == 0 || (len(opts.SignalsFilters) == 1 && opts.SignalsFilters[0] == "top") {
 		if len(pageSource) > limit {
@@ -670,34 +673,18 @@ func (p *ClusterDashboardSignalsPanel) incrementSignalCounter(counter string) {
 	}
 }
 
-func buildDashboardSignalFilters(signals []ClusterDashboardSignal, topCount int, summary ClusterDashboardSignalsPanel, opts ClusterDashboardListOptions) []ClusterDashboardSignalFilter {
-	countSource := signals
-	if opts.SignalsCombined && len(opts.SignalsFilters) > 0 {
-		countSource = filterDashboardSignals(signals, opts.SignalsFilters, "", opts)
-		summary = summarizeDashboardSignalCounts(countSource)
-		if len(countSource) < topCount {
-			topCount = len(countSource)
-		}
+func buildDashboardSignalFilters(signals []ClusterDashboardSignal, topCount int, opts ClusterDashboardListOptions) []ClusterDashboardSignalFilter {
+	var groups map[string][]string
+	// In single-selection mode each option replaces the entire current selection.
+	if opts.SignalsCombined {
+		groups = dashboardSignalFilterGroups(opts.SignalsFilters)
 	}
-	openCount := 0
-	ackCount := 0
-	for _, signal := range countSource {
-		if signal.Acknowledged {
-			ackCount++
-		} else {
-			openCount++
-		}
-	}
-	filters := []ClusterDashboardSignalFilter{
-		{ID: "top", Label: "Top priority", Count: topCount, Category: "priority"},
-		{ID: "newest", Label: "Newest", Count: minInt(len(countSource), opts.NewestSignalLimit), Category: "priority"},
-		{ID: "open", Label: "Open", Count: openCount, Category: "acknowledgement"},
-		{ID: "acknowledged", Label: "Acknowledged", Count: ackCount, Category: "acknowledgement"},
-		{ID: "high", Label: "High severity", Count: summary.High, Category: "severity", Severity: "high"},
-		{ID: "medium", Label: "Medium severity", Count: summary.Medium, Category: "severity", Severity: "medium"},
-		{ID: "low", Label: "Low severity", Count: summary.Low, Category: "severity", Severity: "low"},
-	}
-	filters = append(filters, dashboardSignalTagFilters(countSource, opts)...)
+	favourites := dashboardNamespaceSet(opts.SignalsFavouriteNamespaces)
+	recent := dashboardNamespaceSet(opts.SignalsRecentNamespaces)
+	query := strings.ToLower(opts.SignalsQuery)
+	matches, openCount, ackCount := 0, 0, 0
+	severity := map[string]int{}
+	tagCounts := map[string]int{}
 
 	kindFilters := map[string]dashboardCountedFilter{}
 	namespaceFilters := map[string]dashboardCountedFilter{}
@@ -708,8 +695,41 @@ func buildDashboardSignalFilters(signals []ClusterDashboardSignal, topCount int,
 		priority int
 	}
 	byType := map[string]signalTypeCount{}
-	for _, signal := range countSource {
-		if signal.Kind != "" {
+signalsLoop:
+	for _, signal := range signals {
+		if query != "" && !dashboardSignalMatchesQuery(signal, query) {
+			continue
+		}
+		// A row missing one dimension contributes only to that chooser. Missing
+		// two means it cannot match even after replacing any single dimension.
+		missed := ""
+		for dim, ids := range groups {
+			if !slices.ContainsFunc(ids, func(id string) bool { return dashboardSignalMatchesFilter(signal, id, opts, favourites, recent) }) {
+				if missed != "" {
+					continue signalsLoop
+				}
+				missed = dim
+			}
+		}
+		if missed == "" {
+			matches++
+		}
+		if missed == "" || missed == "acknowledgement" {
+			if signal.Acknowledged {
+				ackCount++
+			} else {
+				openCount++
+			}
+		}
+		if missed == "" || missed == "severity" {
+			severity[signal.Severity]++
+		}
+		if missed == "" || missed == "tag" {
+			for _, id := range dashboardSignalTagIDs(signal, opts.ResourceTags) {
+				tagCounts[id]++
+			}
+		}
+		if (missed == "" || missed == "kind") && signal.Kind != "" {
 			id := "kind:" + signal.Kind
 			current := kindFilters[id]
 			current.id = id
@@ -719,7 +739,7 @@ func buildDashboardSignalFilters(signals []ClusterDashboardSignal, topCount int,
 			current.priority = dashboardSignalKindPriority(signal.Kind)
 			kindFilters[id] = current
 		}
-		if signal.Namespace != "" {
+		if (missed == "" || missed == "namespace") && signal.Namespace != "" {
 			id := "namespace:" + signal.Namespace
 			current := namespaceFilters[id]
 			current.id = id
@@ -728,7 +748,7 @@ func buildDashboardSignalFilters(signals []ClusterDashboardSignal, topCount int,
 			current.severity = worstSignalSeverity(current.severity, signal.Severity)
 			namespaceFilters[id] = current
 		}
-		if signal.SignalType == "" {
+		if (missed != "" && missed != "signal") || signal.SignalType == "" {
 			continue
 		}
 		id := "signal:" + signal.SignalType
@@ -739,6 +759,16 @@ func buildDashboardSignalFilters(signals []ClusterDashboardSignal, topCount int,
 		current.priority = dashboardSignalPriority(signal)
 		byType[id] = current
 	}
+	filters := []ClusterDashboardSignalFilter{
+		{ID: "top", Label: "Top priority", Count: minInt(topCount, matches), Category: "priority"},
+		{ID: "newest", Label: "Newest", Count: minInt(matches, opts.NewestSignalLimit), Category: "priority"},
+		{ID: "open", Label: "Open", Count: openCount, Category: "acknowledgement"},
+		{ID: "acknowledged", Label: "Acknowledged", Count: ackCount, Category: "acknowledgement"},
+		{ID: "high", Label: "High severity", Count: severity["high"], Category: "severity", Severity: "high"},
+		{ID: "medium", Label: "Medium severity", Count: severity["medium"], Category: "severity", Severity: "medium"},
+		{ID: "low", Label: "Low severity", Count: severity["low"], Category: "severity", Severity: "low"},
+	}
+	filters = append(filters, dashboardSignalTagFilters(tagCounts, opts)...)
 	kinds := countedFiltersFromMap(kindFilters)
 	sort.Slice(kinds, func(i, j int) bool {
 		if si, sj := dashboardSignalSeverityPriority(kinds[i].severity), dashboardSignalSeverityPriority(kinds[j].severity); si != sj {
@@ -810,22 +840,6 @@ func buildDashboardSignalFilters(signals []ClusterDashboardSignal, topCount int,
 	return filters
 }
 
-func summarizeDashboardSignalCounts(signals []ClusterDashboardSignal) ClusterDashboardSignalsPanel {
-	out := ClusterDashboardSignalsPanel{Total: len(signals)}
-	for _, f := range signals {
-		switch f.Severity {
-		case "high":
-			out.High++
-		case "medium":
-			out.Medium++
-		default:
-			out.Low++
-		}
-		out.incrementSignalCounter(dashboardSignalDefinitionForType(f.SignalType).SummaryCounter)
-	}
-	return out
-}
-
 func appendRequestedNamespaceFilters(filters []ClusterDashboardSignalFilter, category, allID, allLabel string, namespaces []string, counted map[string]dashboardCountedFilter) []ClusterDashboardSignalFilter {
 	seen := map[string]struct{}{}
 	all := dashboardCountedFilter{id: allID, label: allLabel}
@@ -864,15 +878,9 @@ func appendRequestedNamespaceFilters(filters []ClusterDashboardSignalFilter, cat
 	return filters
 }
 
-func dashboardSignalTagFilters(signals []ClusterDashboardSignal, opts ClusterDashboardListOptions) []ClusterDashboardSignalFilter {
+func dashboardSignalTagFilters(counts map[string]int, opts ClusterDashboardListOptions) []ClusterDashboardSignalFilter {
 	if !opts.ResourceTags.Enabled || len(opts.ResourceTags.Definitions) == 0 {
 		return nil
-	}
-	counts := map[string]int{}
-	for _, signal := range signals {
-		for _, tagID := range dashboardSignalTagIDs(signal, opts.ResourceTags) {
-			counts[tagID]++
-		}
 	}
 	out := make([]ClusterDashboardSignalFilter, 0, len(opts.ResourceTags.Definitions))
 	for _, tag := range opts.ResourceTags.Definitions {
@@ -1274,9 +1282,15 @@ func minInt(a, b int) int {
 func filterDashboardSignals(signals []ClusterDashboardSignal, filters []string, query string, opts ClusterDashboardListOptions) []ClusterDashboardSignal {
 	query = strings.ToLower(strings.TrimSpace(query))
 	out := make([]ClusterDashboardSignal, 0, len(signals))
+	groups := dashboardSignalFilterGroups(filters)
+	favourites := dashboardNamespaceSet(opts.SignalsFavouriteNamespaces)
+	recent := dashboardNamespaceSet(opts.SignalsRecentNamespaces)
+signalsLoop:
 	for _, f := range signals {
-		if !dashboardSignalMatchesFilters(f, filters, opts) {
-			continue
+		for _, group := range groups {
+			if !slices.ContainsFunc(group, func(id string) bool { return dashboardSignalMatchesFilter(f, id, opts, favourites, recent) }) {
+				continue signalsLoop
+			}
 		}
 		if query != "" && !dashboardSignalMatchesQuery(f, query) {
 			continue
@@ -1306,58 +1320,56 @@ func dashboardSignalHasFilter(filters []string, target string) bool {
 	return false
 }
 
-func dashboardSignalMatchesFilters(f ClusterDashboardSignal, filters []string, opts ClusterDashboardListOptions) bool {
-	favouriteNamespaces := dashboardNamespaceSet(opts.SignalsFavouriteNamespaces)
-	recentNamespaces := dashboardNamespaceSet(opts.SignalsRecentNamespaces)
-	for _, filter := range filters {
-		filter = strings.TrimSpace(filter)
-		if filter == "" || filter == "top" {
+// Values within a dimension are alternatives; each selected dimension must match.
+func dashboardSignalFilterGroups(filters []string) map[string][]string {
+	groups := make(map[string][]string)
+	for _, id := range filters {
+		group, _, _ := strings.Cut(id, ":")
+		switch id {
+		case "", "top", "newest":
 			continue
+		case "high", "medium", "low":
+			group = "severity"
+		case "open", "acknowledged":
+			group = "acknowledgement"
+		case "namespace_favourite:all", "namespace_recent:all":
+			group = "namespace"
 		}
-		if filter == "newest" {
-			continue
-		}
-		if filter == "high" || filter == "medium" || filter == "low" {
-			if f.Severity != filter {
-				return false
-			}
-		} else if filter == "open" {
-			if f.Acknowledged {
-				return false
-			}
-		} else if filter == "acknowledged" {
-			if !f.Acknowledged {
-				return false
-			}
-		} else if strings.HasPrefix(filter, "kind:") {
-			if f.Kind != strings.TrimPrefix(filter, "kind:") {
-				return false
-			}
-		} else if strings.HasPrefix(filter, "signal:") {
-			if f.SignalType != strings.TrimPrefix(filter, "signal:") {
-				return false
-			}
-		} else if strings.HasPrefix(filter, "namespace:") {
-			if f.Namespace != strings.TrimPrefix(filter, "namespace:") {
-				return false
-			}
-		} else if filter == "namespace_favourite:all" {
-			if _, ok := favouriteNamespaces[f.Namespace]; !ok {
-				return false
-			}
-		} else if filter == "namespace_recent:all" {
-			if _, ok := recentNamespaces[f.Namespace]; !ok {
-				return false
-			}
-		} else if strings.HasPrefix(filter, "tag:") {
-			if !dashboardSignalHasTag(f, strings.TrimPrefix(filter, "tag:"), opts.ResourceTags) {
-				return false
-			}
-		} else if f.SignalType != filter && f.Kind != filter {
-			return false
-		}
+		groups[group] = append(groups[group], id)
 	}
-	return true
+	return groups
+}
+
+func dashboardSignalMatchesFilter(f ClusterDashboardSignal, id string, opts ClusterDashboardListOptions, favourites, recent map[string]struct{}) bool {
+	switch id {
+	case "high", "medium", "low":
+		return f.Severity == id
+	case "open":
+		return !f.Acknowledged
+	case "acknowledged":
+		return f.Acknowledged
+	case "namespace_favourite:all":
+		_, ok := favourites[f.Namespace]
+		return ok
+	case "namespace_recent:all":
+		_, ok := recent[f.Namespace]
+		return ok
+	}
+	prefix, value, _ := strings.Cut(id, ":")
+	switch prefix {
+	case "kind":
+		return f.Kind == value
+	case "signal":
+		return f.SignalType == value
+	case "node":
+		key, err := url.PathUnescape(value)
+		return err == nil && key != "" && opts.signalNodeKey != nil && opts.signalNodeKey(f) == key
+	case "namespace":
+		return f.Namespace == value
+	case "tag":
+		return dashboardSignalHasTag(f, value, opts.ResourceTags)
+	}
+	return f.SignalType == id || f.Kind == id
 }
 
 func dashboardSignalHasTag(signal ClusterDashboardSignal, tagID string, tags ClusterDashboardResourceTagsOptions) bool {

@@ -1,7 +1,6 @@
 package localhistory
 
 import (
-	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -36,7 +35,7 @@ func TestTransitionPodObservationLimitExpiryAndEpoch(t *testing.T) {
 		t.Helper()
 		var state TrendBatch
 		if err := s.db.View(func(tx *bolt.Tx) error {
-			return json.Unmarshal(tx.Bucket(trendBucket).Bucket(signalContextKey(batch.Context)).Get([]byte("current")), &state)
+			return decodeState(tx.Bucket(trendBucket).Bucket(signalContextKey(batch.Context)).Get([]byte("current")), &state)
 		}); err != nil {
 			t.Fatal(err)
 		}

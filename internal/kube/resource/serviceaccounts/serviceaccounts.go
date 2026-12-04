@@ -39,6 +39,7 @@ func mapServiceAccount(sa corev1.ServiceAccount, now time.Time) dto.ServiceAccou
 	return dto.ServiceAccountListItemDTO{
 		ResourceRelationshipCarrier:  carrier,
 		Name:                         sa.Name,
+		UID:                          string(sa.UID),
 		Namespace:                    sa.Namespace,
 		Labels:                       sa.Labels,
 		Annotations:                  sa.Annotations,

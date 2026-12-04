@@ -64,9 +64,7 @@ func main() {
 	}
 	defer srv.CloseLocalHistory()
 
-	srv.Actions().Register("scale", kubeactions.HandleDeploymentScale)
-	srv.Actions().Register("restart", kubeactions.HandleDeploymentRestart)
-	srv.Actions().Register("delete", kubeactions.HandleDeploymentDelete)
+	srv.Actions().RegisterNativeBulkActions()
 
 	srv.Actions().Register("helm.install", kubehelm.HandleHelmInstall)
 	srv.Actions().Register("helm.uninstall", kubehelm.HandleHelmUninstall)
@@ -74,56 +72,10 @@ func main() {
 	srv.Actions().Register("helm.reinstall", kubehelm.HandleHelmReinstall)
 	srv.Actions().Register("helm.rollback", kubehelm.HandleHelmRollback)
 
-	srv.Actions().Register("pod.delete", kubeactions.HandlePodDelete)
-
-	srv.Actions().Register("daemonset.restart", kubeactions.HandleDaemonSetRestart)
-	srv.Actions().Register("daemonset.delete", kubeactions.HandleDaemonSetDelete)
-
-	srv.Actions().Register("statefulset.scale", kubeactions.HandleStatefulSetScale)
-	srv.Actions().Register("statefulset.restart", kubeactions.HandleStatefulSetRestart)
-	srv.Actions().Register("statefulset.delete", kubeactions.HandleStatefulSetDelete)
-
-	srv.Actions().Register("replicaset.scale", kubeactions.HandleReplicaSetScale)
-	srv.Actions().Register("replicaset.delete", kubeactions.HandleReplicaSetDelete)
-
-	srv.Actions().Register("job.delete", kubeactions.HandleJobDelete)
 	srv.Actions().Register("job.rerun", kubeactions.HandleJobRerun)
 
-	srv.Actions().Register("cronjob.delete", kubeactions.HandleCronJobDelete)
 	srv.Actions().Register("cronjob.run", kubeactions.HandleCronJobRun)
-	srv.Actions().Register("cronjob.suspend", kubeactions.HandleCronJobSuspend)
 
-	srv.Actions().Register("service.delete", kubeactions.HandleServiceDelete)
-
-	srv.Actions().Register("ingress.delete", kubeactions.HandleIngressDelete)
-
-	srv.Actions().Register("networkpolicy.delete", kubeactions.HandleNetworkPolicyDelete)
-	srv.Actions().Register("resourcequota.delete", kubeactions.HandleResourceQuotaDelete)
-	srv.Actions().Register("limitrange.delete", kubeactions.HandleLimitRangeDelete)
-
-	srv.Actions().Register("configmap.delete", kubeactions.HandleConfigMapDelete)
-
-	srv.Actions().Register("secret.delete", kubeactions.HandleSecretDelete)
-
-	srv.Actions().Register("serviceaccount.delete", kubeactions.HandleServiceAccountDelete)
-
-	srv.Actions().Register("role.delete", kubeactions.HandleRoleDelete)
-
-	srv.Actions().Register("rolebinding.delete", kubeactions.HandleRoleBindingDelete)
-
-	srv.Actions().Register("clusterrole.delete", kubeactions.HandleClusterRoleDelete)
-
-	srv.Actions().Register("clusterrolebinding.delete", kubeactions.HandleClusterRoleBindingDelete)
-
-	srv.Actions().Register("persistentvolumeclaims.delete", kubeactions.HandlePVCDelete)
-
-	srv.Actions().Register("persistentvolumes.delete", kubeactions.HandlePVDelete)
-
-	srv.Actions().Register("nodes.delete", kubeactions.HandleNodeDelete)
-
-	srv.Actions().Register("namespaces.delete", kubeactions.HandleNamespaceDelete)
-
-	srv.Actions().Register("customresourcedefinitions.delete", kubeactions.HandleCRDDelete)
 	srv.Actions().Register("customresource.delete", kubeactions.HandleCustomResourceDelete)
 	srv.Actions().Register("custom.workload", kubeactions.HandleCustomWorkloadAction)
 	srv.Actions().Register("resource.yaml.validate", kubeactions.HandleResourceYAMLValidate)

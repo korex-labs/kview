@@ -282,7 +282,7 @@ export function ResourceTagsEditorButton({ target }: { target: ResourceTagTarget
         keepMounted
         slotProps={{ paper: { className: "kview-native-scrollbar", sx: { width: 320, maxWidth: "calc(100vw - 32px)" } } }}
       >
-        <MenuItem disabled dense sx={{ opacity: 1, minHeight: 34, py: 0.5 }}>
+        <MenuItem disabled dense sx={{ opacity: 1 }}>
           <ListItemText
             primary="Resource tags"
             secondary="Select direct tags for this drawer scope."
@@ -294,7 +294,7 @@ export function ResourceTagsEditorButton({ target }: { target: ResourceTagTarget
         </MenuItem>
         <Divider />
         {settings.resourceTags.definitions.length === 0 ? (
-          <MenuItem disabled dense sx={{ minHeight: 32 }}>
+          <MenuItem disabled dense>
             <ListItemText
               primary="No tags defined"
               secondary="Create a tag below."
@@ -303,7 +303,7 @@ export function ResourceTagsEditorButton({ target }: { target: ResourceTagTarget
           </MenuItem>
         ) : (
           settings.resourceTags.definitions.map((tag) => (
-            <MenuItem key={tag.id} onClick={() => toggleTag(tag.id)} dense sx={{ minHeight: 30, py: 0.25, px: 1 }}>
+            <MenuItem key={tag.id} onClick={() => toggleTag(tag.id)} dense>
               <Checkbox size="small" checked={directSet.has(tag.id)} sx={{ p: 0.25, mr: 0.75 }} />
               <Box
                 aria-hidden
@@ -331,7 +331,7 @@ export function ResourceTagsEditorButton({ target }: { target: ResourceTagTarget
         {autoTags.length > 0 ? (
           <>
             <Divider />
-            <MenuItem disabled dense sx={{ minHeight: 32, py: 0.5 }}>
+            <MenuItem disabled dense>
               <ListItemText
                 primary="Auto-applied"
                 secondary={autoTags.map((tag) => tag.name).join(", ")}
@@ -346,7 +346,7 @@ export function ResourceTagsEditorButton({ target }: { target: ResourceTagTarget
         {inherited.length > 0 ? (
           <>
             <Divider />
-            <MenuItem disabled dense sx={{ minHeight: 32, py: 0.5 }}>
+            <MenuItem disabled dense>
               <ListItemText
                 primary="Inherited"
                 secondary={inherited.map((tag) => tag.name).join(", ")}

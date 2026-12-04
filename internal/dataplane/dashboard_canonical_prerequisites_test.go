@@ -49,7 +49,7 @@ func TestCanonicalHydratedSelectorPrerequisites(t *testing.T) {
 	setNamespacedSnapshot(&p.svcsStore, ns, services)
 	setNamespacedSnapshot(&p.podsStore, ns, pods)
 	fresh := capture()
-	if len(restored.items) != 0 || len(fresh.items) != 1 || fresh.items[0].SignalType != "service_no_matching_cached_pods" || !fresh.domainEvidence(ns, fresh.items[0].SignalType).known {
+	if len(restored.items) != 1 || restored.items[0].SignalType != "service_no_ready_endpoints" || len(fresh.items) != 1 || fresh.items[0].SignalType != "service_no_matching_cached_pods" || !fresh.domainEvidence(ns, fresh.items[0].SignalType).known {
 		t.Fatalf("unexpected restored/fresh population: %v / %v", restored.items, fresh.items)
 	}
 }

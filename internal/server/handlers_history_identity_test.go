@@ -46,18 +46,13 @@ func TestHistorySettingsServerOwnedIdentityLifecycle(t *testing.T) {
 		return read()
 	}
 	p := read()
-	if p.SignalHistory || p.SignalEpoch != "" {
+	if p.Enabled || p.SignalEpoch != "" {
 		t.Fatal("GET expanded consent", p)
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatal("GET created storage")
 	}
 	p.Enabled = true
-	p = save(p)
-	if p.SignalHistory || p.SignalEpoch != "" {
-		t.Fatal("aggregate consent created identity", p)
-	}
-	p.SignalHistory = true
 	p = save(p)
 	epoch := p.SignalEpoch
 	if len(epoch) != 32 {
@@ -83,14 +78,10 @@ func TestHistorySettingsServerOwnedIdentityLifecycle(t *testing.T) {
 		}
 	}
 	first := evidence()
-	for _, change := range []string{"retention", "signal-off", "signal-on", "collection-off", "collection-on"} {
+	for _, change := range []string{"retention", "collection-off", "collection-on"} {
 		switch change {
 		case "retention":
 			p.RetentionDays = 90
-		case "signal-off":
-			p.SignalHistory = false
-		case "signal-on":
-			p.SignalHistory = true
 		case "collection-off":
 			p.Enabled = false
 		case "collection-on":
@@ -147,8 +138,8 @@ func TestHistorySettingsIdentityIsolationAndRejection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.CloseLocalHistory()
-	p := localhistory.Policy{SignalHistory: true, RetentionDays: 30}
-	// Consent may be saved while collection is off, but cannot choose a generation.
+	p := localhistory.Policy{Enabled: true, RetentionDays: 30}
+	// Clients cannot choose a generation.
 	p.SignalEpoch = "client-chosen"
 	if w := historySettingsRequest(h, "POST", "test-context", func() string { raw, _ := json.Marshal(p); return string(raw) }()); w.Code != 400 {
 		t.Fatal(w.Code, w.Body.String())
@@ -199,7 +190,7 @@ func TestHistorySettingsIdentityRejectedConsentDoesNotPersist(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer s.CloseLocalHistory()
-			p := localhistory.Policy{SignalHistory: true, RetentionDays: 30}
+			p := localhistory.Policy{Enabled: true, RetentionDays: 30}
 			s.readOnly = mode == "read-only"
 			if mode == "invalid-policy" {
 				p.RetentionDays = 31
@@ -233,10 +224,10 @@ func TestHistorySettingsExistingIdentityAndConsentOff(t *testing.T) {
 	for _, epoch := range []string{"", "existing-operator-value"} {
 		t.Run(epoch, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "history")
-			p := localhistory.Policy{SignalHistory: epoch != "", SignalEpoch: epoch, RetentionDays: 30}
+			p := localhistory.Policy{Enabled: false, SignalEpoch: epoch, RetentionDays: 30}
 			settings := localhistory.DefaultSettings()
 			settings.Contexts["test-context"] = localhistory.ContextIdentity{SignalEpoch: p.SignalEpoch}
-			settings.ContextOverrides["test-context"] = localhistory.PolicyOverride{Enabled: &p.Enabled, SignalHistory: &p.SignalHistory, RetentionDays: &p.RetentionDays}
+			settings.ContextOverrides["test-context"] = localhistory.PolicyOverride{Enabled: &p.Enabled, RetentionDays: &p.RetentionDays}
 			if err := localhistory.SaveSettings(dir, settings); err != nil {
 				t.Fatal(err)
 			}
@@ -246,12 +237,12 @@ func TestHistorySettingsExistingIdentityAndConsentOff(t *testing.T) {
 			}
 			defer s.CloseLocalHistory()
 			// Explicitly revoke consent while retaining the server-owned generation.
-			body := `{"scope":"context","globalRevision":0,"enabled":false,"retentionDays":90,"signalHistory":false,"revision":0}`
+			body := `{"scope":"context","globalRevision":0,"recordHistory":false,"retentionDays":90,"revision":0}`
 			if w := historySettingsRequest(h, http.MethodPost, "test-context", body); w.Code != 200 {
 				t.Fatal(w.Code, w.Body.String())
 			}
 			saved := s.historyPolicy("test-context")
-			if saved.SignalHistory || saved.SignalEpoch != epoch {
+			if saved.Enabled || saved.SignalEpoch != epoch {
 				t.Fatal("consent-off save changed identity or consent", saved)
 			}
 		})

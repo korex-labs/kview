@@ -3,6 +3,7 @@ package dto
 type IngressListItemDTO struct {
 	ResourceRelationshipCarrier `json:"-"`
 	Name                        string                       `json:"name"`
+	UID                         string                       `json:"uid,omitempty"`
 	Namespace                   string                       `json:"namespace"`
 	Labels                      map[string]string            `json:"-"`
 	Annotations                 map[string]string            `json:"-"`
@@ -40,6 +41,7 @@ type IngressDetailsDTO struct {
 }
 
 type IngressSummaryDTO struct {
+	IngressClassRef  string            `json:"ingressClassRef"`
 	Name             string            `json:"name"`
 	Namespace        string            `json:"namespace"`
 	IngressClassName string            `json:"ingressClassName"`

@@ -1,7 +1,6 @@
 package localhistory
 
 import (
-	"encoding/json"
 	"slices"
 	"sort"
 	"time"
@@ -93,7 +92,7 @@ func reduceTrends(old, next TrendBatch) (TrendBatch, TrendHour) {
 	reservedSignals, reservedBytes := 0, 0
 	if !next.FullProjection {
 		for _, p := range prior {
-			raw, _ := json.Marshal(p)
+			raw := admissionDomain(p, &next)
 			reservedSignals += p.retainedSignals()
 			reservedBytes += len(raw) + 1
 		}
@@ -101,7 +100,7 @@ func reduceTrends(old, next TrendBatch) (TrendBatch, TrendHour) {
 	// Reserve the actual envelope plus room for reducer-owned counters and reasons.
 	envelope := next
 	envelope.Domains = nil
-	metadata, _ := json.Marshal(envelope)
+	metadata, _ := encodeState(envelope)
 	budget := trendStateMaxBytes - len(metadata) - 4096
 	pending := make(map[string]*SparseComparison)
 	losses := 0
@@ -194,13 +193,24 @@ func reduceTrends(old, next TrendBatch) (TrendBatch, TrendHour) {
 				d.ComparisonLostAt = p.ComparisonLostAt
 			}
 		}
-		raw, _ := json.Marshal(d)
+		raw := admissionDomain(d, &next)
 		if exists && !next.FullProjection {
-			pr, _ := json.Marshal(p)
+			pr := admissionDomain(p, &next)
 			reservedSignals -= p.retainedSignals()
 			reservedBytes -= len(pr) + 1
 		}
-		if len(merged) >= TrendMaxDomains || signals+reservedSignals+d.retainedSignals() > TrendMaxSignals || size+reservedBytes+len(raw)+1 > budget {
+		domainCount, signalCount, domainBytes := len(merged)+1, signals+reservedSignals+d.retainedSignals(), size+reservedBytes+len(raw)+1
+		if domainCount > TrendMaxDomains || signalCount > TrendMaxSignals || domainBytes > budget {
+			if next.FullProjection && next.admissionFailure == nil {
+				switch {
+				case domainCount > TrendMaxDomains:
+					next.admissionFailure = capacity("reducer_domains", canonicalCap, int64(domainCount), TrendMaxDomains)
+				case signalCount > TrendMaxSignals:
+					next.admissionFailure = capacity("reducer_signals", canonicalCap, int64(signalCount), TrendMaxSignals)
+				default:
+					next.admissionFailure = capacity("reducer_domain_bytes", canonicalCap, int64(domainBytes), int64(budget))
+				}
+			}
 			losses++
 			if !exists || next.FullProjection {
 				continue
@@ -211,7 +221,7 @@ func reduceTrends(old, next TrendBatch) (TrendBatch, TrendHour) {
 			d.Gap = true
 			d.CarriedForward = p.BaselineKnown
 			d.Reason = "domain-cap"
-			raw, _ = json.Marshal(d)
+			raw = admissionDomain(d, &next)
 			if signals+d.retainedSignals() > TrendMaxSignals || size+len(raw)+1 > budget {
 				continue
 			}
@@ -227,9 +237,11 @@ func reduceTrends(old, next TrendBatch) (TrendBatch, TrendHour) {
 		if c == nil || signals+len(c.Signals) > TrendMaxSignals {
 			continue
 		}
-		raw, _ := json.Marshal(c)
-		lostAt, _ := json.Marshal(d.ComparisonLostAt)
-		extra := len(raw) + len(`,"lastComplete":`) - len(`,"comparisonLostAt":`) - len(lostAt)
+		before := admissionDomain(*d, &next)
+		candidate := *d
+		candidate.LastComplete, candidate.ComparisonLostAt = c, time.Time{}
+		after := admissionDomain(candidate, &next)
+		extra := len(after) - len(before)
 		if size+extra <= budget {
 			d.LastComplete, d.ComparisonLostAt = c, time.Time{}
 			size += extra

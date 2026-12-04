@@ -5,6 +5,19 @@ This is the current signal-only History contract. Operator instructions live in
 contains four charts; Settings → Dataplane → History owns collection consent.
 There is no gauge/import mode, resource table or instance Timeline in the UI.
 
+## Collector error logs
+
+Search kview logs for `history collector failed`. `operation` distinguishes append,
+prune and startup budget enforcement; `context_id` is the first eight SHA-256
+bytes of the exact context name, in hex. `reason` identifies the rejecting gate.
+Capacity errors include numeric `actual` and `limit` (counts or bytes as named).
+Reducer and hourly group limits are independent of the retained-byte setting:
+raising that setting only helps a `retained_bytes` rejection. `decode_payload`
+points to unreadable stored data; `storage_io` calls for checking storage on the machine running kview.
+Logs omit raw errors, paths and source identities. A persistent failure repeats
+at most once per reason and operation every five minutes; only success of the
+same operation reports recovery. No log reconstructs an earlier rejected batch.
+
 ## Ownership and consent
 
 - `internal/dataplane` reads already-published caches and reuses the pure Dashboard
@@ -17,10 +30,10 @@ There is no gauge/import mode, resource table or instance Timeline in the UI.
   Queries never collect, prune, or backfill. Publication-driven does not guarantee
   full transition capture: coalescing, overflow and missing dependencies degrade coverage.
 - `internal/server/handlers_history_settings.go` owns durable exact-context policy.
-  `enabled` and separate `signalHistory` consent default OFF. Collection consent
-  does not grant resource-identity consent. Opening either UI surface or
+  One switch, **Record signal history**, authorizes both collection and local
+  storage of signal observations and resource identities. It defaults off. Opening either UI surface or
   changing a browser profile never enables collection or resets consent.
-- The server generates `signalEpoch` only on the first valid explicit identity-consent
+- kview generates `signalEpoch` only on the first valid explicit identity-consent
   save, persists it before starting collection, and preserves it across ordinary
   saves, disable/re-enable and restart. `signalEpoch` is server-owned GET metadata,
   never a POST field. No operator epoch field, implicit rotation or retarget detection exists.
@@ -54,14 +67,19 @@ not per-context Kubernetes RBAC.
 Settings POST requires explicit Bearer authority, JSON, one known exact context,
 no query parameters, a bounded body and the current revision. Read-only mode locks
 changes. POST requires `{scope, revision, globalRevision}`, with optional
-`enabled`, `signalHistory`, `retentionDays` and context-only `reset`. Policy values
+`recordHistory` (boolean), `retentionDays`, `maxRetainedMiB` (integer, 64–2048)
+and context-only `reset`. Current-envelope files predating the size field load
+with a global default of 256 MiB and no implicit size overrides. A size-only
+edit reconfigures affected collectors without rotating the epoch or binding.
+Policy values
 are sparse overrides, not replacement policies. Reset removes overrides before
 applying any supplied fields. Retired fields and legacy bodies are rejected.
-GET returns global defaults, sparse override, effective policy, server-owned epoch,
+GET uses `enabled` for recording in global defaults, sparse override and effective
+policy. It also returns the kview-owned epoch,
 collector status, capabilities, editability, and sanitized per-context startup failures.
 Global defaults contain no epoch; each consenting registered context gets an
 independent durable generation before collection, including newly discovered contexts
-on restart. Collection and identity consent default OFF. Browser profile changes
+on restart. Recording defaults to off. Browser profile changes
 cannot opt in. Global edits reconcile inheritors without replacing explicit overrides. Revision conflicts require reading back current durable
 state before retrying. Persist desired state first; cancel/join the old
 worker before closing/reopening its DB. Start failure reports saved desired state
@@ -75,11 +93,12 @@ or follow-up reads from publishing for the old identity. Cancellation cannot und
 POST already durably accepted by the server.
 
 Disabling joins/closes the worker but does not erase data; data reads require
-re-enabling collection and identity consent. Disabled stores are not pruned.
+turning recording back on. Disabled stores are not pruned.
 Retention is 30/90 days; shortening prunes during successful publication or
 maintenance, increasing cannot recover removed observations. Queries do not prune. bbolt reuses freed pages but does not automatically shrink its
-file. The logical 512 MiB guard (496 MiB ingestion threshold) is not a filesystem
-quota, free-space guarantee or aggregate disk budget.
+file. Age and the configured per-context logical payload limit both bound the
+retained hours; increasing a limit does not restore discarded data. The size
+setting is not a filesystem quota, free-space guarantee or aggregate disk budget.
 
 Use Settings → Dataplane → History for exact-context collection consent. There
 is no startup JSON override or separate gauge API.
@@ -87,7 +106,7 @@ is no startup JSON override or separate gauge API.
 ## Trends API and interpretation
 
 `GET /api/history/signal-trends` is authenticated and background-classified, requires
-exactly one nonempty `X-Kview-Context`, collection plus identity consent, and no body.
+exactly one nonempty `X-Kview-Context`, effective local recording consent, and no body.
 It reads retained history and, only when requested, process-local diagnostics;
 never samples or refreshes caches. `from`/`to` are UTC hour boundaries, `[from,to)`, up to
 90 days. Invalid/duplicate/unknown query fields are rejected.
@@ -103,7 +122,9 @@ identities and global period/detail; the API accepts only current mode names.
 - Namespaces: `topSignals10`, `topChanges10`, `favourites`, `recent`, `custom`, `tag`.
 - Explicit `rule`, `node`, `namespace` lists have at most 20 keys each. Empty custom
   selection selects nothing. Node keys are JSON `[name,uid]`; names are not identity.
-  Favourites/recent/tags resolve to current UI namespace lists, not historical tags.
+  Favourites/recent resolve to current namespace lists. Tag selections union current
+  cache matches; the Nodes Tag UI sends `nodesMode=custom` with exact cached `[name,uid]`
+  keys, never resolving names against the retained catalog. Tags are not historical.
 
 Schema version 1 returns exact context/window and query cutoff `asOf`, `severity`, `rules`, `nodes`,
 `namespaces`, bounded `catalog`, and `diagnostics`. Series carry key/label, fixed-window
@@ -124,6 +145,18 @@ source age, rather than inventing observations at bucket timestamps.
 Go zero timestamps mean unavailable; nullable diagnostic rule lists normalize to
 empty lists. Replay identity uses bounded per-dependency publication generations,
 not ordering of the minimum source timestamp; policy changes establish a new baseline.
+
+On `severity[key=all]` only, an optional point-level `severityDelta: {high, medium, low}`
+attributes `confirmedChanges + firstSeen`. An arrival or first sighting counts at its
+observed severity, a resolution at its previous severity, and a severity change once at
+its new severity. The reducer records these alongside the accepted events, before
+hourly and quarter-hour compaction; active counts and diagnostic examples cannot
+reconstruct them. The counters sum to the retained score even under partial observation;
+they are not an estimate of unseen events. Absent is not zero. Legacy slots (including
+a legacy prefix merged with new events), gaps, and projected carry have no breakdown.
+Coarse displays sum observed slot counters, never carry or redistribute the aggregate,
+and must not present a mixed range as fully attributed. The counters expire with the
+slot; there is no separate index, migration or backfill.
 
 Rankings are fixed for the range, descending score then ascending exact key.
 Top signals sums displayed hourly active High + Medium + Low values (`totalScore`), including retained carry. Top Changes (`changesScore`) sums changes and first-seen counts
@@ -162,8 +195,22 @@ mutated, and missing/derived/stale evidence cannot prove disappearance.
 
 Boundaries include 1024 scopes, 32768 domains, 20000 compact signals, 4096 groups,
 8 MiB current evidence, 2 MiB per hour and 64 MiB retained trend payload per DB.
-Queries have a conservative 32 MiB decoded-memory budget and can reject large ranges
-with HTTP 422, code `history_query_limit`, and instructions to shorten the period.
+Canonical reducer admission sizes the same compact domain representation stored
+in `current`. It preserves each rule/namespace domain, including observed empty
+and unavailable sources, and references common policy and observation time only
+when equal. The current reader also accepts legacy domain arrays; there is no
+startup migration or backfill. Older writers cannot decode compact domain objects.
+Hourly documents and the query contract are unchanged.
+The reader scans one bbolt snapshot twice, starting at the single predecessor
+hour. The first pass collects the period catalog and accumulates Top scores
+from projected hourly values, including carry-forward in gaps. Explicit selections
+need catalog discovery but no candidate ranking. The second pass projects only
+severity and selected series into the response; it does not retain a window of
+hour documents. Only opt-in diagnostic reads decode hourly transition evidence.
+The conservative 32 MiB query budget covers distinct ranking identities, catalog,
+selected hourly output, requested evidence and transient hourly decoding together.
+An oversized working set or output can still return HTTP 422, code
+`history_query_limit`, with instructions to shorten the period.
 This is not a storage outage (503). The HTTP request context reaches the collector
 and store scans/projections through cancellable wrappers; existing context-free Go
 call sites remain valid. Cancellation is cooperative between bounded operations,
@@ -324,7 +371,7 @@ separately formats database bytes (including overhead and other history data).
 Document hiding aborts/pauses; returning resumes once. Leaving History unmounts work;
 context/token changes key state and abort old inventory/trend/settings requests.
 The Settings History tab reuses the Dataplane Global defaults / This context selector
-but persists only server-owned History settings, independently of browser profiles.
+but persists History settings on the machine running kview, independently of browser profiles.
 Debounced serialized autosave sends only edited fields with both revisions. Pending
 latest intent survives in-flight requests and conflicts; a newer reset supersedes
 obsolete failed fields. Explicit retry rereads authoritative state; context, token
@@ -335,7 +382,7 @@ when the selected collector runs and defaults were saved durably.
 ## Canonical publication lifecycle
 
 `/api/history/status` exposes exact-context collector status. The collector uses
-one publication-driven signal path: explicit collection and identity consent bind
+one publication-driven signal path: explicit consent to record signal history binds
 the exact context's bounded publication queue. The worker evaluates the canonical
 Dashboard projection and writes retained trends; maintenance handles retention
 without manufacturing observations. Reads never drive ingestion.

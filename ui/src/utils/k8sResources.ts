@@ -30,6 +30,12 @@ export type ListResourceKey =
   | "clusterrolebindings"
   | "persistentvolumeclaims"
   | "persistentvolumes"
+  | "poddisruptionbudgets"
+  | "storageclasses"
+  | "volumeattachments"
+  | "apiservices"
+  | "validatingwebhookconfigurations"
+  | "mutatingwebhookconfigurations"
   | "nodes"
   | "namespaces"
   | "customresourcedefinitions"
@@ -153,6 +159,12 @@ export const resourceMeta: Record<ListResourceKey, ResourceMeta> = {
   clusterrolebindings: { label: "Cluster Role Bindings", clusterScoped: true, icon: "clusterrolebindings" },
   persistentvolumeclaims: { label: "Persistent Volume Claims", clusterScoped: false, icon: "persistentvolumeclaims" },
   persistentvolumes: { label: "Persistent Volumes", clusterScoped: true, icon: "persistentvolumes" },
+  poddisruptionbudgets: { label: "Pod Disruption Budgets", clusterScoped: false, icon: "policy" },
+  storageclasses: { label: "Storage Classes", clusterScoped: true, icon: "storage" },
+  volumeattachments: { label: "Volume Attachments", clusterScoped: true, icon: "storage" },
+  apiservices: { label: "API Services", clusterScoped: true, icon: "extensions" },
+  validatingwebhookconfigurations: { label: "Validating Webhook Configurations", clusterScoped: true, icon: "extensions" },
+  mutatingwebhookconfigurations: { label: "Mutating Webhook Configurations", clusterScoped: true, icon: "extensions" },
   nodes: { label: "Nodes", clusterScoped: true, icon: "nodes" },
   namespaces: { label: "Namespaces", clusterScoped: true, icon: "namespaces" },
   customresourcedefinitions: { label: "Custom Resource Definitions", clusterScoped: true, icon: "customresourcedefinitions" },
@@ -251,6 +263,12 @@ function defaultSearchFields(key: ListResourceKey): string[] {
       return ["name", "roleName", "bindingHint", "subjectBreadth", "signalSeverity", "listSignalSeverity"];
     case "persistentvolumeclaims":
       return ["name", "status", "phase", "storageClass", "storageClassName", "volumeName", "signalSeverity", "listSignalSeverity"];
+    case "poddisruptionbudgets": return ["name", "selectorText"];
+    case "storageclasses": return ["name", "provisioner", "volumeBindingMode", "reclaimPolicy"];
+    case "volumeattachments": return ["name", "nodeName", "persistentVolumeName", "attacher"];
+    case "apiservices": return ["name", "group", "version", "available"];
+    case "validatingwebhookconfigurations": return ["name"];
+    case "mutatingwebhookconfigurations": return ["name"];
     case "persistentvolumes":
       return ["name", "status", "phase", "storageClass", "storageClassName", "claim", "claimRef.name", "claimRef.namespace", "signalSeverity", "listSignalSeverity"];
     case "resourcequotas":
@@ -300,6 +318,8 @@ function defaultFilterLabel(key: ListResourceKey): string {
     case "roles":
     case "rolebindings":
       return "Filter (name/signal)";
+    case "poddisruptionbudgets":
+      return "Filter (name/selector)";
     case "resourcequotas":
       return "Filter (name/key)";
     case "secrets":
@@ -338,7 +358,7 @@ export const sidebarGroups: SidebarGroup[] = [
     id: "policy",
     label: "Policy",
     icon: "policy",
-    items: ["networkpolicies", "resourcequotas", "limitranges"],
+    items: ["networkpolicies", "resourcequotas", "limitranges", "poddisruptionbudgets"],
   },
   {
     id: "configuration",
@@ -356,7 +376,7 @@ export const sidebarGroups: SidebarGroup[] = [
     id: "storage",
     label: "Storage",
     icon: "storage",
-    items: ["persistentvolumeclaims", "persistentvolumes"],
+    items: ["persistentvolumeclaims", "persistentvolumes", "storageclasses", "volumeattachments"],
   },
   {
     id: "helm",
@@ -368,7 +388,7 @@ export const sidebarGroups: SidebarGroup[] = [
     id: "extensions",
     label: "Extensions",
     icon: "extensions",
-    items: ["customresources", "clusterresources", "customresourcedefinitions"],
+    items: ["customresources", "clusterresources", "customresourcedefinitions", "apiservices", "validatingwebhookconfigurations", "mutatingwebhookconfigurations"],
   },
   {
     id: "cluster",
@@ -450,6 +470,12 @@ export const listResourceAccess: Record<ListResourceKey, AccessReviewResource> =
   clusterrolebindings: { group: "rbac.authorization.k8s.io", resource: "clusterrolebindings" },
   persistentvolumeclaims: { group: "", resource: "persistentvolumeclaims" },
   persistentvolumes: { group: "", resource: "persistentvolumes" },
+  poddisruptionbudgets: { group: "policy", resource: "poddisruptionbudgets" },
+  storageclasses: { group: "storage.k8s.io", resource: "storageclasses" },
+  volumeattachments: { group: "storage.k8s.io", resource: "volumeattachments" },
+  apiservices: { group: "apiregistration.k8s.io", resource: "apiservices" },
+  validatingwebhookconfigurations: { group: "admissionregistration.k8s.io", resource: "validatingwebhookconfigurations" },
+  mutatingwebhookconfigurations: { group: "admissionregistration.k8s.io", resource: "mutatingwebhookconfigurations" },
   nodes: { group: "", resource: "nodes" },
   namespaces: { group: "", resource: "namespaces" },
   customresourcedefinitions: { group: "apiextensions.k8s.io", resource: "customresourcedefinitions" },

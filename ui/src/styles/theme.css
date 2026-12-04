@@ -136,11 +136,16 @@
   --link-color-visited: #b89cff;
 }
 
-/* Opt in on the existing scroll owner only; never on the app/theme root.
- * scrollbar-color inherits: reset non-opted-in descendants so nested grids,
- * viewers and editors retain native colors; explicit nested opt-ins keep theirs.
- * No geometry, overflow, focus, motion or input behavior belongs in this class.
+/* scrollbar-color inherits from the document, including into body portals.
+ * Do not set scrollbar-width on descendants: tabs and virtual scrollers hide
+ * their own bars. Only the grid's explicit axis slots opt back into paint.
  */
+@media (forced-colors: none) {
+  html {
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+}
+
 .kview-native-scrollbar {
   scrollbar-width: auto;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
@@ -150,7 +155,10 @@
   scrollbar-color: var(--scrollbar-thumb-hover) var(--scrollbar-track);
 }
 
-.kview-native-scrollbar :not(.kview-native-scrollbar) {
+/* Editors scroll a transparent textarea over a synchronized highlight/gutter.
+ * Their sibling layers share a frame; don't recolor the independent viewports. */
+:where(textarea, :has(> textarea):has(> [aria-hidden="true"]), .xterm, .react-flow,
+       .MuiTabs-hideScrollbar, .MuiDataGrid-root) {
   scrollbar-color: auto;
 }
 
@@ -160,6 +168,20 @@
  */
 @supports not (scrollbar-color: auto) {
   @media (forced-colors: none) {
+    /* Pseudo-elements do not inherit. Scope fallback paint to ordinary owners,
+     * stopping before library-managed viewports. Keep the explicit rules below
+     * for axis slots inside the grid and older engines without @scope. */
+    @scope (html) to (textarea, :has(> textarea):has(> [aria-hidden="true"]), .xterm, .react-flow, .MuiTabs-hideScrollbar, .MuiDataGrid-root) {
+      ::-webkit-scrollbar, ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner {
+        background-color: var(--scrollbar-track);
+      }
+      ::-webkit-scrollbar-thumb {
+        background-color: var(--scrollbar-thumb);
+      }
+      ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active {
+        background-color: var(--scrollbar-thumb-hover);
+      }
+    }
     .kview-native-scrollbar::-webkit-scrollbar,
     .kview-native-scrollbar::-webkit-scrollbar-track,
     .kview-native-scrollbar::-webkit-scrollbar-corner {

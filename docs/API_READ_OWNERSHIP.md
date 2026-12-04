@@ -45,16 +45,16 @@ a plane or reads Kubernetes. `POST /api/history/settings` is an explicit bearer/
 local-state mutation, blocked in read-only mode and cross-site requests. It validates
 known context and required `{scope, revision, globalRevision}`: scope is `global`
 or `context`, revision targets that scope, and globalRevision guards inheritance.
-Optional `enabled`, `signalHistory`, and `retentionDays` form a sparse mutation;
+Optional `recordHistory` (one consent boolean), `retentionDays` and `maxRetainedMiB` form a sparse mutation;
 context-only `reset` clears overrides before applying supplied fields. Unknown and
 retired fields are rejected; there is no legacy mutation fallback. The epoch is
-GET-only. GET includes global defaults, sparse context override and effective policy.
+GET-only. GET includes global defaults, sparse context override and effective policy. Recording is read as `enabled` in these values.
 The mutation atomically saves private settings, then reconciles affected collectors
 without restarting unchanged contexts. Global changes include inheritors, while
 explicit field overrides remain isolated. Context epochs are independently generated
 and persisted before startup, including for contexts first discovered on restart. All history
 routes are background-classified, including settings. Ordinary UX is Settings →
-Dataplane → History → scope → retention → enable both consent switches (autosaved), not a config file.
+Dataplane → History → scope → retention → turn on **Record signal history** (autosaved), not a config file.
 History includes the full Dashboard signal population after its policy filters.
 Dataplane enrichment controls upstream cached evidence, not a History scope filter.
 Incompatible database startup failures return `history_database_incompatible` with
@@ -70,7 +70,7 @@ DB but preserves data; disabled data queries return 409 until re-enabled. Disabl
 contexts do not prune. Read handlers hold the server read lock through Query;
 exclusive reconfiguration joins workers before DB close/reopen.
 `internal/localhistory` owns origin isolation, publication ingestion, retention,
-bounded signal trends and read-only queries. With explicit collection and identity
+bounded signal trends and read-only queries. With explicit local signal recording
 consent, the manager publishes bounded dirty-source metadata to the collector;
 the worker evaluates the canonical Dashboard projection from cached dependencies
 and persists incremental trends. Maintenance prunes without inventing observations.

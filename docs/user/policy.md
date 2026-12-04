@@ -1,6 +1,6 @@
 # Policy
 
-Policy views cover Network Policies, ResourceQuotas, and LimitRanges.
+Policy views cover Network Policies, ResourceQuotas, LimitRanges, and Pod Disruption Budgets.
 
 ## What This View Is For
 
@@ -29,6 +29,25 @@ min, max, default, default request, and max limit ratio values, events,
 metadata, and YAML. The drawer includes delete and YAML apply actions when
 permissions allow. Namespace capacity summaries can open the matching
 LimitRange drawer directly.
+
+## Pod Disruption Budgets
+
+Open **Policy → Pod Disruption Budgets** in the namespace you want to inspect.
+Select a row to compare **Min available** or **Max unavailable** with the
+controller’s **Current healthy**, **Desired healthy**, and **Expected Pods**.
+**Disruptions allowed** is the reported allowance for voluntary evictions.
+Zero alone does not mean there is an outage or that anyone attempted a drain.
+Check **Reported status** before relying on the counts: **Stale** means the
+observed generation differs from the budget’s generation; **Not yet verified**
+means a generation is missing or has not yet been observed.
+
+Select the namespace chip in the list or budget details to open its Namespace drawer.
+To check one Pod, open its **Overview** to see matching budgets in the **Disruption budgets** panel.
+Select a matching budget to inspect it; close the budget to return to the Pod.
+The panel uses the loaded Pod labels and reuses the namespace budget list for up to 30 seconds within the same context and session. It does not poll. Use **Retry** if the lookup fails. In `policy/v1`, an absent selector selects no
+Pods; an empty selector selects all Pods in the budget’s namespace. Label and
+expression requirements must all match. An access error means the lookup could
+not be completed, not that the Pod has no applicable budget.
 
 ## Common Workflows
 

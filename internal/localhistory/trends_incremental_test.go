@@ -19,7 +19,7 @@ func retainedTrend(t *testing.T, s *Store, context string) TrendBatch {
 	t.Helper()
 	var b TrendBatch
 	if err := s.db.View(func(tx *bolt.Tx) error {
-		return json.Unmarshal(tx.Bucket(trendBucket).Bucket(signalContextKey(context)).Get([]byte("current")), &b)
+		return decodeState(tx.Bucket(trendBucket).Bucket(signalContextKey(context)).Get([]byte("current")), &b)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestTrendsIncrementalMergedCapsPrioritizeAdmitted(t *testing.T) {
 }
 func TestTrendsIncrementalIndependentChangesWithNullActive(t *testing.T) {
 	at := epoch.Truncate(time.Hour)
-	p := projectTrendPoint(at, at.Add(time.Hour), TrendPoint{}, TrendPoint{At: at, ConfirmedChanges: 3, ChangesCoverage: "partial"}, true, 24*time.Hour)
+	p := projectTrendPoint(at, at.Add(time.Hour), TrendPoint{}, TrendPoint{At: at, ConfirmedChanges: 3, ChangesCoverage: "partial"}, true, 24*time.Hour, time.Hour)
 	if p.Counts != nil || p.ConfirmedChanges != 3 {
 		t.Fatal(p)
 	}

@@ -51,6 +51,8 @@ import {
   loadingCenterSx,
 } from "../../../theme/sxTokens";
 
+import { jobDisplayStatus } from "./jobDisplayStatus";
+
 type JobDetails = {
   summary: JobSummary;
   conditions: JobCondition[];
@@ -222,6 +224,7 @@ function JobDrawerContent(props: JobDrawerProps) {
   }, [props.open, name, ns, props.token, retryNonce, offline, refreshNonce]);
 
   const summary = details?.summary;
+  const status = summary ? jobDisplayStatus(summary, details?.conditions || []) : "-";
   const linkedPods = details?.linkedPods;
 
   const resourceSignals = useResourceSignals({
@@ -262,12 +265,12 @@ function JobDrawerContent(props: JobDrawerProps) {
       {
         label: "Status",
         value: (
-          <Chip size="small" label={valueOrDash(summary?.status)} color={jobStatusChipColor(summary?.status)} />
+          <Chip size="small" label={status} color={jobStatusChipColor(status)} />
         ),
       },
       { label: "Active", value: valueOrDash(summary?.active) },
       { label: "Succeeded", value: valueOrDash(summary?.succeeded) },
-      { label: "Failed", value: valueOrDash(summary?.failed) },
+      { label: "Failed attempts", value: valueOrDash(summary?.failed) },
       {
         label: "Completions / Parallelism",
         value: `${valueOrDash(summary?.completions)} / ${valueOrDash(summary?.parallelism)}`,
@@ -279,7 +282,7 @@ function JobDrawerContent(props: JobDrawerProps) {
       { label: "Age", value: fmtAge(summary?.ageSec) },
       { label: "Linked Pods", value: linkedPods ? `${linkedPods.ready}/${linkedPods.total}` : "-" },
     ],
-    [summary, linkedPods]
+    [summary, linkedPods, status]
   );
 
   return (

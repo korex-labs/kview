@@ -3,8 +3,8 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createTheme, ThemeProvider } from "@mui/material";
-import SignalTrendsChart from "./SignalTrendsChart";
-import { parseSignalTrends, trendLines, type ChartLine, type TrendPoint, type TrendQuery, trendHour } from "./signalTrends";
+import SignalTrendsChart, { chartBuckets } from "./SignalTrendsChart";
+import { trendValue, parseSignalTrends, trendLines, type ChartLine, type TrendPoint, type TrendQuery, trendHour } from "./signalTrends";
 import wireFixtures from "./testdata/signalTrends.wire.json";
 
 import { carriedTrendFixture, fixtureQuery, trendFixture } from "./signalTrends.testFixtures";
@@ -39,6 +39,31 @@ function line(values: Array<number | null>, key = "alpha", coverage: TrendPoint[
 function mount(lines: ChartLine[], mode: "light" | "dark" = "light") {
   return render(<ThemeProvider theme={createTheme({ palette: { mode } })}><SignalTrendsChart title="Signals" lines={lines} from={from} to={new Date(Date.parse(from) + (lines[0]?.points.length || 4) * trendHour).toISOString()} hours={1} /></ThemeProvider>);
 }
+it("keeps legend hover and focus passive, then navigates once from the keyboard menu", async () => {
+  const navigate = vi.fn();
+  const key = JSON.stringify(["worker-a", "uid-a"]);
+  const { container } = render(<SignalTrendsChart title="Nodes" group="nodes" onNavigate={navigate}
+    lines={[{ ...line([2, 1], key), label: "Worker A" }]} from={from} to={fixtureQuery.to} hours={1} />);
+  const button = screen.getByRole("button", { name: "Worker A: current actions" });
+  const path = container.querySelector(".MuiLineChart-line")!;
+  fireEvent.mouseEnter(button);
+  expect(path.getAttribute("data-highlighted")).toBe("true");
+  fireEvent.mouseLeave(button);
+  expect(path.getAttribute("data-highlighted")).not.toBe("true");
+  act(() => button.focus());
+  expect(path.getAttribute("data-highlighted")).toBe("true");
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(navigate).not.toHaveBeenCalled();
+
+  fireEvent.keyDown(button, { key: "ArrowDown" });
+  const menu = await screen.findByRole("menu", { name: "Actions for Worker A" });
+  expect(document.activeElement).toBe(within(menu).getByText("View current signals"));
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(within(menu).getByText("Open current Node (matching UID)"));
+  fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+  expect(navigate.mock.calls).toEqual([[{ resource: { kind: "Node", name: "worker-a", namespace: "", expectedUID: "uid-a" } }]]);
+  expect(screen.queryByRole("menu")).toBeNull();
+});
 it("uses real library paths with null gaps and visible isolated observations", () => {
   const { container } = mount([line([1, 2, null, 4, null, 0])]);
   const path = container.querySelector(".MuiLineChart-line")!;
@@ -474,7 +499,7 @@ it.each([3, 10, 11])("budgets the legend header and ten natural rows for %i seri
   const headerPadding = padding(table.querySelector("thead th")!);
   const rowPadding = padding(rows[0].querySelector("th")!);
   for (const cell of table.querySelectorAll("th, td")) expect(padding(cell)).toBe(rowPadding);
-  const textHeight = Number(style.lineHeight) * parseFloat(style.fontSize);
+  const textHeight = style.lineHeight.endsWith("px") ? parseFloat(style.lineHeight) : Number(style.lineHeight) * parseFloat(style.fontSize);
   expect(parseFloat(style.maxHeight)).toBe(11 * textHeight + headerPadding + 10 * rowPadding);
   expect(getComputedStyle(table.querySelector("thead")!).position).toBe("sticky");
   const label = rows[0].querySelector("th")!;
@@ -608,4 +633,18 @@ it("bounds SVG nodes for 20 series across 90 days, including alternating isolate
   expect(container.querySelectorAll('[data-observation="partial"]')).toHaveLength(20);
   expect(container.querySelectorAll("svg *").length).toBeLessThan(500);
   expect(container.querySelectorAll("circle").length).toBeLessThanOrEqual(20);
+});
+
+it("sums observed severity deltas across buckets, preserving coverage and legacy gaps", () => {
+  const samples = points([20, 10, 7, 4, 0]);
+  for (const p of samples) p.changesCoverage = "complete";
+  samples[0].severityDelta = { high: 0, medium: 1, low: 2 };
+  samples[1].severityDelta = { high: 1, medium: 0, low: 4 };
+  samples[1].changesCoverage = "partial";
+  samples[2].severityDelta = { high: 0, medium: 0, low: 3 };
+  const buckets = chartBuckets(samples, 2, "deltaLow");
+  expect(buckets.map(p => trendValue(p, "deltaLow"))).toEqual([6, 3, null]);
+  expect(buckets.map(p => p.changesCoverage)).toEqual(["partial", "unknown", "unknown"]);
+  expect(trendValue(samples[4], "deltaLow")).toBeNull();
+  expect(trendValue(samples[4], "changes")).toBe(1);
 });

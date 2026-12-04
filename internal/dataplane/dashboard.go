@@ -221,44 +221,50 @@ type ClusterDashboardSignalFocus struct {
 }
 
 type ClusterDashboardSignal struct {
-	Kind             string                       `json:"kind"`
-	KindLabel        string                       `json:"kindLabel,omitempty"`
-	Namespace        string                       `json:"namespace,omitempty"`
-	Name             string                       `json:"name,omitempty"`
-	Labels           map[string]string            `json:"labels,omitempty"`
-	Annotations      map[string]string            `json:"annotations,omitempty"`
-	MatchLabels      map[string]string            `json:"-"`
-	MatchAnnotations map[string]string            `json:"-"`
-	Severity         string                       `json:"severity"`
-	Score            int                          `json:"score"`
-	Reason           string                       `json:"reason"`
-	LikelyCause      string                       `json:"likelyCause,omitempty"`
-	SuggestedAction  string                       `json:"suggestedAction,omitempty"`
-	Confidence       string                       `json:"confidence,omitempty"`
-	Section          string                       `json:"section,omitempty"`
-	SignalType       string                       `json:"signalType,omitempty"`
-	SignalPriority   int                          `json:"signalPriority,omitempty"`
-	ResourceKind     string                       `json:"resourceKind,omitempty"`
-	ResourceName     string                       `json:"resourceName,omitempty"`
-	Scope            string                       `json:"scope,omitempty"`         // cluster | namespace
-	ScopeLocation    string                       `json:"scopeLocation,omitempty"` // namespace, node, or another scope-specific location
-	Focus            *ClusterDashboardSignalFocus `json:"focus,omitempty"`
-	ActualData       string                       `json:"actualData,omitempty"`
-	CalculatedData   string                       `json:"calculatedData,omitempty"`
-	FirstSeenAt      int64                        `json:"firstSeenAt,omitempty"`
-	LastSeenAt       int64                        `json:"lastSeenAt,omitempty"`
-	ObservedDays7d   int                          `json:"observedDays7d,omitempty"`
-	ObservedDays30d  int                          `json:"observedDays30d,omitempty"`
-	Recurring        bool                         `json:"recurring,omitempty"`
-	Acknowledged     bool                         `json:"acknowledged,omitempty"`
-	AcknowledgedAt   int64                        `json:"acknowledgedAt,omitempty"`
-	AckComment       string                       `json:"acknowledgementComment,omitempty"`
-	HistoryKey       string                       `json:"historyKey,omitempty"`
-	StateFingerprint string                       `json:"stateFingerprint,omitempty"`
-	Suppression      *SignalSuppressionMetadata   `json:"suppression,omitempty"`
+	backendService    string
+	routeImpact       *routeImpact
+	affectedIngresses []string
+	Kind              string                       `json:"kind"`
+	KindLabel         string                       `json:"kindLabel,omitempty"`
+	Namespace         string                       `json:"namespace,omitempty"`
+	Name              string                       `json:"name,omitempty"`
+	Labels            map[string]string            `json:"labels,omitempty"`
+	Annotations       map[string]string            `json:"annotations,omitempty"`
+	MatchLabels       map[string]string            `json:"-"`
+	MatchAnnotations  map[string]string            `json:"-"`
+	Severity          string                       `json:"severity"`
+	Score             int                          `json:"score"`
+	Reason            string                       `json:"reason"`
+	LikelyCause       string                       `json:"likelyCause,omitempty"`
+	SuggestedAction   string                       `json:"suggestedAction,omitempty"`
+	Confidence        string                       `json:"confidence,omitempty"`
+	Section           string                       `json:"section,omitempty"`
+	SignalType        string                       `json:"signalType,omitempty"`
+	SignalPriority    int                          `json:"signalPriority,omitempty"`
+	ResourceKind      string                       `json:"resourceKind,omitempty"`
+	ResourceName      string                       `json:"resourceName,omitempty"`
+	Scope             string                       `json:"scope,omitempty"`         // cluster | namespace
+	ScopeLocation     string                       `json:"scopeLocation,omitempty"` // namespace, node, or another scope-specific location
+	Focus             *ClusterDashboardSignalFocus `json:"focus,omitempty"`
+	ActualData        string                       `json:"actualData,omitempty"`
+	CalculatedData    string                       `json:"calculatedData,omitempty"`
+	FirstSeenAt       int64                        `json:"firstSeenAt,omitempty"`
+	LastSeenAt        int64                        `json:"lastSeenAt,omitempty"`
+	ObservedDays7d    int                          `json:"observedDays7d,omitempty"`
+	ObservedDays30d   int                          `json:"observedDays30d,omitempty"`
+	Recurring         bool                         `json:"recurring,omitempty"`
+	Acknowledged      bool                         `json:"acknowledged,omitempty"`
+	AcknowledgedAt    int64                        `json:"acknowledgedAt,omitempty"`
+	AckComment        string                       `json:"acknowledgementComment,omitempty"`
+	HistoryKey        string                       `json:"historyKey,omitempty"`
+	StateFingerprint  string                       `json:"stateFingerprint,omitempty"`
+	Suppression       *SignalSuppressionMetadata   `json:"suppression,omitempty"`
 }
 
 type ClusterDashboardListOptions struct {
+	// Timings is optional, request-owned, and populated synchronously only.
+	Timings                    *DashboardSignalsTimings `json:"-"`
+	signalNodeKey              func(ClusterDashboardSignal) string
 	SignalsFilter              string
 	SignalsFilters             []string
 	SignalsCombined            bool
@@ -387,15 +393,35 @@ func (m *manager) DashboardDataplaneSummary(ctx context.Context, clusterName str
 	}
 }
 
+// DashboardSignalsTimings measures foreground stages, not background worker lifetimes.
+type DashboardSignalsTimings struct{ Plane, Namespaces, Nodes, Projection time.Duration }
+
 func (m *manager) dashboardSummary(ctx context.Context, clusterName string, opts ClusterDashboardListOptions, includeSignals, includeDataplane bool) ClusterDashboardSummary {
 	ctx = ContextWithWorkSourceIfUnset(ctx, WorkSourceDashboard)
+	var started time.Time
+	if opts.Timings != nil {
+		started = time.Now()
+	}
 	policy := m.EffectivePolicy(clusterName)
 	planeAny, _ := m.PlaneForCluster(ctx, clusterName)
 	plane := planeAny.(*clusterPlane)
 
+	if opts.Timings != nil {
+		opts.Timings.Plane = time.Since(started)
+		started = time.Now()
+	}
 	nsSnap, _ := plane.NamespacesSnapshot(ctx, m.scheduler, m.clients, WorkPriorityMedium)
+	if opts.Timings != nil {
+		opts.Timings.Namespaces = time.Since(started)
+		started = time.Now()
+	}
 	nodesSnap, _ := plane.NodesSnapshot(ctx, m.scheduler, m.clients, WorkPriorityMedium)
 
+	if opts.Timings != nil {
+		opts.Timings.Nodes = time.Since(started)
+		started = time.Now()
+		defer func() { opts.Timings.Projection = time.Since(started) }()
+	}
 	nsObs := "not_loaded"
 	nodeObs := "not_loaded"
 	if !policy.Observers.Enabled || !policy.Observers.NamespacesEnabled {

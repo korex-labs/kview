@@ -16,6 +16,8 @@ import ListSignalChip from "../../shared/ListSignalChip";
 import StatusChip from "../../shared/StatusChip";
 import { dataplaneRevisionFetcher, defaultRevisionPollSec } from "../../../utils/dataplaneRevisionPoll";
 
+import { jobDisplayStatus } from "./jobDisplayStatus";
+
 type Job = {
   uid?: string;
   name: string;
@@ -32,6 +34,7 @@ type Job = {
 };
 
 type Row = Job & { id: string };
+const getBulkTarget = (row: Row) => ({ name: row.name, namespace: row.namespace, uid: row.uid ?? "" });
 
 const columns: GridColDef<Row>[] = [
   { field: "name", headerName: "Name", flex: 1, minWidth: 240 },
@@ -40,7 +43,7 @@ const columns: GridColDef<Row>[] = [
     headerName: "Status",
     width: 140,
     renderCell: (p) => {
-      const status = String(p.row.listStatus || p.row.status || "");
+      const status = jobDisplayStatus(p.row);
       return <StatusChip label={status || "-"} color={jobStatusChipColor(status)} />;
     },
   },
@@ -56,7 +59,7 @@ const columns: GridColDef<Row>[] = [
   },
   { field: "active", headerName: "Active", width: 110, type: "number" },
   { field: "succeeded", headerName: "Succeeded", width: 120, type: "number" },
-  { field: "failed", headerName: "Failed", width: 110, type: "number" },
+  { field: "failed", headerName: "Failed attempts", width: 140, type: "number" },
   {
     field: "durationSec",
     headerName: "Duration",
@@ -119,6 +122,7 @@ export default function JobsTable({ token, namespace }: { token: string; namespa
         pollSec: defaultRevisionPollSec,
       }}
       enabled={!!namespace}
+      getBulkTarget={getBulkTarget}
       resourceKey="jobs"
       namespace={namespace}
       renderDrawer={({ selectedId, open, onClose }) => {

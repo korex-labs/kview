@@ -34,10 +34,36 @@ type ServiceTrafficDTO struct {
 	LoadBalancerIngress   []string `json:"loadBalancerIngress,omitempty"`
 }
 
+type ServiceEndpointTargetDTO struct {
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	Namespace string `json:"namespace,omitempty"`
+	UID       string `json:"uid,omitempty"`
+}
+
+type ServiceEndpointPortDTO struct {
+	Name     *string `json:"name,omitempty"`
+	Port     *int32  `json:"port,omitempty"`
+	Protocol string  `json:"protocol,omitempty"`
+}
+
+type ServiceEndpointRowDTO struct {
+	Addresses   []string                  `json:"addresses"`
+	Ports       []ServiceEndpointPortDTO  `json:"ports"`
+	Ready       *bool                     `json:"ready,omitempty"`
+	Serving     *bool                     `json:"serving,omitempty"`
+	Terminating *bool                     `json:"terminating,omitempty"`
+	NodeName    *string                   `json:"nodeName,omitempty"`
+	TargetRef   *ServiceEndpointTargetDTO `json:"targetRef,omitempty"`
+}
+
 type ServiceEndpointsDTO struct {
-	Ready    int32                   `json:"ready"`
-	NotReady int32                   `json:"notReady"`
-	Pods     []ServiceEndpointPodDTO `json:"pods,omitempty"`
+	Coverage  string                  `json:"coverage"`
+	Rows      []ServiceEndpointRowDTO `json:"rows"`
+	Truncated bool                    `json:"truncated,omitempty"`
+	Ready     *int32                  `json:"ready"`
+	NotReady  *int32                  `json:"notReady"`
+	Pods      []ServiceEndpointPodDTO `json:"pods,omitempty"`
 }
 
 type ServiceEndpointPodDTO struct {
@@ -50,6 +76,7 @@ type ServiceEndpointPodDTO struct {
 type ServiceListItemDTO struct {
 	ResourceRelationshipCarrier `json:"-"`
 	Name                        string            `json:"name"`
+	UID                         string            `json:"uid,omitempty"`
 	Namespace                   string            `json:"namespace"`
 	Labels                      map[string]string `json:"-"`
 	Annotations                 map[string]string `json:"-"`

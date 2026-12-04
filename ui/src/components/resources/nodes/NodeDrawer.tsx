@@ -98,13 +98,23 @@ function formatOsArch(summary?: NodeSummary) {
   return `${os} / ${arch}`;
 }
 
-export default function NodeDrawer(props: {
+type NodeDrawerProps = {
   open: boolean;
   onClose: () => void;
   token: string;
   nodeName: string | null;
-}) {
+  expectedUID?: string;
+};
+
+export default function NodeDrawer(props: NodeDrawerProps) {
   const activeContext = useActiveContext();
+  // Reset before rendering: an offline identity change cannot rely on the fetch effect.
+  const key = props.expectedUID ? JSON.stringify([props.open, activeContext, props.token, props.nodeName, props.expectedUID]) : "current";
+  return <NodeDrawerContent key={key} {...props} activeContext={activeContext} />;
+}
+
+function NodeDrawerContent(props: NodeDrawerProps & { activeContext: string }) {
+  const { activeContext } = props;
   const { health, retryNonce } = useConnectionState();
   const offline = health === "unhealthy";
   const metricsStatus = useMetricsStatus(props.token);
@@ -120,6 +130,7 @@ export default function NodeDrawer(props: {
 
   useEffect(() => {
     if (!props.open || !name || offline) return;
+    const controller = new AbortController();
 
     setTab(0);
     setErr("");
@@ -129,15 +140,21 @@ export default function NodeDrawer(props: {
     setLoading(true);
 
     (async () => {
-      const det = await apiGetWithContext<ApiItemResponse<NodeDetails>>(`/api/nodes/${encodeURIComponent(name)}`, props.token, activeContext);
+      const det = await apiGetWithContext<ApiItemResponse<NodeDetails>>(`/api/nodes/${encodeURIComponent(name)}`, props.token, activeContext, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       const item: NodeDetails | null = det?.item ?? null;
+      if (props.expectedUID && item?.summary?.uid !== props.expectedUID) {
+        throw new Error("This historical Node identity cannot be verified. The Node may have been replaced.");
+      }
       setDetails(item);
     })()
-      .catch((e) => setErr(String(e)))
-      .finally(() => setLoading(false));
-  }, [props.open, name, props.token, activeContext, retryNonce, offline]);
+      .catch((e) => { if (!controller.signal.aborted) setErr(String(e)); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [props.open, name, props.token, activeContext, retryNonce, offline, props.expectedUID]);
 
   const summary = details?.summary;
+  const identityVerified = !props.expectedUID || summary?.uid === props.expectedUID;
   const conditions = details?.conditions || [];
   const hasCapacityData =
     !!details?.capacity?.cpuCapacity ||
@@ -153,7 +170,7 @@ export default function NodeDrawer(props: {
     scope: "cluster",
     kind: "nodes",
     name: name || "",
-    enabled: !!props.open && !!name,
+    enabled: !!props.open && !!name && identityVerified,
     refreshKey: retryNonce,
   });
 
@@ -186,7 +203,7 @@ export default function NodeDrawer(props: {
         token={props.token}
         resourceIcon="nodes"
         title={<>Node: {name || "-"}</>}
-        dynamicLinks={{ resource: "nodes", name, nodeName: name, labels: details?.metadata?.labels, annotations: details?.metadata?.annotations }}
+        dynamicLinks={identityVerified ? { resource: "nodes", name, nodeName: name, uid: props.expectedUID, labels: details?.metadata?.labels, annotations: details?.metadata?.annotations } : undefined}
         onClose={props.onClose}
       >
         {loading ? (
@@ -195,6 +212,8 @@ export default function NodeDrawer(props: {
           </Box>
         ) : err ? (
           <ErrorState message={err} />
+        ) : !identityVerified ? (
+          <ErrorState message="Current Node identity has not been verified." />
         ) : (
           <>
             <Tabs value={tab} onChange={(_, v) => setTab(v)}>

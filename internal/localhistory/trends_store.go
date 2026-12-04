@@ -5,16 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	bolt "go.etcd.io/bbolt"
-	"sort"
 	"time"
+
+	bolt "go.etcd.io/bbolt"
 )
 
 var trendBucket = []byte("signal-trends-v1")
 
 const trendStateMaxBytes = 8 << 20
 const trendHourMaxBytes = 2 << 20
-const trendRetainedMaxBytes = 64 << 20
+const trendRetainedMaxBytes = DefaultMaxRetainedMiB << 20
 
 // Account conservatively for strings, structs and query indexes, not just JSON.
 const trendQueryMemoryBudget = 32 << 20
@@ -26,21 +26,30 @@ func signalContextKey(name string) []byte { b, _ := json.Marshal([]string{name})
 
 func decodeTrend(v []byte, out any, limit int) error {
 	if len(v) > limit {
-		return errors.New("trend payload cap")
+		return capacity("decode_bytes", "trend payload cap", int64(len(v)), int64(limit))
 	}
 	if len(v) == 0 {
 		return nil
 	}
-	return json.Unmarshal(v, out)
+	if err := json.Unmarshal(v, out); err != nil {
+		return gate("decode_payload", err)
+	}
+	return nil
 }
 
 // Prune commits independently of admission, so a full store can recover. No old
 // bucket is touched; logical accounting includes current compact evidence + hours.
 func (s *Store) pruneTrends(at time.Time) error {
+	if err := s.expireTrends(at); err != nil {
+		return err
+	}
+	return s.applyTrendBudget(s.managedContext)
+}
+func (s *Store) expireTrends(at time.Time) error {
 	return s.db.Update(func(tx *bolt.Tx) error {
 		root := tx.Bucket(trendBucket)
 		if root == nil {
-			return errors.New("trends unavailable")
+			return gate("store_schema", errors.New("trends unavailable"))
 		}
 		retained := number(root.Get([]byte("bytes")))
 		returnErr := root.ForEach(func(k, v []byte) error {
@@ -53,15 +62,22 @@ func (s *Store) pruneTrends(at time.Time) error {
 				return nil
 			}
 			cutoff := stamp(at.Add(-time.Duration(s.retention) * 24 * time.Hour).Truncate(time.Hour).Unix())
+			before := retained
+			priorFine := quarterBytes(b)
+			fine, err := trimQuarters(b, quarterStart(at), priorFine)
+			if err != nil {
+				return err
+			}
+			retained += fine - priorFine
 			c := h.Cursor()
-			for key, value := c.First(); key != nil && bytes.Compare(key, cutoff) < 0; key, value = c.Next() {
+			for key, value := c.First(); key != nil && bytes.Compare(key, cutoff) < 0; key, value = c.First() {
 				retained -= int64(len(value))
 				if e := c.Delete(); e != nil {
 					return e
 				}
 			}
 			var old TrendBatch
-			if e := decodeTrend(b.Get([]byte("current")), &old, trendStateMaxBytes); e != nil {
+			if e := decodeState(b.Get([]byte("current")), &old); e != nil {
 				return e
 			}
 			cut := at.Add(-time.Duration(s.retention) * 24 * time.Hour)
@@ -95,14 +111,25 @@ func (s *Store) pruneTrends(at time.Time) error {
 			}
 			if len(kept) != len(old.Domains) || observationsExpired {
 				old.Domains = kept
-				data, err := json.Marshal(old)
+				data, err := encodeState(old)
 				if err != nil {
-					return err
+					return gate("encode_payload", err)
+				}
+				if len(data) > trendStateMaxBytes {
+					return capacity("encoded_state_bytes", "trend payload cap", int64(len(data)), trendStateMaxBytes)
 				}
 				retained += int64(len(data) - len(b.Get([]byte("current"))))
 				if err = b.Put([]byte("current"), data); err != nil {
 					return err
 				}
+			}
+			// Legacy contexts have no subtotal until their first budget operation.
+			if raw := b.Get(contextBytesKey); raw != nil && retained != before {
+				n := number(raw) + retained - before
+				if n < 0 {
+					return gate("retained_accounting", errors.New("invalid trend accounting"))
+				}
+				return b.Put(contextBytesKey, stamp(n))
 			}
 			return nil
 		})
@@ -110,7 +137,7 @@ func (s *Store) pruneTrends(at time.Time) error {
 			return returnErr
 		}
 		if retained < 0 {
-			return errors.New("invalid trend accounting")
+			return gate("retained_accounting", errors.New("invalid trend accounting"))
 		}
 		return root.Put([]byte("bytes"), stamp(retained))
 	})
@@ -121,15 +148,16 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 	if e := batch.Validate(); e != nil {
 		return e
 	}
-	if e := s.pruneTrends(batch.At); e != nil {
+	if e := s.expireTrends(batch.At); e != nil {
 		return e
 	}
 	return s.db.Update(func(tx *bolt.Tx) error {
 		root := tx.Bucket(trendBucket)
 		if root == nil || string(root.Get([]byte("schema"))) != "1" {
-			return errors.New("trends unavailable")
+			return gate("store_schema", errors.New("trends unavailable"))
 		}
-		if e := historyDiskGuard(tx.Size()); e != nil {
+		freeBytes := int64(s.db.Stats().FreePageN) * int64(s.db.Info().PageSize)
+		if e := historyDiskGuard(tx.Size(), freeBytes, s.trendBudget()); e != nil {
 			return e
 		}
 		key := signalContextKey(batch.Context)
@@ -142,7 +170,7 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 				return nil
 			})
 			if n >= MaxScopes {
-				return errors.New("trend context cap")
+				return capacity("context_count", "trend context cap", int64(n+1), MaxScopes)
 			}
 		}
 		b, e := root.CreateBucketIfNotExists(key)
@@ -150,7 +178,7 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 			return e
 		}
 		var old TrendBatch
-		if e = decodeTrend(b.Get([]byte("current")), &old, trendStateMaxBytes); e != nil {
+		if e = decodeState(b.Get([]byte("current")), &old); e != nil {
 			return e
 		}
 		if batch.At.Before(old.At) {
@@ -165,6 +193,7 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 		batch.transitionTrace = trace
 		batch.comparisonCutoff = batch.At.Add(-time.Duration(s.retention) * 24 * time.Hour)
 		next, hour := reduceTrends(old, batch)
+		quarter := quarterSnapshot(hour, batch.At)
 		tx.OnCommit(func() {
 			trace.hour = nil
 			if s.transitions == nil {
@@ -173,7 +202,10 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 			s.transitions[batch.Context] = trace
 		})
 		if batch.FullProjection && next.Diagnostics.CapLosses > batch.Diagnostics.CapLosses {
-			return errors.New("canonical projection storage cap: no partial total accepted")
+			if next.admissionFailure == nil {
+				return gate("canonical_admission", errors.New(canonicalCap))
+			}
+			return next.admissionFailure
 		}
 
 		next.Diagnostics.LastSample = time.Time{}
@@ -201,87 +233,48 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 		if old.Epoch != next.Epoch {
 			prior = TrendHour{}
 		}
-		// Last observed active subtotal, summed confirmed transitions; retain coverage
-		// warnings across the hour without erasing usable contributions.
-		groups := map[string]*TrendGroup{}
-		for i := range hour.Groups {
-			g := &hour.Groups[i]
-			groups[trendKey(g.Kind, g.Key)] = g
-		}
-		extra := []TrendGroup{}
-		for _, p := range prior.Groups {
-			g := groups[trendKey(p.Kind, p.Key)]
-			if g == nil {
-				if p.Counts != nil {
-					p.ConfirmedChanges = p.Counts.Changes
-				}
-				p.Counts = nil
-				p.Reason = "coverage-changed-within-hour"
-				p.Coverage = "unknown"
-				p.ChangesCoverage = "unknown"
-				extra = append(extra, p)
-				continue
-			}
-			if p.Counts != nil {
-				p.ConfirmedChanges = p.Counts.Changes
-			}
-			g.FirstSeen += p.FirstSeen
-			g.ConfirmedChanges += p.ConfirmedChanges
-			if g.ConfirmedChanges > 0 && g.ChangesCoverage == "unknown" {
-				g.ChangesCoverage = "partial"
-			}
-			if p.ChangesCoverage != "complete" || old.Policy != next.Policy || old.Epoch != next.Epoch {
-				if g.ChangesCoverage == "complete" {
-					g.ChangesCoverage = "partial"
-				}
-			}
-			if p.Counts == nil || g.Counts == nil {
-				if g.Reason == "" {
-					g.Reason = "gap-within-hour"
-				}
-			}
-			if g.Counts != nil {
-				g.Counts.FirstSeen = g.FirstSeen
-				g.Counts.Changes = g.ConfirmedChanges
-			}
-			if old.Policy != next.Policy || old.Epoch != next.Epoch {
-				g.Reason = "policy-changed-within-hour"
-			}
-			if p.Coverage != "complete" && g.Reason == "" {
-				g.Reason = "partial-within-hour"
-			}
-			if g.Counts == nil {
-				g.Coverage = "unknown"
-			} else if g.Reason != "" {
-				g.Coverage = "partial"
-			}
-		}
-		hour.Groups = append(hour.Groups, extra...)
+		mergeTrendSlot(&hour, prior, old.Policy != next.Policy || old.Epoch != next.Epoch)
 		if !prior.At.IsZero() && prior.TransitionEvidence == nil {
 			trace.hour.Incomplete = true
 		}
 		evidence := mergeTransitionHours(prior.TransitionEvidence, trace.hour)
 		admitTrendGroups(&next, &hour, prior)
 		if batch.FullProjection && next.Diagnostics.CapLosses > batch.Diagnostics.CapLosses {
-			return errors.New("canonical projection storage cap: no partial total accepted")
+			if next.admissionFailure == nil {
+				return gate("canonical_admission", errors.New(canonicalCap))
+			}
+			return next.admissionFailure
 		}
 
 		observations := next.PodObservations
 		next.PodObservations = nil // admit canonical state and existing hourly evidence first
-		current, e := json.Marshal(next)
+		current, e := encodeState(next)
 		if e != nil {
-			return e
+			return gate("encode_payload", e)
 		}
 		payload, e := json.Marshal(hour)
 		if e != nil {
+			return gate("encode_payload", e)
+		}
+		if len(current) > trendStateMaxBytes {
+			return capacity("encoded_state_bytes", "trend payload cap", int64(len(current)), trendStateMaxBytes)
+		}
+		if len(payload) > trendHourMaxBytes {
+			return capacity("encoded_hour_bytes", "trend payload cap", int64(len(payload)), trendHourMaxBytes)
+		}
+		previous, e := contextRetainedBytes(b)
+		if e != nil {
 			return e
 		}
-		if len(current) > trendStateMaxBytes || len(payload) > trendHourMaxBytes {
-			return errors.New("trend payload cap")
+		limit := s.trendBudget()
+		// Fine history is disposable: reserve canonical data and diagnostics first.
+		retained := previous - quarterBytes(b) + int64(len(current)-len(b.Get([]byte("current")))+len(payload)-len(h.Get(hk)))
+		retained, e = rotatePriorHours(h, hk, retained, limit)
+		if e != nil {
+			return e
 		}
-		retained := number(root.Get([]byte("bytes"))) + int64(len(current)-len(b.Get([]byte("current")))+len(payload)-len(h.Get(hk)))
-		if batch.FullProjection && retained > trendRetainedMaxBytes {
-			// The global retained-byte budget may have less headroom than
+		if batch.FullProjection && retained > limit {
+			// The retained-byte budget may have less headroom than
 			// the per-context state budget. Drop comparators, never active rows.
 			for i := range next.Domains {
 				d := &next.Domains[i]
@@ -290,38 +283,41 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 				}
 			}
 			before := len(current)
-			current, e = json.Marshal(next)
+			current, e = encodeState(next)
 			if e != nil {
-				return e
+				return gate("encode_payload", e)
 			}
 			retained += int64(len(current) - before)
 		}
 		// Optional evidence uses only headroom left by the canonical append.
 		// Include its JSON field envelope in both exact budgets.
-		budget := min(int64(trendHourMaxBytes-len(payload)), int64(trendRetainedMaxBytes)-retained) - int64(len(`,"transitionEvidence":`))
+		budget := min(int64(trendHourMaxBytes-len(payload)), limit-retained) - int64(len(`,"transitionEvidence":`))
 		hour.TransitionEvidence = fitTransitionHour(evidence, int(budget))
 		if hour.TransitionEvidence != nil {
 			withEvidence, err := json.Marshal(hour)
 			if err != nil {
-				return err
+				return gate("encode_payload", err)
 			}
 			retained += int64(len(withEvidence) - len(payload))
 			payload = withEvidence
 		}
 		if len(observations) > 0 {
 			next.PodObservations = observations
-			withObservations, err := json.Marshal(next)
+			withObservations, err := encodeState(next)
 			if err != nil {
-				return err
+				return gate("encode_payload", err)
 			}
 			extra := int64(len(withObservations) - len(current))
-			if len(withObservations) <= trendStateMaxBytes && retained+extra <= trendRetainedMaxBytes {
+			if len(withObservations) <= trendStateMaxBytes && retained+extra <= limit {
 				current = withObservations
 				retained += extra
 			}
 		}
-		if retained < 0 || retained > trendRetainedMaxBytes {
-			return errors.New("trend retained byte cap")
+		if retained < 0 {
+			return gate("retained_accounting", errors.New("trend retained byte cap"))
+		}
+		if retained > limit {
+			return capacity("retained_bytes", "trend retained byte cap", retained, limit)
 		}
 		if e = b.Put([]byte("current"), current); e != nil {
 			return e
@@ -329,309 +325,13 @@ func (s *Store) AppendTrends(batch TrendBatch) error {
 		if e = h.Put(hk, payload); e != nil {
 			return e
 		}
-		return root.Put([]byte("bytes"), stamp(retained))
+		fine, err := storeQuarter(b, quarter, old, limit-retained)
+		if err != nil {
+			return err
+		}
+		return putContextBytes(root, b, previous, retained+fine)
 	})
 }
 func (s *Store) QueryTrends(q TrendQuery) (TrendResponse, error) {
 	return s.QueryTrendsContext(context.Background(), q)
-}
-
-// QueryTrendsContext cooperatively stops scans and projections when the caller leaves.
-func (s *Store) QueryTrendsContext(ctx context.Context, q TrendQuery) (TrendResponse, error) {
-	q.Normalize()
-	asOf := q.AsOf
-	if asOf.IsZero() {
-		asOf = time.Now().UTC()
-	}
-	if asOf.After(q.To) {
-		asOf = q.To
-	}
-	out := TrendResponse{AsOf: asOf, SchemaVersion: 1, Context: q.Context, From: q.From, To: q.To, Severity: []TrendSeries{}, Rules: []TrendSeries{}, Nodes: []TrendSeries{}, Namespaces: []TrendSeries{}, Diagnostics: TrendDiagnostics{SupportedRules: []string{}, UnsupportedRules: []string{}, Reasons: map[string]int{}}}
-	if e := q.Validate(); e != nil {
-		return out, e
-	}
-	if err := ctx.Err(); err != nil {
-		return out, err
-	}
-	hours := []TrendHour{}
-	e := s.db.View(func(tx *bolt.Tx) error {
-		out.Diagnostics.DatabaseBytes = tx.Size()
-		root := tx.Bucket(trendBucket)
-		if root == nil {
-			return nil
-		}
-		if string(root.Get([]byte("schema"))) != "1" {
-			return errors.New("unsupported trend schema")
-		}
-		retained := number(root.Get([]byte("bytes")))
-		b := root.Bucket(signalContextKey(q.Context))
-		if b == nil {
-			return nil
-		}
-		// Queries need diagnostics, not the potentially large transition evidence.
-		var current struct {
-			Epoch       string           `json:"epoch"`
-			Diagnostics TrendDiagnostics `json:"diagnostics"`
-		}
-		if e := decodeTrend(b.Get([]byte("current")), &current, trendStateMaxBytes); e != nil {
-			return e
-		}
-		out.Diagnostics = current.Diagnostics
-		out.Diagnostics.RetainedBytes = retained
-		out.Diagnostics.DatabaseBytes = tx.Size()
-		if !out.Diagnostics.SourceAt.IsZero() {
-			age := int64(asOf.Sub(out.Diagnostics.SourceAt) / time.Second)
-			if age < 0 {
-				age = 0
-			}
-			out.Diagnostics.SourceAgeSeconds = &age
-		}
-		h := b.Bucket([]byte("hours"))
-		if h == nil {
-			return nil
-		}
-		out.Diagnostics.RetainedHours = h.Stats().KeyN
-		c := h.Cursor()
-		memory := 0
-		// Exactly one bounded predecessor hour: each persisted hour is a merged projection.
-		k, v := c.Seek(stamp(q.From.Unix()))
-		if k == nil {
-			k, v = c.Last()
-		} else if bytes.Compare(k, stamp(q.From.Unix())) >= 0 {
-			pk, pv := c.Prev()
-			if pk != nil {
-				k, v = pk, pv
-			} else {
-				k, v = c.First()
-			}
-		}
-		for ; k != nil && bytes.Compare(k, stamp(q.To.Unix())) < 0; k, v = c.Next() {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			// JSON decoding has bounded transient overhead, plus retained decoded indexes.
-			if memory+8*len(v) > trendQueryMemoryBudget {
-				return ErrTrendQueryLimit
-			}
-			var hour TrendHour
-			if e := decodeTrend(v, &hour, trendHourMaxBytes); e != nil {
-				return e
-			}
-			// Retained identities from another epoch must not enter rankings/catalogs.
-			if hour.Epoch != current.Epoch {
-				continue
-			}
-			// Pre-fix same-hour epoch compaction could combine old transitions and
-			// identities with a new baseline's zero observation time. The original
-			// epoch of individual groups is not retained, so this whole hour is
-			// ambiguous. Isolate it in the response only; never rewrite evidence.
-			for _, g := range hour.Groups {
-				changes := g.ConfirmedChanges
-				if g.Counts != nil {
-					changes = g.Counts.Changes
-				}
-				if changes > 0 && (g.SampleAt.IsZero() || g.SampleAt.Before(hour.At)) {
-					hour.Groups = []TrendGroup{{Kind: "severity", Key: "all", Label: "all", TrendPoint: TrendPoint{At: hour.At, Reason: "invalid-retained-hour", Coverage: "unknown", ChangesCoverage: "unknown", Freshness: "unknown"}}}
-					if out.Diagnostics.Reasons == nil {
-						out.Diagnostics.Reasons = map[string]int{}
-					}
-					out.Diagnostics.Reasons["invalid-retained-hour"]++
-					break
-				}
-			}
-			for _, g := range hour.Groups {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				memory += 768 + len(g.Key)*3 + len(g.Kind)*3 + len(g.Label)*2 + len(g.Reason)
-			}
-			if memory > trendQueryMemoryBudget {
-				return ErrTrendQueryLimit
-			}
-			if q.TransitionDetails && !hour.At.Before(q.From) && hour.TransitionEvidence != nil {
-				evidence := hour.TransitionEvidence
-				raw, _ := json.Marshal(evidence)
-				memory += 8 * len(raw)
-				if memory > trendQueryMemoryBudget {
-					return ErrTrendQueryLimit
-				}
-				filterTransitionHour(evidence, q)
-				out.TransitionHours = append(out.TransitionHours, *evidence)
-			}
-			hour.TransitionEvidence = nil
-			hours = append(hours, hour)
-		}
-		return nil
-	})
-	if e != nil {
-		return out, e
-	}
-	all := map[string]map[string]*TrendSeries{}
-	byHour := map[int64]map[string]TrendPoint{}
-	epochBoundaries := map[int64]bool{}
-	lastEpoch := ""
-	for _, h := range hours {
-		if err := ctx.Err(); err != nil {
-			return out, err
-		}
-		if lastEpoch != "" && h.Epoch != "" && lastEpoch != h.Epoch {
-			epochBoundaries[h.At.Unix()] = true
-		}
-		if h.Epoch != "" {
-			lastEpoch = h.Epoch
-		}
-		if len(h.Groups) == 1 && h.Groups[0].Reason == "invalid-retained-hour" {
-			epochBoundaries[h.At.Unix()] = true
-		}
-		index := make(map[string]TrendPoint, len(h.Groups))
-		byHour[h.At.Unix()] = index
-		for _, g := range h.Groups {
-			if err := ctx.Err(); err != nil {
-				return out, err
-			}
-			if g.SampleAt.After(asOf) || h.At.After(asOf) {
-				continue
-			}
-			if g.Counts != nil {
-				g.ConfirmedChanges = g.Counts.Changes
-			}
-			index[trendKey(g.Kind, g.Key)] = g.TrendPoint
-			if all[g.Kind] == nil {
-				all[g.Kind] = map[string]*TrendSeries{}
-			}
-			v := all[g.Kind][g.Key]
-			if v == nil {
-				v = &TrendSeries{Key: g.Key, Label: g.Label}
-				all[g.Kind][g.Key] = v
-			}
-			// Scores are computed from the same forward-only projection as points below.
-		}
-	}
-	predecessor := map[string]TrendPoint{}
-	for _, h := range hours {
-		if h.At.Before(q.From) {
-			predecessor = byHour[h.At.Unix()]
-		}
-	}
-	type zeroEvidence struct{ totalObserved, totalNonzeroOrUnknown bool }
-	zeroOnly := map[string]zeroEvidence{}
-	for kind, entries := range all {
-		for key, series := range entries {
-			evidence := zeroEvidence{}
-			last := predecessor[trendKey(kind, key)]
-			for at := q.From; at.Before(q.To); at = at.Add(time.Hour) {
-				if err := ctx.Err(); err != nil {
-					return out, err
-				}
-				if epochBoundaries[at.Unix()] {
-					last = TrendPoint{}
-				}
-				point, ok := byHour[at.Unix()][trendKey(kind, key)]
-				p := projectTrendPoint(at, asOf, last, point, ok, time.Duration(s.retention)*24*time.Hour)
-				if ok && !point.SampleAt.After(asOf) {
-					last = point
-				}
-				if p.Counts != nil {
-					series.TotalScore += p.Counts.High + p.Counts.Medium + p.Counts.Low
-				}
-				series.ChangesScore += p.ConfirmedChanges + p.FirstSeen
-				if p.Counts != nil {
-					evidence.totalObserved = true
-					// Rank all active severities, independently of transitions.
-					// Incomplete zero subtotals cannot prove zero.
-					evidence.totalNonzeroOrUnknown = evidence.totalNonzeroOrUnknown || p.Counts.High+p.Counts.Medium+p.Counts.Low != 0 || p.Coverage != "complete"
-				}
-
-			}
-			zeroOnly[trendKey(kind, key)] = evidence
-		}
-	}
-	out.Catalog, e = catalogFromSeriesContext(ctx, all)
-	if e != nil {
-		return out, e
-	}
-	selectSeries := func(kind, mode string, chosen []string) ([]TrendSeries, error) {
-		available := all[kind]
-		keys := []string{}
-		if mode == "topSignals10" || mode == "topChanges10" {
-			for k := range available {
-				if err := ctx.Err(); err != nil {
-					return nil, err
-				}
-				evidence := zeroOnly[trendKey(kind, k)]
-				// Top Changes ranks recorded transitions, not uncertainty. Never
-				// fill spare slots with zero-score partial or unknown series.
-				if mode == "topChanges10" && available[k].ChangesScore <= 0 {
-					continue
-				}
-				if mode == "topSignals10" && evidence.totalObserved && !evidence.totalNonzeroOrUnknown {
-					continue
-				}
-				keys = append(keys, k)
-			}
-			sort.Slice(keys, func(i, j int) bool {
-				a, b := available[keys[i]], available[keys[j]]
-				av, bv := a.TotalScore, b.TotalScore
-				if mode == "topChanges10" {
-					av, bv = a.ChangesScore, b.ChangesScore
-				}
-				if av != bv {
-					return av > bv
-				}
-				return keys[i] < keys[j]
-			})
-			if len(keys) > 10 {
-				keys = keys[:10]
-			}
-		} else {
-			keys = append(keys, chosen...)
-		}
-		result := []TrendSeries{}
-		for _, k := range keys {
-			series := TrendSeries{Key: k, Label: k, Points: []TrendPoint{}}
-			if v := available[k]; v != nil {
-				series = *v
-				series.Points = []TrendPoint{}
-			}
-			last := predecessor[trendKey(kind, k)]
-			for at := q.From; at.Before(q.To); at = at.Add(time.Hour) {
-				if err := ctx.Err(); err != nil {
-					return nil, err
-				}
-				if epochBoundaries[at.Unix()] {
-					last = TrendPoint{}
-				}
-				point, ok := byHour[at.Unix()][trendKey(kind, k)]
-				p := projectTrendPoint(at, asOf, last, point, ok, time.Duration(s.retention)*24*time.Hour)
-				if ok && !point.SampleAt.After(asOf) {
-					last = point
-				}
-				series.Points = append(series.Points, p)
-			}
-			result = append(result, series)
-		}
-		return result, ctx.Err()
-	}
-	if out.Severity, e = selectSeries("severity", "custom", []string{"all"}); e != nil {
-		return out, e
-	}
-	if out.Rules, e = selectSeries("rules", q.RulesMode, q.Rules); e != nil {
-		return out, e
-	}
-	if out.Nodes, e = selectSeries("nodes", q.NodesMode, q.Nodes); e != nil {
-		return out, e
-	}
-	if out.Namespaces, e = selectSeries("namespaces", q.NamespacesMode, q.Namespaces); e != nil {
-		return out, e
-	}
-	out.Diagnostics.CoverageGaps = 0
-	for _, p := range out.Severity[0].Points {
-		if err := ctx.Err(); err != nil {
-			return out, err
-		}
-		if p.Counts == nil || p.Coverage != "complete" {
-			out.Diagnostics.CoverageGaps++
-		}
-	}
-	return out, nil
 }

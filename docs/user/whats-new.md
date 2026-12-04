@@ -9,8 +9,8 @@ repository.
 - **v5.19.0 (2026-11-22):** **Dashboard → History** adds signal trends by
   **Severity**, **Signal types**, **Nodes**, and **Namespaces**, using cached
   Dashboard evidence without extra Kubernetes reads.
-- Enable collection and separate signal-identity consent in
-  **Settings → Dataplane → History**; both default off. Choose **Global defaults**
+- Turn on **Record signal history** in **Settings → Dataplane → History** to store
+  signals and resource identities on the machine running kview. Recording defaults to off. Choose **Global defaults**
   or **This context** and 30- or 90-day retention. Disabling collection preserves
   stored history but stops reads until re-enabled; there is no earlier backfill.
 - History charts remember rankings and custom selections and show legend

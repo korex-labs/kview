@@ -34,6 +34,7 @@ type Deployment = {
 };
 
 type Row = Deployment & { id: string };
+const getBulkTarget = (row: Row) => ({ name: row.name, namespace: row.namespace, uid: row.uid ?? "" });
 
 const columns: GridColDef<Row>[] = [
   { field: "name", headerName: "Name", flex: 1, minWidth: 240 },
@@ -128,6 +129,7 @@ export default function DeploymentsTable({
         pollSec: defaultRevisionPollSec,
       }}
       enabled={!!namespace}
+      getBulkTarget={getBulkTarget}
       resourceKey="deployments"
       namespace={namespace}
       renderDrawer={({ selectedId, open, onClose }) => {

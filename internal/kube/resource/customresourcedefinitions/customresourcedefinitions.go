@@ -58,6 +58,7 @@ func mapCRDListItem(item unstructured.Unstructured, now time.Time) dto.CRDListIt
 	return dto.CRDListItemDTO{
 		ResourceRelationshipCarrier: relationships.Capture(&item, relationships.CustomResourceDefinitionDescriptor),
 		Name:                        item.GetName(),
+		UID:                         string(item.GetUID()),
 		Group:                       group,
 		Scope:                       scope,
 		Kind:                        kind,

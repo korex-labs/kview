@@ -1,10 +1,41 @@
 import { describe, expect, it } from "vitest";
 import { defaultResourceTagsSettings } from "../../../settings";
-import { isZeroTrendLine, namespaceSelection, parseSignalTrends, trendLines, trendURL, trendWindow, trendValue, type SignalTrends } from "./signalTrends";
+import { isZeroTrendLine, namespaceSelection, parseSignalTrends, trendLines, trendURL, trendWindow, trendDetail, trendValue, type SignalTrends } from "./signalTrends";
 import { chartBuckets } from "./SignalTrendsChart";
 import { fixtureQuery as q, carriedTrendFixture, trendFixture } from "./signalTrends.testFixtures";
 
 describe("bounded retained signal trends", () => {
+  it("requests and validates real quarters for both fine details, without filling gaps", () => {
+    const now = Date.parse("2026-01-02T10:16:00Z");
+    const fine = { ...q, ...trendDetail(1, 0.25), ...trendWindow(1, now, 15) };
+    expect(fine.to).toBe("2026-01-02T10:30:00.000Z");
+    expect(trendURL(fine)).toContain("resolutionMinutes=15");
+    expect(trendDetail(1, 0.5).resolutionMinutes).toBe(fine.resolutionMinutes);
+    expect(trendURL(q)).not.toContain("resolutionMinutes");
+    const data = trendFixture(fine);
+    const points = parseSignalTrends(data, fine).severity[0].points;
+    expect(chartBuckets(points, fine.samplesPerBucket)).toHaveLength(96);
+    const pairs = chartBuckets(points, trendDetail(1, 0.5).samplesPerBucket);
+    expect(pairs).toHaveLength(48);
+    expect(pairs[0]).toMatchObject({ counts: { high: 2 }, confirmedChanges: 4, coverage: "unknown" });
+    expect(trendValue(pairs[1], "total")).toBeNull();
+    expect(trendValue(pairs[1], "changes")).toBeNull();
+    expect(() => parseSignalTrends(trendFixture(q), { ...q, resolutionMinutes: 15 })).toThrow("point count");
+    expect(() => parseSignalTrends(trendFixture({ ...q, resolutionMinutes: 15 }), q)).toThrow("point count");
+    points[0].sampleAt = points[1].at;
+    expect(() => parseSignalTrends(data, fine)).toThrow("bucket bounds");
+  });
+  it("keeps the trailing hourly observations in a ten-day detail bucket", () => {
+    const base = trendFixture(q).severity[0].points[0];
+    const points = Array.from({ length: 242 }, (_, hour) => ({ ...base,
+      at: new Date(Date.parse(base.at) + hour * 3600000).toISOString(),
+      counts: { high: hour, medium: 0, low: 0, changes: 1 }, confirmedChanges: 1,
+    }));
+    const buckets = chartBuckets(points, 240);
+    expect(buckets).toHaveLength(2);
+    expect(buckets[0]).toMatchObject({ at: points[0].at, counts: { high: 239 }, confirmedChanges: 240 });
+    expect(buckets[1]).toMatchObject({ at: points[240].at, counts: { high: 241 }, confirmedChanges: 2 });
+  });
   it("reports a safe field reason without echoing response identifiers", () => {
     const data = trendFixture(q);
     data.context = "synthetic-private-context";
@@ -259,7 +290,7 @@ describe("all-severity active totals", () => {
   });
 });
 describe("current namespace selection", () => {
-  const input = { context: "synthetic-context", token: "synthetic-token", favourites: ["apps", "apps"], recent: ["recent"], custom: ["custom"], tag: "team", inventory: { context: "synthetic-context", token: "synthetic-token", items: [{ name: "apps" }, { name: "other" }] } };
+  const input = { context: "synthetic-context", token: "synthetic-token", favourites: ["apps", "apps"], recent: ["recent"], custom: ["custom"], tagIds: ["team"], inventory: { context: "synthetic-context", token: "synthetic-token", items: [{ name: "apps" }, { name: "other" }] } };
   it("uses exact current favourites/recent and preserves overflow for explicit blocking", () => {
     expect(namespaceSelection("favourites", input)).toEqual(["apps"]); expect(namespaceSelection("recent", input)).toEqual(["recent"]);
     expect(namespaceSelection("custom", input)).toEqual(["custom"]);
@@ -271,6 +302,12 @@ describe("current namespace selection", () => {
     expect(namespaceSelection("tag", { ...input, tags: { ...tags, enabled: false } })).toEqual([]);
     expect(namespaceSelection("tag", { ...input, tags, context: "wrong" })).toEqual([]);
     expect(namespaceSelection("tag", { ...input, tags, token: "other" })).toEqual([]);
+  });
+  it("unions namespace tags without repeating resources that match both", () => {
+    const tagIds = ["team", "other"];
+    const tags = { ...defaultResourceTagsSettings(), enabled: true, definitions: tagIds.map(id => ({ id, name: id, color: "#123456" })), assignments: { "synthetic-context/namespaces//apps": tagIds, "synthetic-context/namespaces//other": ["other"] } };
+    expect(namespaceSelection("tag", { ...input, tags, tagIds })).toEqual(["apps", "other"]);
+    expect(namespaceSelection("tag", { ...input, tags, tagIds: [] })).toEqual([]);
   });
   it("resolves enabled auto-tag rules against actual namespace names/metadata", () => {
     const tags = { ...defaultResourceTagsSettings(), enabled: true, definitions: [{ id: "team", name: "Team", color: "#123456" }], autoTagRules: [{ id: "rule", enabled: true, tagIds: ["team"], context: input.context, resources: ["namespaces" as const], source: "name" as const, key: "", pattern: "^app", flags: "" }] };

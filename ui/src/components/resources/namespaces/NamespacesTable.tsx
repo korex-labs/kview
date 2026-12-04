@@ -27,6 +27,7 @@ type Namespace = NonNullable<ApiNamespacesListResponse["items"]>[number];
 type NamespaceProjectionUpdate = ApiNamespacesEnrichmentPoll["updates"][number];
 
 type Row = Namespace & { id: string; isFavourite: boolean; smartNamespaceSortKey: string };
+const getBulkTarget = (row: Row) => ({ name: row.name, uid: row.uid ?? "" });
 
 function titleCase(value: string): string {
   if (!value) return "";
@@ -326,7 +327,7 @@ export default function NamespacesTable({
         const isFavourite = favouriteSet.has(r.name);
         const smartNamespaceSortKey = rowSortKey(r.name);
         return ex
-          ? ({ ...r, ...ex, id: r.name, isFavourite, smartNamespaceSortKey } as Row)
+          ? ({ ...r, ...ex, uid: r.uid, id: r.name, isFavourite, smartNamespaceSortKey } as Row)
           : { ...r, isFavourite, smartNamespaceSortKey };
       });
     },
@@ -462,6 +463,7 @@ export default function NamespacesTable({
       }}
       dataplaneRefreshSec={0}
       filterPredicate={filterPredicate}
+      getBulkTarget={getBulkTarget}
       resourceKey="namespaces"
       namespace={null}
       renderDrawer={({ selectedId, open, onClose }) => (

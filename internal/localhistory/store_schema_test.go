@@ -189,7 +189,7 @@ func TestCurrentSchemaRefusalPreservesEveryByte(t *testing.T) {
 					case "negative-bytes":
 						return b.Put([]byte("bytes"), stamp(-1))
 					case "excess-bytes":
-						return b.Put([]byte("bytes"), stamp(trendRetainedMaxBytes+1))
+						return b.Put([]byte("bytes"), stamp((int64(MaxMaxRetainedMiB)*MaxScopes<<20)+1))
 					case "bad-retention":
 						return m.Put([]byte("retention"), []byte{31})
 					case "extra-bucket":
@@ -393,14 +393,16 @@ func TestCurrentTrendRetainedCapRollsBackWritesAndDiagnostics(t *testing.T) {
 	if err := s.AppendTrends(b); err != nil {
 		t.Fatal(err)
 	}
-	var current, hour []byte
-	if err := s.db.Update(func(tx *bolt.Tx) error {
+	var current, hour, quarter []byte
+	if err := s.db.View(func(tx *bolt.Tx) error {
 		root := tx.Bucket(trendBucket)
 		c := root.Bucket(signalContextKey(b.Context))
+		quarter = bytes.Clone(c.Bucket(quartersKey).Get(stamp(epoch.Unix())))
 		current = bytes.Clone(c.Get([]byte("current")))
 		hour = bytes.Clone(c.Bucket([]byte("hours")).Get(stamp(epoch.Unix())))
-		// Inject the boundary directly so the regression does not allocate 64 MiB.
-		return root.Put([]byte("bytes"), stamp(trendRetainedMaxBytes))
+		// Force failure after the prior hour becomes eligible for eviction.
+		s.retainedLimit = 1 // even rotating all prior hours cannot admit the append
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +420,8 @@ func TestCurrentTrendRetainedCapRollsBackWritesAndDiagnostics(t *testing.T) {
 		if !bytes.Equal(current, c.Get([]byte("current"))) || !bytes.Equal(hour, h.Get(stamp(epoch.Unix()))) || h.Get(stamp(b.At.Unix())) != nil {
 			t.Fatal("rejected transaction changed evidence")
 		}
-		if number(root.Get([]byte("bytes"))) != trendRetainedMaxBytes {
+		q := c.Bucket(quartersKey)
+		if q.Get(stamp(b.At.Unix())) != nil || !bytes.Equal(quarter, q.Get(stamp(epoch.Unix()))) || number(root.Get([]byte("bytes"))) != int64(len(current)+len(hour)+len(quarter)) {
 			t.Fatal("rejected write changed accounting")
 		}
 		return nil

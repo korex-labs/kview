@@ -9,14 +9,15 @@ import (
 
 // ListSnapshotRevisionEnvelope is a compact JSON body for cheap list revision polling.
 type ListSnapshotRevisionEnvelope struct {
-	Active    string `json:"active"`
-	Kind      string `json:"kind"`
-	Namespace string `json:"namespace,omitempty"`
-	Revision  string `json:"revision"`
-	Known     bool   `json:"known"`
-	Observed  string `json:"observed,omitempty"`
-	Freshness string `json:"freshness,omitempty"`
-	State     string `json:"state,omitempty"`
+	Active             string `json:"active"`
+	Kind               string `json:"kind"`
+	Namespace          string `json:"namespace,omitempty"`
+	Revision           string `json:"revision"`
+	ProjectionRevision string `json:"projectionRevision,omitempty"`
+	Known              bool   `json:"known"`
+	Observed           string `json:"observed,omitempty"`
+	Freshness          string `json:"freshness,omitempty"`
+	State              string `json:"state,omitempty"`
 }
 
 // ListRevisionKindNeedsNamespace is true for namespaced list kinds.
@@ -262,6 +263,7 @@ func (p *clusterPlane) listSnapshotRevision(kind ResourceKind, namespace string)
 			return env
 		}
 		fillListRevisionEnvFromSnap(&env, snap, snap.Err)
+		env.ProjectionRevision = p.cronJobEvidenceRevision(namespace, snap, time.Now())
 	case ResourceKindHPAs:
 		snap, ok := peekNamespacedSnapshot(&p.hpaStore, namespace)
 		if !ok {
@@ -286,8 +288,36 @@ func (p *clusterPlane) listSnapshotRevision(kind ResourceKind, namespace string)
 	return env
 }
 
+// Sample only cell headers, never project rows during a revision probe. Expiry
+// matters even when the store revision has not changed. An unusable upstream
+// cell suppresses downstream churn until the join is possible again.
+func (p *clusterPlane) cronJobEvidenceRevision(ns string, cjs CronJobsSnapshot, now time.Time) string {
+	ttl := scheduleTTL(p.currentPolicy())
+	jobs, _ := peekNamespacedSnapshot(&p.jobsStore, ns)
+	if !scheduleCellOK(cjs, now, ttl) || !scheduleCellOK(jobs, now, ttl) {
+		return "none"
+	}
+	key := strconv.FormatUint(cjs.Meta.Revision, 10) + "/" + strconv.FormatUint(jobs.Meta.Revision, 10)
+	pods, _ := peekNamespacedSnapshot(&p.podsStore, ns)
+	if scheduleCellOK(pods, now, ttl) {
+		key += "/" + strconv.FormatUint(pods.Meta.Revision, 10)
+	}
+	return key
+}
+
 // ListSnapshotRevision returns the current revision for a dataplane list cell without scheduling fetches.
 func (m *manager) ListSnapshotRevision(ctx context.Context, clusterName string, kind ResourceKind, namespace string) (ListSnapshotRevisionEnvelope, error) {
+	if kind == ResourceKindCronJobs {
+		m.mu.RLock()
+		p := m.planes[clusterName]
+		m.mu.RUnlock()
+		if p == nil {
+			return ListSnapshotRevisionEnvelope{Active: clusterName, Kind: string(kind), Namespace: namespace, Revision: "0"}, nil
+		}
+		env := p.listSnapshotRevision(kind, namespace)
+		env.Active = clusterName
+		return env, nil
+	}
 	planeAny, err := m.PlaneForCluster(ctx, clusterName)
 	if err != nil {
 		return ListSnapshotRevisionEnvelope{}, err

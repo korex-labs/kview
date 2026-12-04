@@ -3,6 +3,7 @@ package dto
 type RoleBindingListItemDTO struct {
 	ResourceRelationshipCarrier `json:"-"`
 	Name                        string            `json:"name"`
+	UID                         string            `json:"uid,omitempty"`
 	Namespace                   string            `json:"namespace"`
 	Labels                      map[string]string `json:"-"`
 	Annotations                 map[string]string `json:"-"`

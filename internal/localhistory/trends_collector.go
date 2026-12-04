@@ -21,5 +21,5 @@ func (v *Collector) QueryTrendsContext(ctx context.Context, q TrendQuery) (Trend
 }
 
 func (v *Collector) SignalsEnabled(name string) bool {
-	return v != nil && v.config.Enabled && v.config.SignalHistory && v.config.QueryContext == name
+	return v != nil && v.config.Enabled && v.config.QueryContext == name
 }

@@ -33,7 +33,7 @@ func TestPublicationCollectorRejectsMismatchedIdentity(t *testing.T) {
 				}
 			})
 			source := &invalidPublicationSource{publicationCollectorSource: &publicationCollectorSource{namespaces: []string{"alpha"}, active: map[string]bool{}, revision: map[string]uint64{}}, mode: mode}
-			c := &Collector{store: store, source: source, config: Config{Enabled: true, SignalHistory: true, SignalEpoch: "epoch", QueryContext: "synthetic-a"}}
+			c := &Collector{store: store, source: source, config: Config{Enabled: true, SignalEpoch: "epoch", QueryContext: "synthetic-a"}}
 			if err := c.bindPublications(); err != nil {
 				t.Fatal(err)
 			}

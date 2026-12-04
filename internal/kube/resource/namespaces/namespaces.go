@@ -27,6 +27,7 @@ func ListNamespaces(ctx context.Context, c *cluster.Clients) ([]dto.NamespaceLis
 		out = append(out, dto.NamespaceListItemDTO{
 			ResourceRelationshipCarrier: relationships.Capture(&ns, relationships.NamespaceDescriptor),
 			Name:                        ns.Name,
+			UID:                         string(ns.UID),
 			Labels:                      ns.Labels,
 			Annotations:                 ns.Annotations,
 			Phase:                       string(ns.Status.Phase),

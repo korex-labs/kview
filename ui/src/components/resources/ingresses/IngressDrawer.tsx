@@ -12,6 +12,8 @@ import {
   TableBody,
 } from "@mui/material";
 import { useConnectionState } from "../../../connectionState";
+import ClassReference from "../inspection/ClassReference";
+import { useActiveContext } from "../../../activeContext";
 import ServiceDrawer from "../services/ServiceDrawer";
 import NamespaceDrawer from "../namespaces/NamespaceDrawer";
 import { fmtAge, valueOrDash } from "../../../utils/format";
@@ -67,7 +69,7 @@ type IngressDetails = {
 type IngressSummary = {
   name: string;
   namespace: string;
-  ingressClassName?: string;
+  ingressClassRef?: string;
   addresses?: string[];
   hosts?: string[];
   tlsCount?: number;
@@ -120,13 +122,18 @@ function formatTLSCount(count?: number) {
   return String(count);
 }
 
-export default function IngressDrawer(props: {
+type IngressDrawerProps = {
   open: boolean;
   onClose: () => void;
   token: string;
   namespace: string;
   ingressName: string | null;
-}) {
+};
+export default function IngressDrawer(props: IngressDrawerProps) {
+  const context = useActiveContext();
+  return <IngressSession key={JSON.stringify([context, props.token, props.namespace, props.ingressName, props.open])} {...props} context={context} />;
+}
+function IngressSession(props: IngressDrawerProps & { context: string }) {
   const { retryNonce } = useConnectionState();
   const [tab, setTab] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -142,6 +149,7 @@ export default function IngressDrawer(props: {
 
   useEffect(() => {
     if (!props.open || !name) return;
+    if (!props.context) { setErr("Select a context first."); return; }
 
     setTab(0);
     setErr("");
@@ -151,19 +159,23 @@ export default function IngressDrawer(props: {
     setDrawerNamespace(null);
     setLoading(true);
 
+    const controller = new AbortController();
     fetchNamespacedResourceDetailWithWarnings<IngressDetails>({
       token: props.token,
       namespace: ns,
       resource: "ingresses",
+      contextName: props.context, signal: controller.signal,
       name,
     })
       .then((res) => {
+        if (controller.signal.aborted) return;
         setDetails(res.item);
         setEvents(res.warningEvents);
       })
-      .catch((e) => setErr(String(e)))
-      .finally(() => setLoading(false));
-  }, [props.open, name, ns, props.token, retryNonce, refreshNonce]);
+      .catch((e) => { if (!controller.signal.aborted) setErr(String(e)); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [props.context, props.open, name, ns, props.token, retryNonce, refreshNonce]);
 
   const summary = details?.summary;
   const backendWarnings = details?.warnings;
@@ -193,13 +205,13 @@ export default function IngressDrawer(props: {
     () => [
       { label: "Name", value: valueOrDash(summary?.name) },
       { label: "Namespace", value: valueOrDash(summary?.namespace) },
-      { label: "Ingress Class", value: valueOrDash(summary?.ingressClassName) },
+      { label: "Ingress Class", value: <ClassReference token={props.token} resource="ingressclasses" name={summary?.ingressClassRef} /> },
       { label: "Addresses", value: formatAddresses(summary?.addresses) },
       { label: "Hosts", value: formatHostsSummary(summary?.hosts) },
       { label: "TLS Entries", value: formatTLSCount(summary?.tlsCount) },
       { label: "Age", value: fmtAge(summary?.ageSec) },
     ],
-    [summary]
+    [summary, props.token]
   );
 
   return (

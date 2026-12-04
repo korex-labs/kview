@@ -29,16 +29,24 @@ func TestHistoryRejectExistingEmptyFileWithoutMutation(t *testing.T) {
 }
 
 func TestHistoryDiskGuard(t *testing.T) {
-	if historyDiskGuard(MaxDatabaseBytes-(16<<20)) != nil || historyDiskGuard(MaxDatabaseBytes-(16<<20)+1) == nil {
+	const limit = DefaultMaxRetainedMiB << 20
+	threshold := MaxDatabaseBytes - (16 << 20)
+	if historyDiskGuard(threshold, 0, limit) != nil || historyDiskGuard(threshold+1, 0, limit) == nil {
 		t.Fatal("disk guard boundary")
+	}
+	if historyDiskGuard(threshold+1, 1, limit) != nil {
+		t.Fatal("lower budget prevented page reuse")
+	}
+	if historyDiskGuard((int64(MaxMaxRetainedMiB)<<21), limit, limit) == nil {
+		t.Fatal("absolute disk guard ignored")
 	}
 }
 
 func TestHistoryConfigValidation(t *testing.T) {
-	good := Config{Enabled: true, SignalHistory: true, SignalEpoch: "epoch", QueryContext: "synthetic:/alpha", Directory: filepath.Join(t.TempDir(), "history"), RetentionDays: 30}
+	good := Config{Enabled: true, SignalEpoch: "epoch", QueryContext: "synthetic:/alpha", Directory: filepath.Join(t.TempDir(), "history"), RetentionDays: 30}
 	for _, mutate := range []func(*Config){
 		func(c *Config) { c.Directory = "relative" }, func(c *Config) { c.RetentionDays = 31 },
-		func(c *Config) { c.QueryContext = "" },
+		func(c *Config) { c.QueryContext = "" }, func(c *Config) { c.MaxRetainedMiB = MinMaxRetainedMiB - 1 }, func(c *Config) { c.MaxRetainedMiB = MaxMaxRetainedMiB + 1 },
 	} {
 		c := good
 		mutate(&c)

@@ -47,6 +47,7 @@ func mapIngressListItem(ing networkingv1.Ingress, defaultClass string, now time.
 	return dto.IngressListItemDTO{
 		ResourceRelationshipCarrier: carrier,
 		Name:                        ing.Name,
+		UID:                         string(ing.UID),
 		Namespace:                   ing.Namespace,
 		Labels:                      ing.Labels,
 		Annotations:                 ing.Annotations,

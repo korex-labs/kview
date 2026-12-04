@@ -3,6 +3,7 @@ package dto
 type NetworkPolicyDTO struct {
 	ResourceRelationshipCarrier `json:"-"`
 	Name                        string   `json:"name"`
+	UID                         string   `json:"uid,omitempty"`
 	Namespace                   string   `json:"namespace"`
 	PodSelector                 string   `json:"podSelector,omitempty"`
 	PolicyTypes                 []string `json:"policyTypes,omitempty"`

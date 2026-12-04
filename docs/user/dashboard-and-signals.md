@@ -52,15 +52,15 @@ request is issued.
 context: **Severity**, **Signal types**, **Nodes**, and **Namespaces**. It does
 not provide CPU or memory monitoring, instance tables, or instance timelines.
 Each chart’s local filters sit to the right of its title. Custom and tag selectors
-sit beside the ranking dropdown when space permits; controls wrap on narrow cards.
+sit beside the Filter dropdown when space permits; controls wrap on narrow cards.
 **Period** and **Detail** remain shared controls above the charts.
 Changing a chart’s ranking or selection keeps the other charts visible and shows
 loading or retry feedback only on the affected chart. New shared observations may
 still update their values without clearing them. **Period** reloads the shared
-view immediately; **Detail** only changes local display aggregation.
+view immediately. Switching between hourly and quarter-hour source data also reloads the charts.
 
 Your selections survive leaving History and returning, including browser reloads.
-**Period** and **Detail** are shared across contexts; chart rankings, custom
+**Period** and **Detail** are shared across contexts; chart types, filters, custom
 selections (including an intentionally empty **Custom** selection), and namespace
 tags are remembered separately for each context. Saved Node selections retain
 their exact UID rather than selecting a replacement with the same name. Search
@@ -70,17 +70,36 @@ and saved operator profiles; they do not enable history collection or consent.
 ### Signal trends
 
 - **Period** selects 24 hours, 7 days, 30 days or 90 days, including the current
-  incomplete UTC hour. **Detail** selects hourly, six-hour or daily intervals.
-  Severity stacks active High, Medium and Low as areas: the upper boundary shows
-  their total, or the known subtotal when coverage is incomplete. Risk colors
-  and stack order stay High, Medium, Low.
-- **Top signals 10** ranks the sum of hourly active totals over the whole period
-  and plots active signals across High, Medium and Low. Only Severity splits
-  counts by severity; Custom, Favourites, Recent and Tag also plot all-severity totals.
-  Nodes offer **Top signals 10**, **Top Changes 10**, and **Custom**, and default to
-  **Top signals 10**, like Signal types and Namespaces. An explicitly saved
-  **Top Changes 10** or **Custom** choice is preserved.
-  **Top Changes 10** ranks up to ten series by the sum of two counts. **Changes**
+  incomplete UTC interval. The 90-day option is available only when the active
+  context’s effective retention is 90 days. With 30-day or unavailable retention,
+  a saved 90-day period displays 30 days without changing your preference. It
+  returns automatically in a 90-day context. Detail changes made while capped
+  apply only to that view.
+  **Detail** groups retained observations into
+  intervals. The choices depend on the period:
+  - **24 hours:** 15 minutes, 30 minutes, 1 hour (default), or 3 hours.
+  - **7 days:** 3, 6 or 12 hours, or 1 day.
+  - **30 days:** 12 hours, or 1, 3 or 5 days.
+  - **90 days:** 1, 3, 5 or 10 days.
+
+  The 15-minute view shows retained quarter-hour observations. The 30-minute
+  view combines adjacent pairs: active counts use the last observed value and
+  changes are summed. A missing quarter makes the pair incomplete; two missing
+  quarters leave a gap. Hourly-only history is never split to fill gaps.
+
+  When switching periods, History keeps your interval if available; otherwise
+  it picks the nearest duration (the finer interval in a tie).
+- Severity **Type** defaults to **Stacked Histogram**: the three active areas show
+  High, Medium and Low, with their total at the upper boundary. **Line Histogram**
+  plots the same three counts as separate lines. **Stacked Delta** shows bars by
+  observed severity, including first-seen signals. Older observations without a
+  severity breakdown are gaps; History never estimates it from active totals.
+- Signal types, Nodes and Namespaces each have independent **Type** and **Filter**
+  controls. **Histogram** (default) plots active High + Medium + Low as a line per
+  series. **Stacked Delta** plots observed changes as stacked bars. Changing type
+  keeps your filter and selected identities, including an empty Custom selection.
+  **Top 10** ranks by the chosen measure over the whole period: summed active
+  totals for Histogram, or changes plus first seen for Stacked Delta. **Changes**
   compares usable snapshots, including a baseline restored after restart. Each
   appearance, disappearance or severity difference counts once; replacing one
   signal with another counts twice even if the active total stays the same.
@@ -88,8 +107,8 @@ and saved operator profiles; they do not enable history collection or consent.
   there is no snapshot to compare. For example, finding five signals on that
   first observation adds five first seen, not five changes.
   Bars show the interval when kview observed the signals, not when they began.
-  The tooltip breaks out first-seen counts where recorded; older hours keep
-  their recorded changes. Only positive scores appear. Policy, membership and coverage
+  Outside Severity, the tooltip breaks out first-seen counts where recorded; older hours keep
+  their recorded changes. Top 10 delta includes only positive scores. Policy, membership and coverage
   changes are not incidents. A gap does not prove resolution, and an empty ranking
   does not prove there was no activity.
 - **Custom** combines retained series from the selected period with current cached
@@ -102,24 +121,27 @@ and saved operator profiles; they do not enable history collection or consent.
   Choices are bounded to 4096 per group, with an overflow warning; selected
   identities remain available. Nodes combine their own and hosted signals using observation-time membership;
   association does not establish node causality.
-- Namespace **Favourites**, **Recent**, and enabled **Tag** modes use current
-  context selections, not historical preferences or tags. Tag resolution uses
-  existing cached namespace inventory; label/annotation rules cannot match
-  unavailable metadata. No live inventory request is made by History.
+- In **Nodes** and **Namespaces**, choose **Tag**, then check one or more tags.
+  Either chart type includes each resource matching **any** checked tag once.
+  The menu stays open; search to narrow it, use the arrow keys and Enter to toggle
+  a row, and Escape to close. Checked rows appear first. Each chart remembers its
+  own choices in the current context, separately from **Custom**.
+  Tags describe current cached resources, not historical tag assignments. A node
+  must have a cached name and UID; an older node with the same name is not selected.
+  Node matches use direct assignments and name rules. The cached History node
+  inventory contains no labels or annotations; namespace metadata rules match
+  only when that metadata is available. History does not fetch live resources.
   **Favourites** and **Recent** are available only when their Dashboard namespace
   filter features are enabled; **Tag** requires resource tags enabled and defined.
-  If a saved mode is unavailable (including a removed tag), History temporarily
-  uses **Top signals 10** without replacing the saved ranking or selection. Re-enabling
+  If a saved mode is unavailable (including when all selected tags were removed), History temporarily
+  uses **Top 10** for the selected type without replacing the saved filter or selection. Re-enabling
   the feature or restoring the tag restores that choice. **Custom** remains available.
-- Explicit selections are limited to 20 per chart. Namespace selections above
+- Explicit selections are limited to 20 per chart. Selections above
   that limit block the request with a warning rather than silently truncating.
-- Charts hide series whose observed plotted values are all zero with complete
-  coverage over the selected period. **Top signals 10** considers High + Medium + Low,
-  not changes. Medium-only and Low-only series remain visible. Unknown-only series, incomplete zero subtotals,
-  and earlier positive values are retained. A compact hidden-series note explains
-  omissions; **Custom** checkboxes and selections stay unchanged. Severity keeps
-  its three severity layers even at zero. Top signals and Custom remain line charts;
-  Top Changes uses the positive-only rule above.
+- Active charts outside Severity hide series with only complete, observed zero values.
+  Medium-only and Low-only series remain eligible. In Stacked Delta, explicit filters keep the
+  returned series in the legend even without a positive bar. A dash means no
+  known value; zero means a recorded zero. Gaps never prove absence.
 - Without retained evidence, values are gaps, never healthy zero. Last-known
   active values may carry forward with degraded coverage, never before the first
   observation. Partial observations keep their subtotals with per-point coverage markers.
@@ -143,6 +165,12 @@ and saved operator profiles; they do not enable history collection or consent.
   unknown rather than an earlier known value. Severity statistics describe each
   layer, not cumulative stack heights. Hover or keyboard-focus a legend row to
   emphasize its series, including coincident lines, without changing the data.
+  Activate the series label to open its actions. **View current signals** opens
+  the Signals dashboard filtered to that severity, signal type, namespace or
+  node. Results are current, not a reconstruction of the plotted interval;
+  an empty list can be correct. Select the **History** tab to return. Node rows
+  also let you inspect the node with the recorded UID, not a same-name
+  replacement. Namespace rows can open the current namespace by name.
   Up to ten series fit without vertical scrolling; larger Custom or Tag legends
   scroll within the same bounded area. Shorter legends use only the space needed.
 - Hover a chart or focus it and use <kbd>ArrowLeft</kbd>/<kbd>ArrowRight</kbd>
@@ -191,33 +219,29 @@ and saved operator profiles; they do not enable history collection or consent.
   resumes once. Context, credentials, selection and period changes cancel obsolete
   reads; leaving History cancels them too. Publication collection runs independently.
 
-### Separate signal identity consent
+### Local signal history
 
-In **Settings → Dataplane → History**, **Enable signal history** is a
-separate opt-in, OFF by default. Opening History,
-changing a profile, or enabling collection does not grant this permission.
-Choose **Global defaults** or **This context**, enable collection too, and choose
-retention. Edits autosave. Global consent covers inheriting contexts, including new
-ones; each has its own server-generated identity, never a copied global epoch.
-
-Settings changes, disabling/re-enabling and server restarts preserve existing
-history identity. Use a distinct kubeconfig context for a different cluster:
+In **Settings → Dataplane → History**, **Record signal history** starts collection
+and permits kview to store signal observations and resource identities on the
+machine running kview. It is off by default. Choose **Global defaults** to apply
+to inheriting contexts (including new ones), or **This context** for an override.
+Each context has its own identity, preserved across edits, disable/re-enable
+and kview restarts. Use a distinct kubeconfig context for a different cluster:
 kview cannot detect retargeting from the context name alone.
 
 Consent stores context, names, namespaces, resource UIDs, rule/subtarget,
-node membership and bounded transitions on this server. It does not store raw
+node membership and bounded transitions locally. It does not store raw
 manifests, secret or label maps. Retention is 30 or 90 days with bounded capacity;
 no pre-consent history is reconstructed. History includes Node and namespace
 signals from the full Dashboard population after Dashboard policy filters.
-Disabling identity history stops that collection and denies its reads without
+Turning off recording stops that collection and denies its reads without
 removing retained data. Data can remain beyond retention while
 disabled. Permission/storage failures and unavailable evidence are not zero.
 
 To check collection after enabling:
 
 1. Select the intended context and visit **Namespaces** normally so its cache is
-   populated. In **Settings → Dataplane → History**, enable both history
-   checkboxes, choose retention, and wait for autosave confirmation.
+   populated. In **Settings → Dataplane → History**, turn on **Record signal history**, choose retention, and wait for autosave confirmation.
 2. Open the selected namespace's Pods or the Nodes view normally to populate
    fresh cache evidence. History itself does not fetch Kubernetes resources.
 3. Collection follows published cache updates without making new Kubernetes
@@ -231,9 +255,12 @@ To check collection after enabling:
 ### Collection settings
 
 Open **Dashboard → History** to read stored history for the active context.
-Collection and identity consent default OFF. Open **Settings → Dataplane → History**
+Recording is off by default. Open **Settings → Dataplane → History**
 and choose **Global defaults** or **This context**. Choose **History retention**
-(30 or 90 days), enable collection and **Enable signal history**. Changes autosave
+(30 or 90 days) and **Retained size (MiB)** (64–2048, default 256 per context),
+then turn on **Record signal history**. The first limit reached
+bounds retained hours; discarded observations cannot be reconstructed. The size
+limit applies to retained payload, not the physical database file. Changes autosave
 and are read back before confirmation. Global edits affect inheritors; context edits
 override only changed fields. **Reset to global defaults** removes context overrides.
 New contexts inherit explicit global defaults. No config copying or restart is needed.
@@ -248,11 +275,11 @@ cached data, not History admission; History never fetches additional Kubernetes
 resources. Missing evidence does not prove disappearance or a healthy zero.
 Changing a browser profile never grants history consent.
 
-Settings are persisted on this server, not in browser profiles; saved enabled
+Settings are persisted locally, not in browser profiles; saved enabled
 contexts resume on restart.
 Read-only mode locks editing.
 
-To disable one context, choose **This context**, clear **Enable history for this context**
+To disable one context, choose **This context**, turn off **Record signal history**
 and wait for autosave. This joins the
 worker and preserves its stored data, but history is not readable until this
 context is re-enabled. Changing upstream enrichment does not erase retained
@@ -273,20 +300,28 @@ metrics-capability check. History is not Prometheus or a continuous
 current-cluster telemetry feed.
 
 History never writes to Kubernetes. Viewing it does not enable collection; an
-explicit checkbox change in the chosen settings scope controls consent.
+explicit switch change in the chosen settings scope controls consent.
 
 ## Main Controls
 
-- **Signal chips**: filter the signals table by priority, newest detections,
-  severity, acknowledgement state, tags, kind, signal, namespace, or
-  derived signal source.
+- **Signal filters**: use the High, Medium, and Low counters directly, or open
+  **Priority / source**, **Kind**, **Signal**, or **Namespace**. **More filters**
+  includes status and tags. On narrow screens, **Filters** holds the secondary
+  choices. Each chooser summarizes its active selection; open it to see all
+  selected values and their counts. Search inside a long chooser to find a
+  choice without changing the table search. Counts describe matching cached
+  signals across pages. In combined mode, facet counts respect the search and
+  filters in other groups, so you can see which choices still match. While
+  counts update, stale facet choices cannot be added. **More filters**
+  hides unselected status and tag options with zero matches; selected
+  options stay available to remove even when their count is zero.
   Common Kubernetes kinds use their established compact names in the dashboard,
   such as **HPA**, **PVC**, **PV**, and **SA**; filtering and navigation still use
   the canonical Kubernetes kind internally.
 - **Signal search**: narrows visible signals by text.
 - **Signal sorting**: changes signal order by priority, severity, resource, or
   seen timestamps.
-- **Saved view**: save and reapply the current dashboard signal chips, search
+- **Saved view**: save and reapply the current dashboard signal filters, search
   text, sort order, and rows per page from the dashboard header. Dashboard
   saved views live in the same saved-view collection as resource list views, so
   the selector can jump from the dashboard to a saved resource list and resource
@@ -311,25 +346,26 @@ explicit checkbox change in the chosen settings scope controls consent.
 
 ## Optional Behavior
 
-By default, selecting a signal chip replaces the active filter.
+By default, selecting a signal filter replaces the active filter.
 
-When **Combined dashboard signal filters** is enabled, non-derived signal chips
-can be selected together. kview sends the selected filters as one combined
-signal query and narrows the remaining chip choices to the matching signal set.
+When **Combined dashboard signal filters** is enabled, check or uncheck direct
+filters to update the table immediately. The chooser stays open; there is no
+Apply step. Multiple kinds, signal types, or namespace choices match **any**
+selection within that group, and selections across groups must **all** match.
 
-The **Top priority** chip follows the dashboard signal limit. The **Newest**
-chip follows the newest signal limit and shows the most recently detected
-signals first unless another signal sort is selected.
+Use **Priority / source** for **Top priority** (capped by the dashboard signal
+limit), **Newest** (capped by the newest signal limit), or available derived
+sources. Newest shows the most recently detected signals first unless another
+signal sort is selected.
 
-When **Dashboard favourite namespace filters** is enabled, the dashboard
-includes signal chips for namespaces marked as favourites in the active context.
+**Namespace** brings together top problem namespaces and, when enabled, the
+active context’s favourites and recently visited namespaces. A namespace in
+more than one list is a single choice. A star marks a favourite and a clock marks a recent namespace. **Favourites: All** and **Recent: All**
+select their respective sets, not every namespace.
 
-When **Dashboard recent namespace filters** is enabled, the dashboard includes
-signal chips for recently visited namespaces in the active context.
-
-When **Resource Tags** are enabled, the dashboard can include tag chips for
-tagged resources that have signals in the loaded signal set. Tag filtering is
-local to kview settings and never writes tags to Kubernetes resources.
+When **Resource Tags** are enabled, **More filters** includes tags for resources
+with signals in the loaded set. Tag filtering is local to kview settings and
+never writes tags to Kubernetes resources.
 
 Dashboard refresh cadence is configured under **Dataplane**. Wide and
 diagnostic dataplane profiles apply a minimum refresh floor so broad dashboard
@@ -341,7 +377,7 @@ a tag, or newest Helm-related signals. Use the save action to create or update
 a dashboard saved view in a dialog, the clear action to leave the selected saved
 view and reset dashboard signal controls, and the delete action to remove the
 selected dashboard saved view after confirmation. Broader dashboard policy, such as combined filter
-behavior, favourite and recent namespace chips, refresh cadence, and signal
+behavior, favourite and recent namespace choices, refresh cadence, and signal
 limits, remains normal Settings/Profile behavior.
 
 ## Signals
@@ -375,9 +411,16 @@ failures. A Service selector mismatch requires complete cached Pod label
 coverage. A no-ready-endpoints signal requires a successful EndpointSlice
 observation. Ingress backend checks require complete cached Service coverage and
 distinguish a missing Service, a missing named or numeric Service port, and a
-backend with no ready endpoints. **Actual data** shows the selector or Ingress
-route and backend identity; **Calculated data** shows the cache coverage and
-matching/endpoint result used for the diagnosis.
+backend with no ready endpoints. A Service with both ready and unready endpoints
+is not reported as having none ready. Routes affected by the same backend are
+grouped by Service, with a total and up to five examples. No published endpoints
+is different from published endpoints that are all unready; neither observation
+alone identifies a failing readiness probe.
+
+An HPA at its maximum replica count is not by itself a scaling issue, even when
+both limits are one. An upper-limit signal requires the controller to report
+`ScalingLimited=True` with `TooManyReplicas`. Metric and scale-target failures
+are reported independently.
 
 Per-signal exclusion rules in **Settings → Dataplane → Signals** can suppress
 known noisy resources by name, namespace, label, or annotation. Suppression is

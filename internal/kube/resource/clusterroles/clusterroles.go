@@ -28,6 +28,7 @@ func ListClusterRoles(ctx context.Context, c *cluster.Clients) ([]dto.ClusterRol
 		out = append(out, dto.ClusterRoleListItemDTO{
 			ResourceRelationshipCarrier: relationships.Capture(&role, relationships.ClusterRoleDescriptor),
 			Name:                        role.Name,
+			UID:                         string(role.UID),
 			RulesCount:                  len(role.Rules),
 			AgeSec:                      age,
 		})

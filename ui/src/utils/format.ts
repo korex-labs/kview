@@ -45,9 +45,9 @@ export function fmtTs(unix?: number | null): string {
 }
 
 export function fmtTimeAgo(unix?: number | null): string {
-  if (!unix) return "-";
+  if (unix == null || !Number.isFinite(unix) || unix <= 0) return "-";
   const ageSec = Math.max(0, Math.floor(Date.now() / 1000) - unix);
-  return `${fmtAge(ageSec)} ago`;
+  return ageSec === 0 ? "just now" : `${fmtAge(ageSec)} ago`;
 }
 
 export function valueOrDash(val?: string | number | null): string {

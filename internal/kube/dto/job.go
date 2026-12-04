@@ -1,6 +1,10 @@
 package dto
 
+import "encoding/json"
+
 type JobDTO struct {
+	FailedTerminal bool  `json:"failedTerminal,omitempty"`
+	RunningSince   int64 `json:"-"`
 	// SuccessfulTerminal is observed JobComplete=True, not an inferred display status.
 	SuccessfulTerminal          bool   `json:"successfulTerminal,omitempty"`
 	UID                         string `json:"uid,omitempty"`
@@ -20,6 +24,28 @@ type JobDTO struct {
 	ListStatus                  string            `json:"listStatus,omitempty"`
 	ListSignalSeverity          string            `json:"listSignalSeverity,omitempty"` // high | medium | low | ok
 	ListSignalCount             int               `json:"listSignalCount,omitempty"`
+}
+
+// Older persisted rows used Status="Failed" for any failed Pod attempt. The
+// counter cannot distinguish terminal failure; wait for a fresh observation.
+func (j *JobDTO) UnmarshalJSON(data []byte) error {
+	type wire JobDTO
+	var v wire
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	if v.Status == "Failed" && !v.FailedTerminal && v.Failed > 0 {
+		switch {
+		case v.SuccessfulTerminal:
+			v.Status = "Complete"
+		case v.Active > 0:
+			v.Status = "Running"
+		default:
+			v.Status = "Unknown"
+		}
+	}
+	*j = JobDTO(v)
+	return nil
 }
 
 type JobDetailsDTO struct {

@@ -30,8 +30,7 @@ export function signalFirstSeenText(signal: DashboardSignalItem): string {
 }
 
 export function signalLastSeenText(signal: DashboardSignalItem): string {
-  const lastSeenAt = signal.lastSeenAt || signal.firstSeenAt;
-  return lastSeenAt ? fmtTimeAgo(lastSeenAt) : "-";
+  return fmtTimeAgo(signalFreshnessTime(signal));
 }
 
 export function signalTooltipText(signal: DashboardSignalItem): string {

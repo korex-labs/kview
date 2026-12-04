@@ -397,6 +397,7 @@ export type ApiNamespacesListResponse = {
     state: string;
   };
   items?: Array<{
+    uid?: string;
     name: string;
     phase: string;
     ageSec: number;
@@ -978,6 +979,7 @@ export type ResourceQuotaEntry = {
 };
 
 export type NamespaceResourceQuota = {
+  uid?: string;
   name: string;
   namespace: string;
   ageSec: number;
@@ -1003,6 +1005,7 @@ export type LimitRangeItem = {
 };
 
 export type NamespaceLimitRange = {
+  uid?: string;
   name: string;
   namespace: string;
   ageSec: number;
@@ -1019,6 +1022,7 @@ export type LimitRangeDetails = {
 };
 
 export type NetworkPolicy = {
+  uid?: string;
   name: string;
   namespace: string;
   podSelector?: string;
@@ -1174,6 +1178,7 @@ export type NamespaceResourceUsage = {
 // ---------------------------------------------------------------------------
 
 export type NodeSummary = {
+  uid?: string;
   name: string;
   status: string;
   roles?: string[];

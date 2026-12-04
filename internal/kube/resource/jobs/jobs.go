@@ -33,7 +33,13 @@ func MapJobs(items []batchv1.Job, now time.Time) []dto.JobDTO {
 		carrier := relationships.Capture(&job, relationships.JobDescriptor)
 		carrier = relationships.WithObjectReferences(carrier, relationships.PodSpecReferences(job.Namespace, "spec.template.spec", job.Spec.Template.Spec))
 
+		status := JobStatus(&job)
+		var runningSince int64
+		if job.DeletionTimestamp == nil && job.Status.Active > 0 && status == "Running" {
+			runningSince = TimeFrom(job.Status.StartTime)
+		}
 		out = append(out, dto.JobDTO{
+			RunningSince: runningSince, FailedTerminal: status == "Failed",
 			ResourceRelationshipCarrier: carrier,
 			UID:                         string(job.UID),
 			Name:                        job.Name,
@@ -45,7 +51,7 @@ func MapJobs(items []batchv1.Job, now time.Time) []dto.JobDTO {
 			Failed:                      job.Status.Failed,
 			DurationSec:                 JobDurationSec(&job),
 			AgeSec:                      age,
-			Status:                      JobStatus(&job),
+			Status:                      status,
 			SuccessfulTerminal:          jobHasCondition(&job, batchv1.JobComplete, corev1.ConditionTrue) && !jobHasCondition(&job, batchv1.JobFailed, corev1.ConditionTrue),
 		})
 	}
@@ -54,7 +60,7 @@ func MapJobs(items []batchv1.Job, now time.Time) []dto.JobDTO {
 }
 
 func JobStatus(job *batchv1.Job) string {
-	if jobHasCondition(job, batchv1.JobFailed, corev1.ConditionTrue) || job.Status.Failed > 0 {
+	if jobHasCondition(job, batchv1.JobFailed, corev1.ConditionTrue) {
 		return "Failed"
 	}
 	if jobHasCondition(job, batchv1.JobComplete, corev1.ConditionTrue) {

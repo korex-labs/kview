@@ -88,6 +88,7 @@ type TrendDiagnostics struct {
 	Reasons          map[string]int `json:"reasons"`
 }
 type TrendBatch struct {
+	admissionFailure *gateError // transient first rejected canonical domain/group
 	suppressEvents   bool
 	comparisonCutoff time.Time
 	// Optional current-only diagnostic sample. Not a source of domains or candidates.
@@ -114,19 +115,39 @@ type TrendCounts struct {
 	Changes   int `json:"changes"`
 	FirstSeen int `json:"firstSeen,omitempty"`
 }
+
+// SeverityDelta attributes the retained Top changes score, not active counts.
+type SeverityDelta struct {
+	High   int `json:"high"`
+	Medium int `json:"medium"`
+	Low    int `json:"low"`
+}
+
+func (v *SeverityDelta) record(severity string) {
+	switch severity {
+	case "high":
+		v.High++
+	case "medium":
+		v.Medium++
+	case "low":
+		v.Low++
+	}
+}
+
 type TrendPoint struct {
-	CarriedForward   bool         `json:"carriedForward,omitempty"`
-	Freshness        string       `json:"freshness,omitempty"`
-	SourceAgeSeconds *int64       `json:"sourceAgeSeconds"`
-	FirstSeen        int          `json:"firstSeen,omitempty"` // preserves discoveries when active counts are unavailable
-	ConfirmedChanges int          `json:"confirmedChanges"`
-	At               time.Time    `json:"at"`
-	Counts           *TrendCounts `json:"counts"`
-	SampleAt         time.Time    `json:"sampleAt"`
-	SourceAt         time.Time    `json:"sourceAt"`
-	Reason           string       `json:"reason,omitempty"`
-	Coverage         string       `json:"coverage"`
-	ChangesCoverage  string       `json:"changesCoverage"`
+	SeverityDelta    *SeverityDelta `json:"severityDelta,omitempty"`
+	CarriedForward   bool           `json:"carriedForward,omitempty"`
+	Freshness        string         `json:"freshness,omitempty"`
+	SourceAgeSeconds *int64         `json:"sourceAgeSeconds"`
+	FirstSeen        int            `json:"firstSeen,omitempty"` // preserves discoveries when active counts are unavailable
+	ConfirmedChanges int            `json:"confirmedChanges"`
+	At               time.Time      `json:"at"`
+	Counts           *TrendCounts   `json:"counts"`
+	SampleAt         time.Time      `json:"sampleAt"`
+	SourceAt         time.Time      `json:"sourceAt"`
+	Reason           string         `json:"reason,omitempty"`
+	Coverage         string         `json:"coverage"`
+	ChangesCoverage  string         `json:"changesCoverage"`
 }
 type TrendGroup struct {
 	Kind  string `json:"kind"`
@@ -164,6 +185,7 @@ type TrendResponse struct {
 	Diagnostics           TrendDiagnostics         `json:"diagnostics"`
 }
 type TrendQuery struct {
+	ResolutionMinutes                    int // 0 and 60 select hourly history; 15 selects retained quarters.
 	TransitionDetails                    bool
 	AsOf                                 time.Time
 	Context                              string
@@ -189,9 +211,26 @@ func (q *TrendQuery) Normalize() {
 		q.NamespacesMode = "topSignals10"
 	}
 }
+func (q TrendQuery) step() time.Duration {
+	if q.ResolutionMinutes == 15 {
+		return trendQuarter
+	}
+	return time.Hour
+}
 func (q TrendQuery) Validate() error {
 	q.Normalize()
-	if ValidateScope(Scope{Context: q.Context}) != nil || q.From.Unix() < 0 || !q.To.After(q.From) || q.To.Sub(q.From) > 90*24*time.Hour || !q.From.Equal(q.From.Truncate(time.Hour)) || !q.To.Equal(q.To.Truncate(time.Hour)) {
+	maxRange := 90 * 24 * time.Hour
+	switch q.ResolutionMinutes {
+	case 0, 60:
+	case 15:
+		maxRange = 24 * time.Hour
+		if q.TransitionDetails {
+			return ErrInvalidQuery
+		} // Detailed decision evidence is hourly only.
+	default:
+		return ErrInvalidQuery
+	}
+	if ValidateScope(Scope{Context: q.Context}) != nil || q.From.Unix() < 0 || !q.To.After(q.From) || q.To.Sub(q.From) > maxRange || !q.From.Equal(q.From.Truncate(q.step())) || !q.To.Equal(q.To.Truncate(q.step())) {
 		return ErrInvalidQuery
 	}
 	for i, mode := range []string{q.RulesMode, q.NodesMode, q.NamespacesMode} {
@@ -220,31 +259,34 @@ func (q TrendQuery) Validate() error {
 	return nil
 }
 func (b TrendBatch) Validate() error {
-	if ValidateScope(Scope{Context: b.Context}) != nil || b.Epoch == "" || len(b.Epoch) > 128 || b.Policy == "" || len(b.Policy) > 128 || b.At.IsZero() || len(b.Domains) > TrendMaxDomains || len(b.Diagnostics.SupportedRules) > 128 || len(b.Diagnostics.UnsupportedRules) > 128 || len(b.Diagnostics.Reasons) > 64 {
-		return errors.New("invalid trend batch")
+	if ValidateScope(Scope{Context: b.Context}) != nil || b.Epoch == "" || len(b.Epoch) > 128 || b.Policy == "" || len(b.Policy) > 128 || b.At.IsZero() || len(b.Diagnostics.SupportedRules) > 128 || len(b.Diagnostics.UnsupportedRules) > 128 || len(b.Diagnostics.Reasons) > 64 {
+		return gate("invalid_batch", errors.New("invalid trend batch"))
+	}
+	if len(b.Domains) > TrendMaxDomains {
+		return capacity("input_domains", "invalid trend batch", int64(len(b.Domains)), TrendMaxDomains)
 	}
 	n := 0
 	seen := map[string]bool{}
 	for _, d := range b.Domains {
 		k := trendDomainKey(d)
 		if ValidateScope(Scope{Context: b.Context, Namespace: d.Namespace}) != nil || d.Rule == "" || len(d.Rule) > 128 || len(d.Reason) > 128 || len(d.PolicyFingerprint) > 64 || len(d.Generation) > 128 || !validTransitionSourceStatus(d.SourceStatus) || seen[k] {
-			return errors.New("invalid trend domain")
+			return gate("invalid_domain", errors.New("invalid trend domain"))
 		}
 		seen[k] = true
 		n += len(d.Signals)
 		if n > TrendMaxSignals {
-			return errors.New("trend signal cap")
+			return capacity("input_signals", "trend signal cap", int64(n), TrendMaxSignals)
 		}
 		ids := map[string]bool{}
 		for _, s := range d.Signals {
 			if len(s.ResourceUID) > 512 || s.Multiplicity < 0 || (s.Multiplicity > 0 && s.IdentityKnown) || s.ID == "" || len(s.ID) > 128 || len(s.IdentityKey) > 128 || ids[s.ID] || (s.Severity != "high" && s.Severity != "medium" && s.Severity != "low") || len(s.Node) > 1024 {
-				return errors.New("invalid trend signal")
+				return gate("invalid_signal", errors.New("invalid trend signal"))
 			}
 			ids[s.ID] = true
 			if s.Node != "" {
 				var node []string
 				if json.Unmarshal([]byte(s.Node), &node) != nil || len(node) != 2 || node[0] == "" || node[1] == "" || TrendNodeKey(node[0], node[1]) != s.Node {
-					return errors.New("invalid trend node")
+					return gate("invalid_node", errors.New("invalid trend node"))
 				}
 			}
 		}
@@ -279,6 +321,7 @@ func reduceTrendGroups(old, next TrendBatch) (TrendBatch, TrendHour) {
 		return g
 	}
 	all := get("severity", "all")
+	all.SeverityDelta = &SeverityDelta{}
 	observed := map[*TrendGroup]bool{}
 	changesObserved := map[*TrendGroup]bool{}
 	changesUnknown := map[*TrendGroup]bool{}
@@ -294,6 +337,9 @@ func reduceTrendGroups(old, next TrendBatch) (TrendBatch, TrendHour) {
 		}
 		if change {
 			g.Counts.Changes++
+			if g == all {
+				g.SeverityDelta.record(s.Severity)
+			}
 			return
 		}
 		switch s.Severity {
@@ -447,6 +493,9 @@ func reduceTrendGroups(old, next TrendBatch) (TrendBatch, TrendHour) {
 				}
 				if firstSeen {
 					g.Counts.FirstSeen++
+					if g == all {
+						g.SeverityDelta.record(s.Severity)
+					}
 					changesObserved[g] = true
 				}
 				if changed {

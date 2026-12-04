@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"k8s.io/apimachinery/pkg/types"
 	"math"
 	"time"
 
@@ -33,6 +34,10 @@ func validateNamespacedTarget(req ActionRequest, expectedGroup, expectedResource
 // it returns a non-nil *ActionResult that the caller should return immediately.
 func buildDeleteOptions(req ActionRequest) (metav1.DeleteOptions, *ActionResult) {
 	opts := metav1.DeleteOptions{}
+	if req.expectedUID != "" {
+		uid := types.UID(req.expectedUID)
+		opts.Preconditions = &metav1.Preconditions{UID: &uid}
+	}
 	force, result := boolParam(req.Params, "force")
 	if result != nil {
 		return opts, result
@@ -122,7 +127,7 @@ func parseReplicas(req ActionRequest) (int32, *ActionResult) {
 	if !ok {
 		return 0, &ActionResult{Status: "error", Message: "params.replicas must be a number"}
 	}
-	if replicasFloat < 0 || replicasFloat != math.Trunc(replicasFloat) {
+	if replicasFloat < 0 || replicasFloat > math.MaxInt32 || replicasFloat != math.Trunc(replicasFloat) {
 		return 0, &ActionResult{Status: "error", Message: "params.replicas must be an integer >= 0"}
 	}
 	return int32(replicasFloat), nil
@@ -130,18 +135,25 @@ func parseReplicas(req ActionRequest) (int32, *ActionResult) {
 
 // rolloutRestartPatch returns the canonical MergePatch payload that sets the
 // kubectl.kubernetes.io/restartedAt annotation on the pod template.
-func rolloutRestartPatch(restartedAt string) []byte {
-	patch, _ := json.Marshal(map[string]any{
-		"spec": map[string]any{
-			"template": map[string]any{
-				"metadata": map[string]any{
-					"annotations": map[string]any{
-						"kubectl.kubernetes.io/restartedAt": restartedAt,
-					},
+func rolloutRestartPatch(req ActionRequest, restartedAt string) []byte {
+	return specMergePatch(req, map[string]any{
+		"template": map[string]any{
+			"metadata": map[string]any{
+				"annotations": map[string]any{
+					"kubectl.kubernetes.io/restartedAt": restartedAt,
 				},
 			},
 		},
 	})
+}
+
+// metadata.uid is immutable: the API server cannot apply the spec change to a replacement.
+func specMergePatch(req ActionRequest, spec map[string]any) []byte {
+	body := map[string]any{"spec": spec}
+	if req.expectedUID != "" {
+		body["metadata"] = map[string]string{"uid": req.expectedUID}
+	}
+	patch, _ := json.Marshal(body)
 	return patch
 }
 
@@ -163,9 +175,7 @@ func handleNamespacedScale(
 		return errResult, nil
 	}
 
-	patch, _ := json.Marshal(map[string]any{
-		"spec": map[string]any{"replicas": replicas},
-	})
+	patch := specMergePatch(req, map[string]any{"replicas": replicas})
 
 	if err := patchFn(ctx, req.Namespace, req.Name, patch); err != nil {
 		return nil, err
@@ -248,7 +258,7 @@ func handleNamespacedRolloutRestart(
 	}
 
 	restartedAt := time.Now().UTC().Format(time.RFC3339)
-	patch := rolloutRestartPatch(restartedAt)
+	patch := rolloutRestartPatch(req, restartedAt)
 
 	if err := patchFn(ctx, req.Namespace, req.Name, patch); err != nil {
 		return nil, err

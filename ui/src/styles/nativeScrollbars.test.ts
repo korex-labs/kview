@@ -8,7 +8,7 @@ let style: HTMLStyleElement;
 let fixture: HTMLDivElement;
 afterEach(() => { style?.remove(); fixture?.remove(); });
 
-it("keeps scrollbar painting scoped, with theme contrast, native width and forced-color/fallback guards", () => {
+it("themes ordinary document and portal scrollers, with theme contrast, native width and forced-color/fallback guards", () => {
   style = document.createElement("style");
   style.textContent = themeCss;
   document.head.append(style);
@@ -18,29 +18,32 @@ it("keeps scrollbar painting scoped, with theme contrast, native width and force
   expect(optIn.style.getPropertyValue("scrollbar-width")).toBe("auto");
   expect(optIn.style.getPropertyValue("scrollbar-color")).toBe("var(--scrollbar-thumb) var(--scrollbar-track)");
   expect(rule(".kview-native-scrollbar:hover").style.getPropertyValue("scrollbar-color")).toBe("var(--scrollbar-thumb-hover) var(--scrollbar-track)");
-  const reset = rule(".kview-native-scrollbar :not(.kview-native-scrollbar)");
-  expect(reset.style.getPropertyValue("scrollbar-color")).toBe("auto");
+  const normal = rules.find(entry => entry.cssText.startsWith("@media (forced-colors: none)")) as CSSMediaRule;
+  const documentRule = normal.cssRules[0] as CSSStyleRule;
+  expect(documentRule.selectorText).toBe("html");
+  expect(Array.from(documentRule.style)).toEqual(["scrollbar-color"]);
+  expect(documentRule.style.getPropertyValue("scrollbar-color")).toBe(optIn.style.getPropertyValue("scrollbar-color"));
+  const reset = rules.find(entry => (entry as CSSStyleRule).style?.getPropertyValue("scrollbar-color") === "auto") as CSSStyleRule;
   expect(Array.from(reset.style)).toEqual(["scrollbar-color"]);
-  // jsdom 30 resolves `auto` as a single color (or inherited tokens), not the
-  // specified keyword required by CSS Scrollbars. Check real CSSOM + matches,
-  // not that incorrect computed value; browser appearance is manual acceptance.
+  // CSSOM + matching: jsdom cannot compute the two-color grammar reliably.
   fixture = document.createElement("div");
-  fixture.innerHTML = `<div class="kview-native-scrollbar" data-owner>
-    <div><div class="xterm-viewport" data-native></div>
-      <pre data-native><code data-native>code</code></pre>
-      <div class="react-flow" data-native></div>
-      <div class="kview-native-scrollbar" data-owner><div data-native></div></div>
-    </div></div><div class="xterm-viewport" data-outside></div>`;
+  fixture.innerHTML = `<main><aside></aside><div class="kview-native-scrollbar"><pre></pre></div></main>
+    <div class="MuiDialog-paper"><section class="MuiDialogContent-root"><pre></pre></section></div>
+    <div class="MuiPopover-paper"><ul class="MuiAutocomplete-listbox"></ul></div>
+    <div data-native><div aria-hidden="true"><pre></pre></div><textarea></textarea></div>
+    <div data-native class="xterm"><div class="xterm-viewport"></div></div>
+    <div data-native class="react-flow"></div><div data-native class="MuiTabs-hideScrollbar"></div>
+    <div data-native class="MuiDataGrid-root"><div class="MuiDataGrid-virtualScroller"></div>
+      <div class="MuiDataGrid-scrollbar kview-native-scrollbar"></div></div>`;
   document.body.append(fixture);
-  for (const owner of fixture.querySelectorAll("[data-owner]")) {
-    expect(owner.matches(optIn.selectorText)).toBe(true);
-    expect(owner.matches(reset.selectorText)).toBe(false);
+  for (const boundary of fixture.querySelectorAll("[data-native], textarea")) {
+    expect(boundary.matches(reset.selectorText)).toBe(true);
   }
-  for (const descendant of fixture.querySelectorAll("[data-native]")) {
-    expect(descendant.matches(reset.selectorText)).toBe(true);
-    expect(descendant.matches(optIn.selectorText)).toBe(false);
+  for (const owner of fixture.querySelectorAll("main, aside, main pre, .MuiDialogContent-root pre, .MuiAutocomplete-listbox")) {
+    expect(owner.closest(reset.selectorText)).toBeNull();
+    expect(owner.closest(documentRule.selectorText)).toBe(document.documentElement);
   }
-  expect(fixture.querySelector("[data-outside]")!.matches(reset.selectorText)).toBe(false);
+  expect(fixture.querySelector(".MuiDataGrid-scrollbar")!.matches(optIn.selectorText)).toBe(true);
   expect(Array.from(optIn.style)).toEqual(["scrollbar-width", "scrollbar-color"]);
   for (const selector of [":root", '[data-theme="dark"]']) {
     const tokens = rule(selector).style;

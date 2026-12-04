@@ -33,7 +33,15 @@ func admitTrendGroups(next *TrendBatch, hour *TrendHour, prior TrendHour) {
 	bytes := 2048 // hour envelope and bounded policy/epoch identifiers
 	for _, g := range hour.Groups {
 		encoded, _ := json.Marshal(g)
-		if len(kept) >= TrendMaxGroups || bytes+len(encoded)+1 > trendHourMaxBytes {
+		groupBytes := bytes + len(encoded) + 1
+		if len(kept) >= TrendMaxGroups || groupBytes > trendHourMaxBytes {
+			if next.FullProjection && next.admissionFailure == nil {
+				if len(kept) >= TrendMaxGroups {
+					next.admissionFailure = capacity("hour_groups", canonicalCap, int64(len(kept)+1), TrendMaxGroups)
+				} else {
+					next.admissionFailure = capacity("hour_group_bytes", canonicalCap, int64(groupBytes), trendHourMaxBytes)
+				}
+			}
 			continue
 		}
 		bytes += len(encoded) + 1

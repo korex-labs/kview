@@ -129,29 +129,39 @@ func TestBundleHasConsistentDescriptors(t *testing.T) {
 }
 
 func TestBundleReturnsCopies(t *testing.T) {
+	resource := func(bundle DescriptorBundle, key string) *ResourceDescriptor {
+		t.Helper()
+		for i := range bundle.Resources {
+			if bundle.Resources[i].Key == key {
+				return &bundle.Resources[i]
+			}
+		}
+		t.Fatalf("missing resource %q", key)
+		return nil
+	}
 	first := Bundle()
-	first.Resources[0].Label = "changed"
-	first.Resources[0].ListView.Identity[0] = "changed"
-	first.Resources[1].ListView.SavedViews.Location[0] = "changed"
+	resource(first, "dashboard").Label = "changed"
+	resource(first, "dashboard").ListView.Identity[0] = "changed"
+	resource(first, "pods").ListView.SavedViews.Location[0] = "changed"
 	first.SidebarGroups[0].Items[0] = "changed"
 	first.Dashboard.SignalViews.State[0] = "changed"
 	first.Dashboard.SignalFilterCategories[0].Label = "changed"
 	first.Actions[0].Label = "changed"
 
 	second := Bundle()
-	if second.Resources[0].Label == "changed" {
+	if resource(second, "dashboard").Label == "changed" {
 		t.Fatal("resource descriptors were not copied")
 	}
-	if second.Resources[0].ListView.QuickFilters.Search {
+	if resource(second, "dashboard").ListView.QuickFilters.Search {
 		t.Fatal("dashboard list view policy was not preserved")
 	}
-	if second.Resources[0].ListView.DefaultSort.Field != "name" {
+	if resource(second, "dashboard").ListView.DefaultSort.Field != "name" {
 		t.Fatal("default sort policy was not preserved")
 	}
-	if second.Resources[0].ListView.Identity[0] != "name" {
+	if resource(second, "dashboard").ListView.Identity[0] != "name" {
 		t.Fatal("identity fields were not copied")
 	}
-	if second.Resources[1].ListView.SavedViews.Location[0] != "context" {
+	if resource(second, "pods").ListView.SavedViews.Location[0] != "context" {
 		t.Fatal("saved view policy was not copied")
 	}
 	if second.SidebarGroups[0].Items[0] == "changed" {

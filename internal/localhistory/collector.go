@@ -3,6 +3,7 @@ package localhistory
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
@@ -15,11 +16,11 @@ type Scope struct {
 	Namespace string `json:"namespace"`
 }
 type Config struct {
-	SignalHistory bool   `json:"signalHistory"`
-	SignalEpoch   string `json:"signalEpoch,omitempty"`
-	Enabled       bool   `json:"enabled"`
-	Directory     string `json:"directory"`
-	RetentionDays int    `json:"retentionDays"`
+	MaxRetainedMiB int    `json:"maxRetainedMiB,omitempty"`
+	SignalEpoch    string `json:"signalEpoch,omitempty"`
+	Enabled        bool   `json:"enabled"`
+	Directory      string `json:"directory"`
+	RetentionDays  int    `json:"retentionDays"`
 	// Server-owned managed context; never accepted from startup JSON.
 	QueryContext string `json:"-"`
 	// A nonempty binding is issued by the settings owner and survives process restart.
@@ -31,7 +32,12 @@ const MaxScopes = 128
 const MaxDatabaseBytes int64 = 512 << 20
 
 func (c Config) Validate() error {
-	if c.SignalHistory && (c.QueryContext == "" || c.SignalEpoch == "" || len(c.SignalEpoch) > 128 || !validIdentity(c.SignalEpoch, false)) {
+	if c.MaxRetainedMiB != 0 {
+		if err := validateMaxRetainedMiB(c.MaxRetainedMiB); err != nil {
+			return err
+		}
+	}
+	if c.Enabled && (c.QueryContext == "" || c.SignalEpoch == "" || len(c.SignalEpoch) > 128 || !validIdentity(c.SignalEpoch, false)) {
 		return errors.New("signal history requires managed exact-context consent and signalEpoch")
 	}
 	if !c.Enabled {
@@ -59,6 +65,8 @@ type CollectorStatus struct {
 	SkippedUnloaded int                     `json:"skippedUnloaded"`
 }
 type Collector struct {
+	logger             *slog.Logger
+	failures           map[string]*operationFailure
 	publicationSession string
 	publicationQueue   *PublicationQueue
 	publicationRelease func()
@@ -85,7 +93,7 @@ func start(parent context.Context, c Config, source PublicationTrendSource, mana
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
-	if !c.Enabled || !c.SignalHistory {
+	if !c.Enabled {
 		return nil, nil
 	}
 	if source == nil {
@@ -106,9 +114,20 @@ func start(parent context.Context, c Config, source PublicationTrendSource, mana
 	if err != nil {
 		return nil, err
 	}
+	store.managedContext = c.QueryContext
+	if c.MaxRetainedMiB != 0 {
+		store.retainedLimit = int64(c.MaxRetainedMiB) << 20
+	}
 	ctx, cancel := context.WithCancel(parent)
 	v := &Collector{store: store, config: c, source: source, cancel: cancel, done: make(chan struct{}), status: CollectorStatus{Enabled: true, AdapterVersion: AdapterVersion, RetentionDays: c.RetentionDays, SampleSeconds: SampleSeconds}}
 	if err := v.bindPublications(); err != nil {
+		cancel()
+		_ = store.Close()
+		return nil, err
+	}
+	if err := store.applyTrendBudget(c.QueryContext); err != nil {
+		v.record(time.Now().UTC(), "budget", err)
+		v.publicationRelease()
 		cancel()
 		_ = store.Close()
 		return nil, err
@@ -121,18 +140,7 @@ func start(parent context.Context, c Config, source PublicationTrendSource, mana
 	}()
 	return v, nil
 }
-func (v *Collector) record(at time.Time, skipped int, err error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	v.status.LastAttempt = at
-	v.status.SkippedUnloaded = skipped
-	v.status.LastError = ""
-	if err != nil {
-		v.status.LastError = "Local history write failed; stored data is preserved. Check server storage."
-	} else {
-		v.status.LastSuccess = at
-	}
-}
+
 func (v *Collector) Status() CollectorStatus {
 	if v == nil {
 		return CollectorStatus{AdapterVersion: AdapterVersion, SampleSeconds: SampleSeconds}

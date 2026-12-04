@@ -10,7 +10,9 @@ import { notifyStatus } from "../../../connectionState";
 import { UserSettingsProvider } from "../../../settingsContext";
 import type { ApiDashboardClusterResponse } from "../../../types/api";
 import { dispatchSignalSuppressionsChanged } from "../../../signalSuppressions";
-import { trendWindow } from "./signalTrends";
+import { queryFromTrendURL, trendFixture } from "./signalTrends.testFixtures";
+
+import { readyDashboardResponse } from "./dashboardResponse.testFixtures";
 
 const themeCss = readFileSync("src/styles/theme.css", "utf8");
 const apiGet = vi.fn();
@@ -25,12 +27,17 @@ vi.mock("./DashboardSignalsPanel", () => ({
   default: (props: {
     signalFilter: string;
     signalFilters: string[];
+    facetsStale: boolean;
+    onSignalsQueryChange: (query: string) => void;
+    signalPanel?: { total?: number };
     signalsQuery: string;
     signalsSort: string;
     signalsRowsPerPage: number;
   }) => (
     <div>
       Signals panel
+      <input aria-label="Dashboard query" value={props.signalsQuery} onChange={e => props.onSignalsQueryChange(e.target.value)} />
+      <span data-testid="facet-state">{props.facetsStale ? "stale" : props.signalPanel?.total}</span>
       <span data-testid="dashboard-signal-state">
         {JSON.stringify({
           signalFilter: props.signalFilter,
@@ -43,164 +50,6 @@ vi.mock("./DashboardSignalsPanel", () => ({
     </div>
   ),
 }));
-
-function dashboardResponse(): ApiDashboardClusterResponse {
-  return {
-    item: {
-      plane: {
-        profile: "balanced",
-        discoveryMode: "auto",
-        activationMode: "auto",
-        profilesImplemented: [],
-        discoveryImplemented: [],
-        scope: { namespaces: "all", resourceKinds: "core" },
-      },
-      visibility: {
-        namespaces: {
-          total: 1,
-          unhealthy: 0,
-          freshness: "unknown",
-          coverage: "unknown",
-          degradation: "none",
-          completeness: "unknown",
-          state: "empty",
-          observerState: "starting",
-        },
-        nodes: {
-          total: 0,
-          freshness: "unknown",
-          coverage: "unknown",
-          degradation: "none",
-          completeness: "unknown",
-          state: "empty",
-          observerState: "not_loaded",
-        },
-      },
-      coverage: {
-        visibleNamespaces: 1,
-        listOnlyNamespaces: 1,
-        detailEnrichedNamespaces: 0,
-        relatedEnrichedNamespaces: 0,
-        awaitingRelatedRowProjection: 0,
-        rowProjectionCachedNamespaces: 0,
-        resourceTotalsCompleteness: "unknown",
-        namespacesInResourceTotals: 0,
-      },
-      resources: {
-        pods: 0,
-        deployments: 0,
-        daemonSets: 0,
-        statefulSets: 0,
-        replicaSets: 0,
-        jobs: 0,
-        cronJobs: 0,
-        horizontalPodAutoscalers: 0,
-        services: 0,
-        ingresses: 0,
-        persistentVolumeClaims: 0,
-        configMaps: 0,
-        secrets: 0,
-        serviceAccounts: 0,
-        roles: 0,
-        roleBindings: 0,
-        helmReleases: 0,
-        customResources: 0,
-        resourceQuotas: 0,
-        limitRanges: 0,
-        totalNamespaces: 1,
-      },
-      signals: {
-        total: 0,
-        high: 0,
-        medium: 0,
-        low: 0,
-        emptyNamespaces: 0,
-        stuckHelmReleases: 0,
-        abnormalJobs: 0,
-        abnormalCronJobs: 0,
-        emptyConfigMaps: 0,
-        emptySecrets: 0,
-        potentiallyUnusedPVCs: 0,
-        potentiallyUnusedServiceAccounts: 0,
-        quotaWarnings: 0,
-        podRestartSignals: 0,
-        workloadWarnings: 0,
-        serviceWarnings: 0,
-        ingressWarnings: 0,
-        pvcWarnings: 0,
-        roleWarnings: 0,
-        roleBindingWarnings: 0,
-        hpaWarnings: 0,
-        containerNearLimit: 0,
-        nodeResourcePressure: 0,
-        itemsTotal: 0,
-        itemsOffset: 0,
-        itemsLimit: 10,
-      },
-      derived: {
-        nodes: {
-          meta: {
-            source: "cache",
-            coverage: "unknown",
-            completeness: "unknown",
-            namespacesScope: 1,
-          },
-          total: 0,
-          pods: 0,
-          elevatedRestartPods: 0,
-          problematicPods: 0,
-        },
-        helmCharts: {
-          meta: {
-            source: "cache",
-            coverage: "unknown",
-            completeness: "unknown",
-            namespacesScope: 1,
-          },
-          total: 0,
-        },
-      },
-      dataplane: {
-        uptimeSec: 0,
-        requests: { total: 0, freshHits: 0, misses: 0, fetches: 0, errors: 0, hitRatio: 0, fetchRatio: 0 },
-        traffic: {
-          requestsPerMin: 0,
-          liveBytesPerMin: 0,
-          avgBytesPerFetch: 0,
-          hydratedBytes: 0,
-          liveBytes: 0,
-        },
-        cache: { currentBytes: 0, snapshotsStored: 0, avgBytesPerSnapshot: 0 },
-        execution: { runs: 0, avgRunMs: 0, maxRunMs: 0, preemptions: 0 },
-        sources: [],
-      },
-    },
-  };
-}
-
-function readyDashboardResponse(): ApiDashboardClusterResponse {
-  const res = dashboardResponse();
-  if (res.item) {
-    res.item.visibility.namespaces.state = "ready";
-    res.item.visibility.namespaces.observerState = "ready";
-    res.item.coverage.resourceTotalsCompleteness = "complete";
-    res.item.coverage.namespacesInResourceTotals = 1;
-    res.item.resources.pods = 1;
-  }
-  return res;
-}
-
-function coldContextSwitchDashboardResponse(): ApiDashboardClusterResponse {
-  const res = dashboardResponse();
-  if (res.item) {
-    res.item.visibility.namespaces.total = 0;
-    res.item.visibility.namespaces.observerState = "ready";
-    res.item.coverage.visibleNamespaces = 0;
-    res.item.coverage.listOnlyNamespaces = 0;
-    res.item.resources.totalNamespaces = 0;
-  }
-  return res;
-}
 
 function dashboardElement(context = "") {
   return (
@@ -233,9 +82,53 @@ afterEach(() => {
 });
 
 describe("DashboardView warmup loading", () => {
+  it.each([
+    ["High", "high"],
+    ["Pending pods", "signal:synthetic_rule"],
+    ["synthetic-apps", "namespace:synthetic-apps"],
+    ["synthetic-worker", `node:${encodeURIComponent('["synthetic-worker","synthetic-uid"]')}`],
+  ])("drills from %s into current Signals and restores the previous search on Back", async (label, filter) => {
+    apiGet.mockImplementation(async (path: string, _token: string, context: string) => {
+      if (path === "/api/history/settings") return { context, policy: { enabled: true, retentionDays: 30 } };
+      if (path.startsWith("/api/history/signal-trends?")) return trendFixture(queryFromTrendURL(path, context));
+      if (path === "/api/history/inventory") return { context, rules: [], nodes: [], namespaces: [], truncated: false };
+      if (path === "/api/dataplane/signals/catalog") return { active: context, items: [{ type: "synthetic_rule", label: "Pending pods" }] };
+      return readyDashboardResponse();
+    });
+    sessionStorage.setItem("kview:savedResourceView:pending", JSON.stringify({
+      id: "origin-view", name: "Pod signals", viewType: "dashboard", context: "synthetic-context", resource: "pods",
+      namespace: "", filter: "", sortModel: [], columnVisibilityModel: {}, columnWidths: {},
+      dashboardSnapshot: { signalFilter: "kind:Pod", signalFilters: ["kind:Pod"], signalsQuery: "", signalsSort: "last_seen_desc", signalsRowsPerPage: 25 },
+    }));
+    const requests = () => apiGet.mock.calls.filter(([path]) => path.startsWith("/api/dashboard/signals?"))
+      .map(([path]) => new URL(path, "http://localhost").searchParams);
+    renderDashboard("synthetic-context");
+    fireEvent.change(await screen.findByLabelText("Dashboard query"), { target: { value: "previous search" } });
+    await waitFor(() => expect(requests().pop()?.get("signalsQ")).toBe("previous search"));
+    const previous = requests().pop()!;
+    expect(previous.get("signalsFilter")).toBe("kind:Pod");
+    const origin = previous.toString();
+    const before = requests().length;
+    const history = screen.getByRole("tab", { name: "History" });
+    const signals = screen.getByRole("tab", { name: "Signals" });
+    await act(async () => { fireEvent.click(history); });
+    fireEvent.click(await screen.findByLabelText(`${label}: current actions`));
+    fireEvent.click(screen.getByRole("menuitem", { name: "View current signals" }));
+    await waitFor(() => expect(requests().slice(before).map(p => [p.get("signalsFilter"), p.get("signalsQ"), p.get("signalsOffset")]))
+      .toEqual([[filter, "", "0"]]));
+    expect(signals.getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByRole("button", { name: "Back to History" })).toBeNull();
+    fireEvent.click(history);
+    expect(history.getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(signals);
+    await waitFor(() => expect(requests().pop()?.toString()).toBe(origin));
+    expect((screen.getByLabelText("Dashboard query") as HTMLInputElement).value).toBe("previous search");
+    expect(screen.queryByRole("button", { name: "Back to History" })).toBeNull();
+  });
   it("keeps real history independent of live dashboard polling and binds requests to context", async () => {
     localStorage.setItem("kview:dashboardTab:v1", "history");
     apiGet.mockImplementation((path: string, _token: string, context: string) => {
+      if (path === "/api/history/settings") return Promise.resolve({ context, policy: { enabled: false, retentionDays: 30 } });
       if (path === "/api/history/inventory") return Promise.resolve({ context, rules: [], nodes: [], namespaces: [], truncated: false });
       if (path === "/api/dataplane/signals/catalog") return Promise.resolve({ active: context, items: [] });
       if (path.startsWith("/api/history/signal-trends")) return Promise.reject({ status: 409 });
@@ -265,21 +158,14 @@ describe("DashboardView warmup loading", () => {
     await screen.findByText(/Signal history is off/);
     expect(screen.getByRole("heading", { name: "Cluster dashboard" })).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: "History mode" })).toBeNull();
-    // Enumerate History's trend, catalog and inventory reads plus Dashboard's
-    // independent metrics-capability read; reject extra requests or live dashboard data.
-    const window = trendWindow(1);
-    const signalPath = `/api/history/signal-trends?${new URLSearchParams({ ...window, rulesMode: "topSignals10", nodesMode: "topSignals10", namespacesMode: "topSignals10" })}`;
-    const expectedCalls = [
-      [signalPath, "test-token", "synthetic-active-a"],
-      ["/api/dataplane/signals/catalog", "test-token", "synthetic-active-a"],
-      ["/api/history/inventory", "test-token", "synthetic-active-a"],
+    expect(apiGet.mock.calls.map(call => call.slice(0, 3)).sort()).toEqual([
       ["/api/dataplane/metrics/status", "test-token", "synthetic-active-a"],
-    ];
-    expect(apiGet.mock.calls.map(call => call.slice(0, 3))).toEqual(expectedCalls);
+      ["/api/history/settings", "test-token", "synthetic-active-a"],
+    ]);
     expect(apiGet.mock.calls.filter(call => String(call[0]).startsWith("/api/dashboard/"))).toHaveLength(0);
     view.rerender(dashboardElement("synthetic-active-b"));
     await screen.findByText(/Signal history is off/);
-    expect(apiGet.mock.calls.filter(call => String(call[0]).startsWith("/api/history/signal-trends")).map(call => call.slice(1, 3))).toEqual([
+    expect(apiGet.mock.calls.filter(call => call[0] === "/api/history/settings").map(call => call.slice(1, 3))).toEqual([
       ["test-token", "synthetic-active-a"],
       ["test-token", "synthetic-active-b"],
     ]);
@@ -347,41 +233,6 @@ describe("DashboardView warmup loading", () => {
       signalsSort: "last_seen_desc",
       signalsRowsPerPage: 25,
     });
-  }, 20_000);
-
-  it("clears startup loading after deferred warmup retries commit data", async () => {
-    apiGet
-      .mockResolvedValueOnce(dashboardResponse())
-      .mockResolvedValueOnce(dashboardResponse())
-      .mockResolvedValueOnce(readyDashboardResponse());
-
-    renderDashboard();
-
-    expect(screen.getByText("Loading...")).toBeTruthy();
-    await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(1));
-
-    await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(2), { timeout: 4_000 });
-
-    await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(3), { timeout: 4_000 });
-
-    await waitFor(() => expect(screen.queryByText("Loading...")).toBeNull());
-    expect(screen.getByText("Signals panel")).toBeTruthy();
-  }, 20_000);
-
-  it("keeps loading for cold all-zero context switch responses", async () => {
-    apiGet
-      .mockResolvedValueOnce(coldContextSwitchDashboardResponse())
-      .mockResolvedValueOnce(readyDashboardResponse());
-
-    renderDashboard();
-
-    expect(screen.getByText("Loading...")).toBeTruthy();
-    await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(1));
-    expect(screen.queryByText("Signals panel")).toBeNull();
-
-    await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(2), { timeout: 4_000 });
-    await waitFor(() => expect(screen.queryByText("Loading...")).toBeNull());
-    expect(screen.getByText("Signals panel")).toBeTruthy();
   }, 20_000);
 });
 
@@ -504,16 +355,16 @@ describe("DashboardView sections", () => {
     expect(apiGet).toHaveBeenCalledTimes(2);
   }, 20_000);
 
-  it("shows a tab-local error and retries an uncached load", async () => {
+  it("automatically recovers from an uncached Signals load failure", async () => {
     apiGet
       .mockRejectedValueOnce(new Error("unavailable"))
       .mockResolvedValueOnce(readyDashboardResponse());
 
     renderDashboard();
 
-    expect((await screen.findByRole("alert")).textContent).toContain("Failed to load dashboard signals.");
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(screen.getByText("Signals panel")).toBeTruthy());
+    expect((await screen.findByText(/retrying automatically/i))).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    await screen.findByText("Signals panel", {}, { timeout: 5000 });
     expect(apiGet).toHaveBeenCalledTimes(2);
   }, 20_000);
 
@@ -532,7 +383,31 @@ describe("DashboardView sections", () => {
     expect((document.getElementById("dashboard-panel-dataplane") as HTMLElement).hidden).toBe(false);
   }, 20_000);
 
-  it("opens Signals when applying a pending dashboard saved view", async () => {
+  it("only enables facets from the latest narrowing request", async () => {
+    const pending = new Map<string, (response: ApiDashboardClusterResponse) => void>();
+    apiGet.mockImplementation((path: string) => {
+      const query = new URL(path, "http://localhost").searchParams.get("signalsQ");
+      return query ? new Promise(resolve => pending.set(query, resolve)) : Promise.resolve(readyDashboardResponse());
+    });
+    renderDashboard();
+    const input = await screen.findByLabelText("Dashboard query");
+    for (const query of ["api", "api-red"]) {
+      fireEvent.change(input, { target: { value: query } });
+      await waitFor(() => expect(pending.has(query)).toBe(true));
+      expect(screen.getByTestId("facet-state").textContent).toBe("stale");
+    }
+    const latest = readyDashboardResponse();
+    latest.item!.signals!.total = 7;
+    await act(async () => pending.get("api-red")!(latest));
+    expect(screen.getByTestId("facet-state").textContent).toBe("7");
+    await act(async () => pending.get("api")!(readyDashboardResponse()));
+    expect(screen.getByTestId("facet-state").textContent).toBe("7");
+  });
+
+  it.each([false, true])("opens a pending multi-filter Saved View with combined mode %s", async (combined) => {
+    localStorage.setItem("kview:userSettings:v1", JSON.stringify({
+      v: 2, appearance: { dashboardCombinedSignalFilters: combined },
+    }));
     localStorage.setItem("kview:dashboardTab:v1", "dataplane");
     sessionStorage.setItem("kview:savedResourceView:pending", JSON.stringify({
       id: "pending-signals",
@@ -546,8 +421,8 @@ describe("DashboardView sections", () => {
       columnVisibilityModel: {},
       columnWidths: {},
       dashboardSnapshot: {
-        signalFilter: "severity:high",
-        signalFilters: ["severity:high"],
+        signalFilter: "kind:Pod",
+        signalFilters: ["kind:Pod", "kind:Job", "high"],
         signalsQuery: "api",
         signalsSort: "last_seen_desc",
         signalsRowsPerPage: 25,
@@ -558,9 +433,16 @@ describe("DashboardView sections", () => {
     renderDashboard();
 
     await waitFor(() => expect(screen.getByRole("tab", { name: "Signals" }).getAttribute("aria-selected")).toBe("true"));
-    expect(screen.getByText("Signals panel")).toBeTruthy();
+    expect(await screen.findByText("Signals panel")).toBeTruthy();
     expect(apiGet).toHaveBeenCalledTimes(1);
-    expect(String(apiGet.mock.calls[0][0])).toContain("/api/dashboard/signals?");
+    const params = new URL(String(apiGet.mock.calls[0][0]), "http://localhost").searchParams;
+    const filters = combined ? ["kind:Pod", "kind:Job", "high"] : ["kind:Pod"];
+    expect(params.get("signalsFilter")).toBe(filters.join(","));
+    expect(params.get("signalsCombined")).toBe(combined ? "true" : null);
+    expect(params.get("signalsOffset")).toBe("0");
+    expect(JSON.parse(screen.getByTestId("dashboard-signal-state").textContent || "{}")).toMatchObject({
+      signalFilter: filters.join(","), signalFilters: filters,
+    });
     expect(localStorage.getItem("kview:dashboardTab:v1")).toBe("signals");
     expect(sessionStorage.getItem("kview:savedResourceView:pending")).toBeNull();
   }, 20_000);

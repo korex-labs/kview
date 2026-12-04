@@ -1,3 +1,6 @@
+import AttachmentLookup from "../storage/AttachmentLookup";
+import { useActiveContext } from "../../../activeContext";
+import StorageLink from "../storage/StorageLink";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Box,
@@ -124,12 +127,20 @@ function formatClaimRef(ref?: PersistentVolumeClaimRef) {
   return ref.name;
 }
 
-export default function PersistentVolumeDrawer(props: {
+type Props = {
   open: boolean;
   onClose: () => void;
   token: string;
   persistentVolumeName: string | null;
-}) {
+};
+
+export default function PersistentVolumeDrawer(props: Props) {
+  const context = useActiveContext();
+  if (!props.open || !props.persistentVolumeName) return null;
+  return <DrawerSession key={JSON.stringify([context, props.token, props.persistentVolumeName])} {...props} context={context} />;
+}
+
+function DrawerSession(props: Props & { context: string }) {
   const { retryNonce } = useConnectionState();
   const [tab, setTab] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -142,7 +153,9 @@ export default function PersistentVolumeDrawer(props: {
 
   useEffect(() => {
     if (!props.open || !name) return;
+    if (!props.context) { setErr("Select a context first."); return; }
 
+    const controller = new AbortController();
     setTab(0);
     setErr("");
     setDetails(null);
@@ -152,16 +165,20 @@ export default function PersistentVolumeDrawer(props: {
 
     fetchClusterResourceDetailWithWarnings<PersistentVolumeDetails>({
       token: props.token,
+      contextName: props.context,
+      signal: controller.signal,
       resource: "persistentvolumes",
       name,
     })
       .then((res) => {
+        if (controller.signal.aborted) return;
         setDetails(res.item);
         setEvents(res.warningEvents);
       })
-      .catch((e) => setErr(String(e)))
-      .finally(() => setLoading(false));
-  }, [props.open, name, props.token, retryNonce]);
+      .catch((e) => { if (!controller.signal.aborted) setErr(String(e)); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [props.open, name, props.token, props.context, retryNonce]);
 
   const summary = details?.summary;
   const spec = details?.spec;
@@ -197,7 +214,7 @@ export default function PersistentVolumeDrawer(props: {
       },
       { label: "Capacity", value: valueOrDash(summary?.capacity) },
       { label: "Access Modes", value: formatAccessModes(summary?.accessModes) },
-      { label: "Storage Class", value: valueOrDash(summary?.storageClassName) },
+      { label: "Storage Class", value: <StorageLink resource="storageclasses" token={props.token} name={summary?.storageClassName} /> },
       { label: "Reclaim Policy", value: valueOrDash(summary?.reclaimPolicy) },
       { label: "Volume Mode", value: valueOrDash(summary?.volumeMode) },
       {
@@ -218,7 +235,7 @@ export default function PersistentVolumeDrawer(props: {
       { label: "Age", value: fmtAge(summary?.ageSec) },
       { label: "Created", value: summary?.createdAt ? fmtTs(summary.createdAt) : "-" },
     ],
-    [summary, claimName, claimNs, pvcAccess.allowed, claimRef]
+    [props.token, summary, claimName, claimNs, pvcAccess.allowed, claimRef]
   );
 
   const source = spec?.volumeSource;
@@ -290,6 +307,8 @@ export default function PersistentVolumeDrawer(props: {
                     unhealthyFirst
                   />
 
+                  {name && <AttachmentLookup token={props.token} pv={name} />}
+
                   <Section title="Recent Warning events">
                     <Box sx={panelBoxSx}>
                       <EventsList events={warningEvents} emptyMessage="No recent warning events." />
@@ -308,7 +327,7 @@ export default function PersistentVolumeDrawer(props: {
                       rows={[
                         { label: "Access Modes", value: formatAccessModes(spec?.accessModes) },
                         { label: "Volume Mode", value: valueOrDash(spec?.volumeMode) },
-                        { label: "Storage Class", value: valueOrDash(spec?.storageClassName) },
+                        { label: "Storage Class", value: <StorageLink resource="storageclasses" token={props.token} name={spec?.storageClassName} /> },
                         { label: "Reclaim Policy", value: valueOrDash(spec?.reclaimPolicy) },
                         { label: "Capacity", value: valueOrDash(status?.capacity) },
                         { label: "Mount Options", value: formatMountOptions(spec?.mountOptions) },
@@ -336,7 +355,7 @@ export default function PersistentVolumeDrawer(props: {
               {/* EVENTS */}
               {tab === 2 && (
                 <Box className="kview-native-scrollbar" sx={{ display: "flex", flexDirection: "column", gap: 1, height: "100%", overflow: "auto" }}>
-                  <EventsPanel endpoint={`/api/persistentvolumes/${encodeURIComponent(name || "")}/events`} token={props.token} emptyMessage="No events found for this PV." />
+                  <EventsPanel contextName={props.context} endpoint={`/api/persistentvolumes/${encodeURIComponent(name || "")}/events`} token={props.token} emptyMessage="No events found for this PV." />
                 </Box>
               )}
 

@@ -21,18 +21,28 @@ var metaKey = []byte("history-meta-v1")
 var ErrInvalidQuery = errors.New("invalid bounded aligned query")
 
 // Leave headroom for a bounded transaction; this is not a filesystem quota.
-func historyDiskGuard(size int64) error {
-	if size > MaxDatabaseBytes-(16<<20) {
-		return errors.New("history disk safety threshold reached; collection paused")
+func historyDiskGuard(size, reusable, retainedLimit int64) error {
+	// A reduced logical limit does not shrink the bbolt high-water mark.
+	// Allow reuse of freed pages, but keep an independent absolute ceiling.
+	const headroom = 16 << 20
+	const absolute = (int64(MaxMaxRetainedMiB) << 20) * 2
+	const msg = "history disk safety threshold reached; collection paused"
+	if size > absolute-headroom {
+		return capacity("database_file_bytes", msg, size, absolute-headroom)
+	}
+	if limit := max(MaxDatabaseBytes, 2*retainedLimit) - headroom; size-reusable > limit {
+		return capacity("database_used_bytes", msg, size-reusable, limit)
 	}
 	return nil
 }
 
 type Store struct {
-	transitionMu sync.Mutex
-	transitions  map[string]*TransitionDiagnostics
-	db           *bolt.DB
-	retention    int
+	transitionMu   sync.Mutex
+	transitions    map[string]*TransitionDiagnostics
+	db             *bolt.DB
+	retention      int
+	managedContext string
+	retainedLimit  int64 // bytes per context; zero selects the default
 }
 
 // createCurrent exclusively creates the complete current schema in one transaction.
@@ -105,7 +115,7 @@ func validateCurrent(tx *bolt.Tx) (int, error) {
 		return 0, ErrIncompatibleDatabase
 	}
 	accounting := b.Get([]byte("bytes"))
-	if len(accounting) != 8 || number(accounting) < 0 || number(accounting) > trendRetainedMaxBytes {
+	if len(accounting) != 8 || number(accounting) < 0 || number(accounting) > int64(MaxMaxRetainedMiB)*MaxScopes<<20 {
 		return 0, ErrIncompatibleDatabase
 	}
 	return int(retention[0]), nil

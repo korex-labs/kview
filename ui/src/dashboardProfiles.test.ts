@@ -15,10 +15,11 @@ import {
   updateDashboardSignalViewProfile,
   type DashboardSignalViewProfilesState,
 } from "./dashboardProfiles";
+import { normalizeSignalFilters, selectDashboardSignalFilter } from "./dashboardSignalFilters";
 import { applyViewResourceDescriptors, resetViewResourceDescriptorsForTest } from "./utils/k8sResources";
 
 const snapshot = {
-  signalFilter: "severity:high",
+  signalFilter: "severity:high,namespace:prod",
   signalFilters: ["severity:high", "namespace:prod"],
   signalsQuery: "api",
   signalsSort: "last_seen_desc",
@@ -40,11 +41,30 @@ describe("dashboard signal view profiles", () => {
       signalsSort: "",
       signalsRowsPerPage: 999,
     })).toMatchObject({
-      signalFilter: "top",
+      signalFilter: "tag:prod",
       signalFilters: ["tag:prod"],
       signalsSort: "priority",
       signalsRowsPerPage: 10,
     });
+  });
+
+  it("toggles direct filters without mixing in top or derived modes", () => {
+    const pod = selectDashboardSignalFilter(["derived:nodes"], "kind:Pod", true);
+    const kinds = selectDashboardSignalFilter(pod, "kind:Job", true);
+    expect(kinds).toEqual(["kind:Pod", "kind:Job"]);
+    expect(selectDashboardSignalFilter(kinds, "kind:Job", true)).toEqual(pod);
+    expect(selectDashboardSignalFilter(pod, "kind:Pod", true)).toEqual(["top"]);
+    expect(selectDashboardSignalFilter(kinds, "top", true)).toEqual(["top"]);
+    expect(selectDashboardSignalFilter(kinds, "derived:helm", true)).toEqual(["derived:helm"]);
+    expect(selectDashboardSignalFilter(kinds, "high", false)).toEqual(["high"]);
+  });
+
+  it("restores legacy CSV and compares selections independently of click order", () => {
+    expect(normalizeSignalFilters(undefined, "top,high, kind:Job,high")).toEqual(["high", "kind:Job"]);
+    const reordered = [...snapshot.signalFilters].reverse();
+    expect(dashboardSignalViewSnapshotsEqual(snapshot, {
+      ...snapshot, signalFilters: reordered, signalFilter: reordered.join(","),
+    })).toBe(true);
   });
 
   it("adds, updates, and removes profiles", () => {
@@ -169,7 +189,7 @@ describe("dashboard signal view profiles", () => {
           id: "ok",
           name: "Ok",
           snapshot: {
-            signalFilter: "tag:prod",
+            signalFilter: "tag:prod,severity:high",
             signalFilters: ["tag:prod", "severity:high"],
             signalsQuery: "payments",
             signalsSort: "severity",

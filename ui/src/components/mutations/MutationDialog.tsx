@@ -30,6 +30,7 @@ type DialogPhase = "confirm" | "running" | "success" | "error";
 
 export type MutationDialogProps = {
   open: boolean;
+  batch?: { names: string[]; results?: React.ReactNode };
   onClose: () => void;
   descriptor: MutationActionDescriptor;
   targetRef: TargetRef;
@@ -69,6 +70,7 @@ export default function MutationDialog({
   onClose,
   descriptor,
   targetRef,
+  batch,
   token,
   execute,
   onSuccess,
@@ -187,7 +189,7 @@ export default function MutationDialog({
       : undefined;
 
   return (
-    <Dialog open={open} onClose={handleDialogClose} maxWidth="sm" fullWidth>
+    <Dialog open={open} onClose={handleDialogClose} maxWidth={batch ? "md" : "sm"} fullWidth>
       {/* ── 1. Header ── */}
       <DialogTitle sx={{ pb: 0.5 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
@@ -232,7 +234,7 @@ export default function MutationDialog({
             color="text.secondary"
             sx={{ display: "block", mb: 0.75, fontWeight: 600 }}
           >
-            Target
+            {batch ? `Targets (${batch.names.length})` : "Target"}
           </Typography>
           <Box
             sx={{
@@ -250,13 +252,13 @@ export default function MutationDialog({
                 {targetRef.kind}
               </Typography>
             </Box>
-            <Box>
+            <Box sx={batch ? { gridColumn: "1 / -1", order: 1, minWidth: 0 } : undefined}>
               <Typography variant="caption" color="text.secondary">
-                Name
+                {batch ? "Selected objects" : "Name"}
               </Typography>
-              <Typography variant="body2" sx={{ fontFamily: "monospace" }}>
-                {targetRef.name}
-              </Typography>
+              {batch ? <Box component="ul" aria-label="Selected objects" sx={{ m: 0, pl: 3, maxHeight: 192, overflow: "auto", listStyleType: "disc" }}>
+                {batch.names.map(name => <Typography key={name} component="li" variant="body2" sx={{ fontFamily: "monospace", overflowWrap: "anywhere" }}>{name}</Typography>)}
+              </Box> : <Typography variant="body2" sx={{ fontFamily: "monospace" }}>{targetRef.name}</Typography>}
             </Box>
             {targetRef.namespace && (
               <Box>
@@ -518,7 +520,8 @@ export default function MutationDialog({
           </>
         )}
 
-        {phase === "success" && (
+        {phase === "success" && batch?.results}
+        {phase === "success" && !batch?.results && (
           <>
             <Divider sx={{ mb: 2 }} />
             <Alert severity="success">
@@ -532,7 +535,7 @@ export default function MutationDialog({
 
       {/* ── Dialog Actions ── */}
       <DialogActions>
-        {phase === "success" ? (
+        {phase === "success" || (batch && phase === "error") ? (
           <DialogActionButton action="primary" onClick={onClose}>
             Close
           </DialogActionButton>

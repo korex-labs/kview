@@ -7,6 +7,7 @@ import React, {
   useState,
 } from "react";
 import { ThemeProvider as MuiThemeProvider, createTheme } from "@mui/material/styles";
+import { dropdownComponents } from "./dropdownComponents";
 import { CHIP_BORDER_RADIUS } from "./sxTokens";
 
 type ThemeMode = "light" | "dark" | "system";
@@ -124,6 +125,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           mode: effectiveMode,
         },
         components: {
+          ...dropdownComponents,
           MuiButton: {
             defaultProps: {
               disableElevation: true,

@@ -85,6 +85,7 @@ func (m *manager) NamespaceInsightsProjection(ctx context.Context, clusterName, 
 	signals := newDashboardSignalStore()
 	now := time.Now()
 	snapshotSet := dashboardSnapshotSet{
+		scheduleEvidenceTTL:    scheduleTTL(policy),
 		restartThreshold:       thresholds.PodRestartCount,
 		pods:                   snaps.pods,
 		podsOK:                 snaps.podsErr == nil,

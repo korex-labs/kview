@@ -320,6 +320,9 @@ func (m *manager) namespaceSweepPausedReason(cluster string, row namespaceSweepP
 }
 
 func (m *manager) namespaceSweepRuntimePauseReason(cluster string, policy NamespaceEnrichmentPolicy) string {
+	if m.SnapshotHydrating(cluster) {
+		return "restoring persisted snapshots"
+	}
 	if policy.Sweep.PauseWhenSchedulerBusy && m.schedulerHasWork(cluster) {
 		return "scheduler busy"
 	}
@@ -388,7 +391,7 @@ func newNsEnrichmentCoordinator() *nsEnrichmentCoordinator {
 // idle, enriches only namespaces selected by hints (current, recent, favourites). Others stay list-only.
 // Returns 0 when there is no client provider, no namespaces, or no eligible enrichment targets.
 func (m *manager) BeginNamespaceListProgressiveEnrichment(cluster string, items []dto.NamespaceListItemDTO, hints NamespaceEnrichHints) uint64 {
-	if m.clients == nil || len(items) == 0 {
+	if m.clients == nil || len(items) == 0 || m.SnapshotHydrating(cluster) {
 		return 0
 	}
 	policy := m.EffectivePolicy(cluster).NamespaceEnrichment

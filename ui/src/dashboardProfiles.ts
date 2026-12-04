@@ -1,3 +1,4 @@
+import { normalizeSignalFilters } from "./dashboardSignalFilters";
 import { getDashboardViewPolicy } from "./utils/k8sResources";
 
 export type DashboardSignalViewSnapshot = {
@@ -43,12 +44,6 @@ function cleanFilter(input: unknown, fallback = "top"): string {
   return value || fallback;
 }
 
-function cleanFilters(input: unknown, fallback: string): string[] {
-  if (!Array.isArray(input)) return [fallback];
-  const filters = Array.from(new Set(input.filter((item): item is string => typeof item === "string").map((item) => item.trim()).filter(Boolean)));
-  return filters.length > 0 ? filters.slice(0, 12) : [fallback];
-}
-
 function cleanRowsPerPage(input: unknown): number {
   if (typeof input !== "number" || !Number.isFinite(input)) return 10;
   const rounded = Math.round(input);
@@ -58,10 +53,10 @@ function cleanRowsPerPage(input: unknown): number {
 function normalizeSnapshot(input: unknown): DashboardSignalViewSnapshot | null {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;
   const raw = input as Partial<DashboardSignalViewSnapshot>;
-  const signalFilter = cleanFilter(raw.signalFilter);
+  const signalFilters = normalizeSignalFilters(raw.signalFilters, raw.signalFilter);
   return {
-    signalFilter,
-    signalFilters: cleanFilters(raw.signalFilters, signalFilter),
+    signalFilter: signalFilters.join(","),
+    signalFilters,
     signalsQuery: typeof raw.signalsQuery === "string" ? raw.signalsQuery.trim().slice(0, 256) : "",
     signalsSort: cleanFilter(raw.signalsSort, "priority"),
     signalsRowsPerPage: cleanRowsPerPage(raw.signalsRowsPerPage),
@@ -143,8 +138,7 @@ export function dashboardSignalViewSnapshotsEqual(a: DashboardSignalViewSnapshot
   const state = new Set(getDashboardViewPolicy().signalViews.state);
   return (
     (!state.has("filters") || (
-      a.signalFilter === b.signalFilter &&
-      stringArraysEqual(a.signalFilters, b.signalFilters)
+      stringArraysEqual([...a.signalFilters].sort(), [...b.signalFilters].sort())
     )) &&
     (!state.has("query") || a.signalsQuery === b.signalsQuery) &&
     (!state.has("sort") || a.signalsSort === b.signalsSort) &&

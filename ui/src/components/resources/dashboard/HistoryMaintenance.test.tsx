@@ -12,6 +12,7 @@ const retained = { key: '["worker","retained-uid"]', label: "worker" };
 function json(value: unknown) { return new Response(JSON.stringify(value), { headers: { "Content-Type": "application/json" } }); }
 function response(path: string, init: RequestInit) {
   const context = new Headers(init.headers).get("X-Kview-Context")!;
+  if (path === "/api/history/settings") return json({ context, policy: { enabled: true, retentionDays: 30 } });
   if (path === "/api/dataplane/signals/catalog") return json({ active: context, items: [] });
   if (path === "/api/history/inventory") return json({ ...emptyHistoryCatalog(), context, nodes: [current, { key: '["alpha","alpha-uid"]', label: "alpha" }] });
   const data = trendFixture(queryFromTrendURL(path, context));
@@ -28,7 +29,7 @@ it("offers cached UID choices before any history and keeps checked/search/select
   let resolve!: (value: Response) => void;
   fetchMock.mockImplementation((path, init) => !path.startsWith("/api/history/signal-trends?") ? response(path, init) : new Promise<Response>(r => { resolve = r; }));
   render(<DashboardHistoryTab {...props} />); await flush();
-  select("Nodes ranking", "Custom");
+  select("Nodes Filter", "Custom");
   const field = screen.getByRole("combobox", { name: "Select nodes" }) as HTMLInputElement;
   fireEvent.change(field, { target: { value: "worker" } });
   const choice = screen.getByRole("option", { name: /worker · cached/ });
@@ -50,7 +51,7 @@ it("offers cached UID choices before any history and keeps checked/search/select
   expect(screen.queryByRole("button", { name: "Reload signals" })).toBeNull();
   expect(screen.queryByRole("button", { name: "History settings" })).toBeNull();
   expect(screen.queryByRole("checkbox", { name: "Enable signal history" })).toBeNull();
-  expect(fetchMock.mock.calls.some(([path]) => path === "/api/history/settings")).toBe(false);
+  expect(fetchMock.mock.calls.filter(([path]) => path === "/api/history/settings").map(([, init]) => init.method ?? "GET")).toEqual(["GET"]);
 });
 it("refreshes 60s after completion, never overlaps, pauses/aborts hidden and resumes once", async () => {
   vi.useFakeTimers();
@@ -114,21 +115,22 @@ it("keeps the rolled-forward shared window when a local ranking changes", async 
   await advance(60000);
   const rolled = queryFromTrendURL(last()[0], props.context);
   expect(rolled.to).not.toBe(initial.to);
-  select("Nodes ranking", "Top Changes 10"); await flush();
+  select("Nodes Type", "Stacked Delta"); await flush();
   expect(queryFromTrendURL(last()[0], props.context)).toMatchObject({ from: rolled.from, to: rolled.to, nodesMode: "topChanges10" });
   expect(calls()).toHaveLength(3);
   expect(fetchMock.mock.calls.filter(([path]) => path === "/api/dataplane/signals/catalog")).toHaveLength(1);
 });
 it.each(["context", "token"] as const)("aborts all in-flight readers on %s change and ignores late inventory", async field => {
   let resolve!: (value: Response) => void;
-  fetchMock.mockImplementation((path) => path === "/api/history/inventory" ? new Promise<Response>(r => { resolve = r; }) : new Promise(() => {}));
+  fetchMock.mockImplementation((path, init) => path === "/api/history/settings" ? response(path, init) : path === "/api/history/inventory" ? new Promise<Response>(r => { resolve = r; }) : new Promise(() => {}));
   const view = render(<DashboardHistoryTab {...props} />);
+  await flush();
   const oldCalls = [...fetchMock.mock.calls], finishOld = resolve;
   fetchMock.mockImplementation(response);
   view.rerender(<DashboardHistoryTab {...props} {...{ [field]: "synthetic-new" }} />); await flush();
-  expect(oldCalls).toHaveLength(3); expect(oldCalls.every(([, init]) => init.signal.aborted)).toBe(true);
+  expect(oldCalls).toHaveLength(4); expect(oldCalls.every(([, init]) => init.signal.aborted)).toBe(true);
   await act(async () => finishOld(json({ ...emptyHistoryCatalog(), context: props.context, nodes: [{ key: '["stale","uid"]', label: "stale" }] })));
-  select("Nodes ranking", "Custom"); await flush();
+  select("Nodes Filter", "Custom"); await flush();
   fireEvent.change(screen.getByRole("combobox", { name: "Select nodes" }), { target: { value: "stale" } });
   expect(screen.queryByRole("option", { name: /stale/ })).toBeNull();
 });

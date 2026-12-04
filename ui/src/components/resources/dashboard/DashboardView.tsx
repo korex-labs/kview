@@ -1,4 +1,7 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import DashboardSignalsPlaceholder from "./DashboardSignalsPlaceholder";
+import { selectDashboardSignalFilter, normalizeSignalFilters } from "../../../dashboardSignalFilters";
+import type { HistoryNavigate } from "./historyDrilldown";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
   CircularProgress,
@@ -26,13 +29,14 @@ import { useUserSettings } from "../../../settingsContext";
 import type { SavedDashboardViewSnapshot, SavedResourceViewDefinition } from "../../../settings";
 import usePageVisible from "../../../utils/usePageVisible";
 import InfoHint from "../../shared/InfoHint";
-import { AppButton, DialogActionButton } from "../../shared/AppActions";
+import { DialogActionButton } from "../../shared/AppActions";
 import SavedViewPicker from "../../shared/SavedViewPicker";
 import { reservedSlotsTabsProps, reservedSlotsTabsSx } from "../../../theme/tabTokens";
 import ResourceIcon from "../../icons/resources/ResourceIcon";
 import { useMetricsStatus, isMetricsUsable } from "../../metrics/useMetricsStatus";
 import DashboardSignalsTab from "./DashboardSignalsTab";
-import DashboardDataplaneTab from "./DashboardDataplaneTab";
+import { dataplaneObservations } from "./dataplaneObservations";
+import DashboardDataplaneTab, { DataplanePlaceholder } from "./DashboardDataplaneTab";
 import DashboardHistoryTab from "./DashboardHistoryTab";
 import type { InspectTarget } from "./dashboardTypes";
 import NamespaceDrawer from "../namespaces/NamespaceDrawer";
@@ -168,8 +172,17 @@ function dashboardNeedsWarmupRetry(res: DashboardTabResponse): boolean {
   );
 }
 
-function dashboardWarmupRenderDeferAttempts(res: DashboardTabResponse): number {
-  return dashboardNeedsWarmupRetry(res) ? DASHBOARD_WARMUP_RETRY_ATTEMPTS : 0;
+type SignalsItem = NonNullable<ApiDashboardSignalsResponse["item"]>;
+function hasTriageData({ signals, derived }: SignalsItem): boolean {
+  return Boolean(signals?.total || signals?.itemsTotal || signals?.items?.length || signals?.top?.length ||
+    signals?.suppressed?.total || signals?.suppressedItems?.length || signals?.filters?.some(filter => filter.count > 0) ||
+    derived?.nodes?.total || derived?.nodes?.nodes?.length || derived?.helmCharts?.total || derived?.helmCharts?.charts?.length);
+}
+
+function signalsWarmupMessage({ coverage }: SignalsItem): string {
+  return coverage && coverage.visibleNamespaces > 0
+    ? `Loading signals… Resource totals cover ${coverage.namespacesInResourceTotals} of ${coverage.visibleNamespaces} namespaces.`
+    : "Loading signals from cached snapshots…";
 }
 
 function dashboardSavedViewSnapshot(view: SavedResourceViewDefinition | null | undefined): SavedDashboardViewSnapshot | null {
@@ -235,6 +248,7 @@ function DashboardInspectDrawers({
         podName={target?.kind === "Pod" ? name : null}
       />
       <NodeDrawer
+        expectedUID={target?.expectedUID}
         open={open && target?.kind === "Node"}
         onClose={onClose}
         token={token}
@@ -358,17 +372,18 @@ function DashboardInspectDrawers({
 export default function DashboardView(props: Props) {
   const [initialSignalViewState] = useState(() => loadDashboardSignalViewInitialState());
   const [activeDashboardTab, setActiveDashboardTab] = useState<DashboardTab>(() => loadInitialDashboardTab());
-  const [loading, setLoading] = useState(false);
   const [signalsLoading, setSignalsLoading] = useState(false);
   const [signalsData, setSignalsData] = useState<ApiDashboardSignalsResponse | null>(null);
   const [dataplaneData, setDataplaneData] = useState<ApiDashboardDataplaneResponse | null>(null);
   const [signalsDataScope, setSignalsDataScope] = useState("");
   const [dataplaneDataScope, setDataplaneDataScope] = useState("");
+  const [signalsWarmup, setSignalsWarmup] = useState<{ scope: string; message: string } | null>(null);
+  const usableSignalsKey = useRef("");
+  const signalsRetryKey = useRef("");
   const [signalsError, setSignalsError] = useState<DashboardTabError | null>(null);
-  const [dataplaneError, setDataplaneError] = useState<DashboardTabError | null>(null);
-  const [retryRevision, setRetryRevision] = useState(0);
-  const [signalFilter, setSignalFilter] = useState(initialSignalViewState.snapshot.signalFilter);
-  const [signalFilters, setSignalFilters] = useState<string[]>(initialSignalViewState.snapshot.signalFilters);
+  const [dataplaneStatus, setDataplaneStatus] = useState<DashboardTabError | null>(null);
+  const [observations, setObservations] = useState<ReturnType<typeof dataplaneObservations>>();
+  const dataplaneRetryKey = useRef("");
   const [signalsQuery, setSignalsQuery] = useState(initialSignalViewState.snapshot.signalsQuery);
   const [signalsSort, setSignalsSort] = useState(initialSignalViewState.snapshot.signalsSort);
   const [signalsPage, setSignalsPage] = useState(0);
@@ -394,17 +409,53 @@ export default function DashboardView(props: Props) {
   const dashboardRefreshSec = settings.dataplane.global.dashboard.refreshSec;
   const dashboardProfile = settings.dataplane.global.profile;
   const combinedSignalFilters = settings.appearance.dashboardCombinedSignalFilters;
+  const [signalFilters, setSignalFilters] = useState(() => combinedSignalFilters
+    ? initialSignalViewState.snapshot.signalFilters
+    : initialSignalViewState.snapshot.signalFilters.slice(0, 1));
+  const signalFilter = combinedSignalFilters ? signalFilters.join(",") : signalFilters[0];
   const resourceTagsSignature = settings.resourceTags.enabled ? JSON.stringify(settings.resourceTags) : "";
   const effectiveDashboardRefreshSec =
     dashboardRefreshSec > 0 && (dashboardProfile === "wide" || dashboardProfile === "diagnostic")
       ? Math.max(dashboardRefreshSec, DASHBOARD_PROFILE_REFRESH_FLOOR_SEC)
       : dashboardRefreshSec;
+  // Rows can stay visible during narrowing, but only matching facet counts are actionable.
+  const facetKey = JSON.stringify([signalFilter, combinedSignalFilters, signalsQuery, favouriteNamespaceFilterParam,
+    recentNamespaceFilterParam, resourceTagsSignature, signalExclusionsRevision, activeSignalSuppressionsRevision]);
+  const [acceptedFacetKey, setAcceptedFacetKey] = useState("");
   const deferredSignalsQuery = useDeferredValue(signalsQuery);
-  const dashboardDataScope = `${activeContext || ""}:${props.token}`;
+  const dashboardDataScope = JSON.stringify([activeContext || "", props.token]);
+  const [historyOrigin, setHistoryOrigin] = useState<{ scope: string; filters: string[]; query: string; page: number; viewId: string } | null>(null);
+  const [historyResource, setHistoryResource] = useState<{ scope: string; target: InspectTarget } | null>(null);
+  const restoreSignalSelection = () => {
+    if (!historyOrigin) return;
+    setSignalFilters(historyOrigin.filters);
+    setSignalsQuery(historyOrigin.query);
+    setSignalsPage(historyOrigin.page);
+    setActiveDashboardSavedViewId(historyOrigin.viewId);
+    setHistoryOrigin(null);
+  };
+  if (historyOrigin && historyOrigin.scope !== dashboardDataScope) restoreSignalSelection();
+  if (historyResource && historyResource.scope !== dashboardDataScope) setHistoryResource(null);
+  const navigateFromHistory = useCallback<HistoryNavigate>(destination => {
+    if ("resource" in destination) {
+      setHistoryResource({ scope: dashboardDataScope, target: destination.resource });
+      return;
+    }
+    setHistoryOrigin({ scope: dashboardDataScope, filters: signalFilters, query: signalsQuery, page: signalsPage, viewId: activeDashboardSavedViewId });
+    setSignalsData(null);
+    setSignalsPage(0);
+    setSignalsQuery("");
+    setActiveDashboardSavedViewId("");
+    setSignalFilters([destination.filter]);
+    setActiveDashboardTab("signals");
+    persistDashboardTab("signals");
+    document.getElementById("dashboard-tab-signals")?.focus();
+  }, [dashboardDataScope, signalFilters, signalsQuery, signalsPage, activeDashboardSavedViewId]);
   const visibleSignalsData = signalsDataScope === dashboardDataScope ? signalsData : null;
   const visibleDataplaneData = dataplaneDataScope === dashboardDataScope ? dataplaneData : null;
   const visibleSignalsError = signalsError?.scope === dashboardDataScope ? signalsError.message : "";
-  const visibleDataplaneError = dataplaneError?.scope === dashboardDataScope ? dataplaneError.message : "";
+  const warmup = signalsWarmup?.scope === dashboardDataScope ? signalsWarmup : null;
+  const visibleDataplaneStatus = dataplaneStatus?.scope === dashboardDataScope ? dataplaneStatus.message : "";
   const lastLoadScopeRef = useRef<Partial<Record<DashboardTab, string>>>({});
   const lastSignalsParamsRef = useRef("");
   const loadInFlightRef = useRef(new Map<string, Promise<DashboardTabResponse>>());
@@ -437,8 +488,8 @@ export default function DashboardView(props: Props) {
     if (!snapshot) return;
     setActiveDashboardTab("signals");
     persistDashboardTab("signals");
-    setSignalFilter(snapshot.signalFilter);
-    setSignalFilters(snapshot.signalFilters);
+    const filters = normalizeSignalFilters(snapshot.signalFilters, snapshot.signalFilter);
+    setSignalFilters(combinedSignalFilters ? filters : filters.slice(0, 1));
     setSignalsQuery(snapshot.signalsQuery);
     setSignalsSort(snapshot.signalsSort);
     setSignalsRowsPerPage(snapshot.signalsRowsPerPage);
@@ -476,7 +527,6 @@ export default function DashboardView(props: Props) {
 
   const clearDashboardSignalProfile = () => {
     const defaults = defaultDashboardSignalViewSnapshot();
-    setSignalFilter(defaults.signalFilter);
     setSignalFilters(defaults.signalFilters);
     setSignalsQuery(defaults.signalsQuery);
     setSignalsSort(defaults.signalsSort);
@@ -550,48 +600,52 @@ export default function DashboardView(props: Props) {
     if (!dashboardViewReady || deferredSignalsQuery !== signalsQuery || health === "unhealthy" || !pageVisible) return;
     let cancelled = false;
     const tab = activeDashboardTab;
-    const loadScope = `${activeContext || ""}:${props.token}`;
+    const loadScope = JSON.stringify([activeContext || "", props.token]);
     const setTabData = (response: DashboardTabResponse | null) => {
       if (tab === "signals") {
         setSignalsData(response as ApiDashboardSignalsResponse | null);
         setSignalsDataScope(loadScope);
+        setAcceptedFacetKey(response ? facetKey : "");
       } else {
         setDataplaneData(response as ApiDashboardDataplaneResponse | null);
         setDataplaneDataScope(loadScope);
       }
     };
-    const setTabError = (message: string | null) => {
+    const setTabStatus = (message: string | null) => {
       const error = message ? { scope: loadScope, message } : null;
       if (tab === "signals") setSignalsError(error);
-      else setDataplaneError(error);
+      else setDataplaneStatus(error);
     };
-    const canScheduleWarmupRetry = (cacheKey: string) =>
-      (warmupRetryAttemptsRef.current[cacheKey] ?? 0) < DASHBOARD_WARMUP_RETRY_ATTEMPTS;
-    const canDeferWarmupRender = (cacheKey: string, res: DashboardTabResponse) =>
-      (warmupRetryAttemptsRef.current[cacheKey] ?? 0) < dashboardWarmupRenderDeferAttempts(res);
     const scheduleWarmupRetry = (cacheKey: string) => {
       const attempts = warmupRetryAttemptsRef.current[cacheKey] ?? 0;
-      if (attempts >= DASHBOARD_WARMUP_RETRY_ATTEMPTS) return;
-      warmupRetryAttemptsRef.current[cacheKey] = attempts + 1;
+      const slow = attempts >= DASHBOARD_WARMUP_RETRY_ATTEMPTS;
+      warmupRetryAttemptsRef.current[cacheKey] = Math.min(attempts + 1, DASHBOARD_WARMUP_RETRY_ATTEMPTS);
       if (warmupRetryTimerRef.current != null) {
         window.clearTimeout(warmupRetryTimerRef.current);
       }
       warmupRetryTimerRef.current = window.setTimeout(() => {
         warmupRetryTimerRef.current = null;
         if (!cancelled) void load(false, true);
-      }, DASHBOARD_WARMUP_RETRY_MS);
+      }, slow ? DASHBOARD_PROFILE_REFRESH_FLOOR_SEC * 1000 : DASHBOARD_WARMUP_RETRY_MS);
     };
+    let dataplanePending = false;
     const load = async (initial: boolean, force = false) => {
+      if (tab === "dataplane") {
+        if (dataplanePending) return;
+        dataplanePending = true;
+      }
       const resetView = initial && lastLoadScopeRef.current[tab] !== loadScope;
-      let deferredWarmupRender = false;
+
       if (resetView) {
-        setLoading(true);
+        if (tab === "dataplane") {
+          setObservations(undefined);
+          setTabStatus(null);
+        }
         setTabData(null);
       }
       try {
-        const requestedSignalFilters = combinedSignalFilters ? signalFilters : [signalFilter];
         const params = new URLSearchParams({
-          signalsFilter: requestedSignalFilters.join(","),
+          signalsFilter: signalFilter,
           signalsQ: deferredSignalsQuery,
           signalsSort,
           signalsOffset: String(signalsPage * signalsRowsPerPage),
@@ -610,12 +664,30 @@ export default function DashboardView(props: Props) {
         const cacheKey = tab === "signals"
           ? `${loadScope}:signals:${signalsParamsKey}:${resourceTagsSignature}:${signalExclusionsRevision}:${activeSignalSuppressionsRevision}`
           : `${loadScope}:dataplane`;
+        if (tab === "signals" && signalsRetryKey.current !== cacheKey) {
+          delete warmupRetryAttemptsRef.current[signalsRetryKey.current];
+          signalsRetryKey.current = cacheKey;
+          setTabStatus(null);
+          setSignalsWarmup(null);
+        }
+        if (tab === "dataplane" && dataplaneRetryKey.current !== cacheKey) {
+          delete warmupRetryAttemptsRef.current[dataplaneRetryKey.current];
+          dataplaneRetryKey.current = cacheKey;
+        }
         const cached = responseCacheRef.current[tab];
         if (!force && cached && cached.key === cacheKey && Date.now() - cached.at < DASHBOARD_LOAD_DEDUPE_MS) {
           if (!cancelled) {
             lastLoadScopeRef.current[tab] = loadScope;
-            if (tab === "signals") lastSignalsParamsRef.current = signalsParamsKey;
-            setTabError(null);
+            if (tab === "signals") {
+              lastSignalsParamsRef.current = signalsParamsKey;
+              const item = (cached.data as ApiDashboardSignalsResponse).item;
+              usableSignalsKey.current = item && hasTriageData(item) ? cacheKey : "";
+              setSignalsWarmup(null);
+            } else {
+              const item = (cached.data as ApiDashboardDataplaneResponse).item;
+              setObservations(item ? dataplaneObservations(item, undefined, true) : undefined);
+            }
+            setTabStatus(null);
             setTabData(cached.data);
           }
           return;
@@ -628,7 +700,6 @@ export default function DashboardView(props: Props) {
           lastSignalsParamsRef.current !== signalsParamsKey;
         if (showSignalsLoading) setSignalsLoading(true);
 
-        setTabError(null);
         let pending = loadInFlightRef.current.get(cacheKey);
         if (!pending) {
           const request = async (): Promise<DashboardTabResponse> => {
@@ -662,30 +733,67 @@ export default function DashboardView(props: Props) {
         }
         const res = await pending;
         if (!cancelled) {
+          setTabStatus(null);
           const needsWarmupRetry = dashboardNeedsWarmupRetry(res);
-          if (needsWarmupRetry && canDeferWarmupRender(cacheKey, res)) {
-            deferredWarmupRender = true;
+          if (tab === "signals" && needsWarmupRetry) {
+            // Publish useful observations now, but don't cache them as a completed load.
+            const item = (res as ApiDashboardSignalsResponse).item!;
+            const useful = hasTriageData(item);
+            delete responseCacheRef.current.signals;
+            lastLoadScopeRef.current.signals = loadScope;
+            lastSignalsParamsRef.current = signalsParamsKey;
+            if (useful) {
+              usableSignalsKey.current = cacheKey;
+              setTabData(res);
+            } else if (usableSignalsKey.current !== cacheKey) {
+              setTabData(null);
+            }
+            setSignalsWarmup({ scope: loadScope, message: signalsWarmupMessage(item) });
             scheduleWarmupRetry(cacheKey);
             return;
           }
-          responseCacheRef.current[tab] = { key: cacheKey, at: Date.now(), data: res };
-          lastLoadScopeRef.current[tab] = loadScope;
-          if (tab === "signals") lastSignalsParamsRef.current = signalsParamsKey;
-          setTabData(res);
-          if (needsWarmupRetry && canScheduleWarmupRetry(cacheKey)) {
-            scheduleWarmupRetry(cacheKey);
-          } else {
-            delete warmupRetryAttemptsRef.current[cacheKey];
+          if (tab === "dataplane") {
+            const item = (res as ApiDashboardDataplaneResponse).item;
+            if (!item) throw new Error("Missing dashboard dataplane snapshot");
+            lastLoadScopeRef.current.dataplane = loadScope;
+            setObservations(previous => dataplaneObservations(item, needsWarmupRetry ? previous : undefined, !needsWarmupRetry));
+            if (needsWarmupRetry) {
+              const { coverage } = item;
+              const reason = coverage.persistenceHydrating ? "Loading cached snapshots…" : "Waiting for cached snapshots…";
+              const scope = coverage.visibleNamespaces > 0 ? ` Resource totals cover ${coverage.namespacesInResourceTotals} of ${coverage.visibleNamespaces} namespaces.` : "";
+              setTabStatus(reason + scope);
+              setTabData(res);
+              delete responseCacheRef.current.dataplane;
+              scheduleWarmupRetry(cacheKey);
+              return;
+            }
           }
+          lastLoadScopeRef.current[tab] = loadScope;
+          if (tab === "signals") {
+            if (!res.item) throw new Error("Missing dashboard signals snapshot");
+            usableSignalsKey.current = hasTriageData((res as ApiDashboardSignalsResponse).item!) ? cacheKey : "";
+            lastSignalsParamsRef.current = signalsParamsKey;
+            setSignalsWarmup(null);
+          }
+          responseCacheRef.current[tab] = { key: cacheKey, at: Date.now(), data: res };
+          setTabData(res);
+          delete warmupRetryAttemptsRef.current[cacheKey];
         }
       } catch {
         // Keep stale dashboard data visible while retries continue.
         if (!cancelled) {
-          setTabError(tab === "signals" ? "Failed to load dashboard signals." : "Failed to load dataplane statistics.");
+          if (tab === "signals") {
+            setTabStatus("Couldn’t update signals. Retrying automatically…");
+            scheduleWarmupRetry(signalsRetryKey.current);
+          } else {
+            delete responseCacheRef.current.dataplane;
+            setTabStatus("Couldn’t update dataplane statistics. Retrying automatically…");
+            scheduleWarmupRetry(dataplaneRetryKey.current);
+          }
         }
       } finally {
+        dataplanePending = false;
         if (!cancelled) {
-          if (!deferredWarmupRender) setLoading(false);
           setSignalsLoading(false);
         }
       }
@@ -700,7 +808,9 @@ export default function DashboardView(props: Props) {
         }
       };
     }
-    const id = window.setInterval(() => void load(false), effectiveDashboardRefreshSec * 1000);
+    const id = window.setInterval(() => {
+      if (warmupRetryTimerRef.current == null) void load(false);
+    }, effectiveDashboardRefreshSec * 1000);
     return () => {
       cancelled = true;
       window.clearInterval(id);
@@ -714,11 +824,11 @@ export default function DashboardView(props: Props) {
     activeDashboardTab,
     effectiveDashboardRefreshSec,
     deferredSignalsQuery,
+    facetKey,
     dashboardViewReady,
     health,
     pageVisible,
     signalFilter,
-    signalFilters,
     combinedSignalFilters,
     signalsSort,
     signalsPage,
@@ -731,40 +841,21 @@ export default function DashboardView(props: Props) {
     favouriteNamespaceFilterParam,
     recentNamespaceFilterParam,
     props.token,
-    retryRevision,
   ]);
 
   const selectSignalFilter = (filter: string) => {
-    const isDerived = filter.startsWith("derived");
-    const nextFilters = combinedSignalFilters && !isDerived
-      ? signalFilters.includes(filter)
-        ? signalFilters.filter((item) => item !== filter)
-        : [...signalFilters.filter((item) => item !== "top" && !item.startsWith("derived")), filter]
-      : [filter];
-    const normalizedFilters = nextFilters.length > 0 ? nextFilters : ["top"];
-    const nextFilter = normalizedFilters.join(",");
-    if (nextFilter !== signalFilter) setSignalsLoading(true);
-    setSignalFilters(normalizedFilters);
-    setSignalFilter(combinedSignalFilters && !isDerived ? nextFilter : filter);
+    const filters = selectDashboardSignalFilter(signalFilters, filter, combinedSignalFilters);
+    if (filters.join(",") !== signalFilter) setSignalsLoading(true);
+    setSignalFilters(filters);
     setSignalsPage(0);
   };
 
   useEffect(() => {
-    if (combinedSignalFilters) return;
-    const firstFilter = signalFilters[0] || signalFilter || "top";
-    if (signalFilter !== firstFilter) {
-      setSignalFilter(firstFilter);
+    if (!combinedSignalFilters && signalFilters.length > 1) {
+      setSignalFilters(signalFilters.slice(0, 1));
+      setSignalsPage(0);
     }
-    if (signalFilters.length !== 1 || signalFilters[0] !== firstFilter) {
-      setSignalFilters([firstFilter]);
-    }
-  }, [combinedSignalFilters, signalFilter, signalFilters]);
-
-  const retryActiveDashboardTab = () => {
-    delete responseCacheRef.current[activeDashboardTab];
-    setLoading(true);
-    setRetryRevision((value) => value + 1);
-  };
+  }, [combinedSignalFilters, signalFilters]);
 
   return (
     <Paper
@@ -808,6 +899,7 @@ export default function DashboardView(props: Props) {
       <Tabs
         value={activeDashboardTab}
         onChange={(_, value: DashboardTab) => {
+          if (value === "history") restoreSignalSelection();
           setActiveDashboardTab(value);
           persistDashboardTab(value);
         }}
@@ -822,6 +914,7 @@ export default function DashboardView(props: Props) {
 
       {activeDashboardTab === "signals" ? (
         <Box sx={{ px: 2, display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+
           <SavedViewPicker
           savedViews={savedViews}
           selectedSavedViewId={activeDashboardProfile ? activeDashboardSavedViewId : ""}
@@ -848,16 +941,7 @@ export default function DashboardView(props: Props) {
         </Box>
       ) : null}
 
-      {loading && activeDashboardTab !== "history" && (
-        <Box sx={{ px: 2, display: "flex", alignItems: "center", gap: 1 }}>
-          <CircularProgress size={18} />
-          <Typography variant="body2" color="text.secondary">
-            Loading...
-          </Typography>
-        </Box>
-      )}
-
-            <Box sx={{ px: 2, display: "flex", flexDirection: "column", gap: 2 }}>
+      <Box sx={{ px: 2, display: "flex", flexDirection: "column", gap: 2 }}>
         <Box
           id="dashboard-panel-signals"
           role="tabpanel"
@@ -866,12 +950,17 @@ export default function DashboardView(props: Props) {
           tabIndex={0}
           sx={{ display: activeDashboardTab === "signals" ? "flex" : "none", flexDirection: "column", gap: 2 }}
         >
-          {visibleSignalsError ? (
-            <Paper variant="outlined" role="alert" sx={{ p: 2, display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-              <Typography variant="body2" color="error">{visibleSignalsError}</Typography>
-              <AppButton intent="neutral" size="small" variant="outlined" onClick={retryActiveDashboardTab}>Retry</AppButton>
-            </Paper>
-          ) : null}
+          {activeDashboardTab === "signals" && (visibleSignalsError || warmup || !visibleSignalsData?.item) && (
+            <Box role="status" aria-label="Signals loading status" sx={{ display: "flex", gap: 1, alignItems: "center" }}>
+              {health !== "unhealthy" && <CircularProgress size={16} aria-hidden="true" />}
+              <Typography variant="body2" color="text.secondary">
+                {health === "unhealthy" ? "Waiting for connection…" : visibleSignalsError || warmup?.message || "Requesting dashboard signals…"}
+              </Typography>
+            </Box>
+          )}
+          {activeDashboardTab === "signals" && !visibleSignalsData?.item && (
+            <DashboardSignalsPlaceholder metricsUsable={metricsUsable} busy={health !== "unhealthy"} />
+          )}
           {visibleSignalsData?.item ? (
             <DashboardSignalsTab
               token={props.token}
@@ -891,6 +980,7 @@ export default function DashboardView(props: Props) {
               signalsRowsPerPage={signalsRowsPerPage}
               onSignalsRowsPerPageChange={setSignalsRowsPerPage}
               onInspect={setInspectTarget}
+              facetsStale={acceptedFacetKey !== facetKey}
               loading={signalsLoading}
             />
           ) : null}
@@ -903,15 +993,19 @@ export default function DashboardView(props: Props) {
           tabIndex={0}
           sx={{ display: activeDashboardTab === "dataplane" ? "flex" : "none", flexDirection: "column", gap: 2 }}
         >
-          {visibleDataplaneError ? (
-            <Paper variant="outlined" role="alert" sx={{ p: 2, display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-              <Typography variant="body2" color="error">{visibleDataplaneError}</Typography>
-              <AppButton intent="neutral" size="small" variant="outlined" onClick={retryActiveDashboardTab}>Retry</AppButton>
-            </Paper>
-          ) : null}
+          {activeDashboardTab === "dataplane" && (visibleDataplaneStatus || !visibleDataplaneData?.item) && (
+            <Box role="status" aria-label="Dataplane loading status" sx={{ display: "flex", gap: 1, alignItems: "center" }}>
+              {health !== "unhealthy" && <CircularProgress size={16} aria-hidden="true" />}
+              <Typography variant="body2" color="text.secondary">
+                {health === "unhealthy" ? "Waiting for connection…" : visibleDataplaneStatus || "Requesting dataplane statistics…"}
+              </Typography>
+            </Box>
+          )}
+          {activeDashboardTab === "dataplane" && !visibleDataplaneData?.item && <DataplanePlaceholder />}
           {visibleDataplaneData?.item ? (
             <DashboardDataplaneTab
               item={visibleDataplaneData.item}
+              observations={observations ?? dataplaneObservations(visibleDataplaneData.item)}
               metricsUsable={metricsUsable}
               refreshSec={effectiveDashboardRefreshSec}
               token={props.token}
@@ -924,13 +1018,13 @@ export default function DashboardView(props: Props) {
       <Box id="dashboard-panel-history" role="tabpanel" aria-labelledby="dashboard-tab-history"
         hidden={activeDashboardTab !== "history"} tabIndex={0}
         sx={{ px: 2, display: activeDashboardTab === "history" ? "block" : "none" }}>
-        <DashboardHistoryTab token={props.token} context={activeContext} active={activeDashboardTab === "history"} {...props.historySelection} />
+        <DashboardHistoryTab onNavigate={navigateFromHistory} token={props.token} context={activeContext} active={activeDashboardTab === "history"} {...props.historySelection} />
       </Box>
 
       <DashboardInspectDrawers
         token={props.token}
-        target={inspectTarget}
-        onClose={() => setInspectTarget(null)}
+        target={historyResource?.scope === dashboardDataScope ? historyResource.target : inspectTarget}
+        onClose={() => { setHistoryResource(null); setInspectTarget(null); }}
         onNavigate={props.onNavigate}
       />
       <Dialog open={dashboardProfileDialogOpen} onClose={closeDashboardProfileDialog} fullWidth maxWidth="xs">

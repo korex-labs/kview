@@ -88,8 +88,8 @@
         "sourceAgeSeconds": 4200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 3429,
-        "databaseBytes": 49152,
+        "retainedBytes": 6592,
+        "databaseBytes": 57344,
         "retainedHours": 1,
         "reasons": {
           "invalid-retained-hour": 1
@@ -145,6 +145,11 @@
           "changesScore": 1,
           "points": [
             {
+              "severityDelta": {
+                "high": 0,
+                "medium": 1,
+                "low": 0
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 2400,
               "confirmedChanges": 1,
@@ -335,8 +340,8 @@
         "sourceAgeSeconds": 4200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 3429,
-        "databaseBytes": 49152,
+        "retainedBytes": 6592,
+        "databaseBytes": 57344,
         "retainedHours": 1,
         "reasons": {}
       }
@@ -431,8 +436,8 @@
         "sourceAgeSeconds": null,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 1012,
-        "databaseBytes": 49152,
+        "retainedBytes": 4647,
+        "databaseBytes": 57344,
         "retainedHours": 1,
         "reasons": {}
       }
@@ -490,6 +495,11 @@
           "changesScore": 1,
           "points": [
             {
+              "severityDelta": {
+                "high": 1,
+                "medium": 0,
+                "low": 0
+              },
               "carriedForward": true,
               "freshness": "stale",
               "sourceAgeSeconds": 2400,
@@ -783,8 +793,8 @@
         "sourceAgeSeconds": 4200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 4987,
-        "databaseBytes": 49152,
+        "retainedBytes": 10609,
+        "databaseBytes": 61440,
         "retainedHours": 1,
         "reasons": {}
       }
@@ -838,6 +848,11 @@
           "changesScore": 1,
           "points": [
             {
+              "severityDelta": {
+                "high": 0,
+                "medium": 1,
+                "low": 0
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 2400,
               "confirmedChanges": 1,
@@ -1072,8 +1087,8 @@
         "sourceAgeSeconds": 4200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 4266,
-        "databaseBytes": 49152,
+        "retainedBytes": 7428,
+        "databaseBytes": 57344,
         "retainedHours": 1,
         "reasons": {}
       }
@@ -1271,6 +1286,11 @@
               "changesCoverage": "unknown"
             },
             {
+              "severityDelta": {
+                "high": 0,
+                "medium": 1,
+                "low": 0
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 2400,
               "confirmedChanges": 1,
@@ -1306,6 +1326,11 @@
               "changesCoverage": "unknown"
             },
             {
+              "severityDelta": {
+                "high": 1,
+                "medium": 0,
+                "low": 1
+              },
               "freshness": "fresh",
               "sourceAgeSeconds": 600,
               "confirmedChanges": 2,
@@ -3540,8 +3565,8 @@
         "sourceAgeSeconds": 600,
         "coverageGaps": 48,
         "capLosses": 0,
-        "retainedBytes": 6015,
-        "databaseBytes": 53248,
+        "retainedBytes": 10781,
+        "databaseBytes": 65536,
         "retainedHours": 2,
         "reasons": {}
       }
@@ -3969,8 +3994,8 @@
         "sourceAgeSeconds": 4800,
         "coverageGaps": 4,
         "capLosses": 0,
-        "retainedBytes": 3427,
-        "databaseBytes": 36864,
+        "retainedBytes": 5031,
+        "databaseBytes": 40960,
         "retainedHours": 1,
         "reasons": {}
       }
@@ -4263,8 +4288,8 @@
         "sourceAgeSeconds": 8400,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 3427,
-        "databaseBytes": 36864,
+        "retainedBytes": 5031,
+        "databaseBytes": 40960,
         "retainedHours": 1,
         "reasons": {}
       }
@@ -4335,6 +4360,11 @@
               "changesCoverage": "unknown"
             },
             {
+              "severityDelta": {
+                "high": 0,
+                "medium": 1,
+                "low": 0
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 1200,
               "confirmedChanges": 1,
@@ -4547,8 +4577,8 @@
         "sourceAgeSeconds": 1200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 5038,
-        "databaseBytes": 53248,
+        "retainedBytes": 8246,
+        "databaseBytes": 61440,
         "retainedHours": 2,
         "reasons": {}
       }
@@ -4889,8 +4919,8 @@
         "sourceAgeSeconds": 4800,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 6920,
-        "databaseBytes": 53248,
+        "retainedBytes": 10594,
+        "databaseBytes": 61440,
         "retainedHours": 2,
         "reasons": {}
       }
@@ -5178,8 +5208,8 @@
         "sourceAgeSeconds": 4800,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 5229,
-        "databaseBytes": 53248,
+        "retainedBytes": 8566,
+        "databaseBytes": 61440,
         "retainedHours": 2,
         "reasons": {}
       }
@@ -5406,8 +5436,8 @@
         "sourceAgeSeconds": 4800,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 2868,
-        "databaseBytes": 36864,
+        "retainedBytes": 4083,
+        "databaseBytes": 40960,
         "retainedHours": 1,
         "reasons": {}
       }
@@ -5502,8 +5532,8 @@
         "sourceAgeSeconds": null,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 3626,
-        "databaseBytes": 49152,
+        "retainedBytes": 5748,
+        "databaseBytes": 57344,
         "retainedHours": 2,
         "reasons": {}
       }
@@ -5574,6 +5604,11 @@
               "changesCoverage": "unknown"
             },
             {
+              "severityDelta": {
+                "high": 1,
+                "medium": 0,
+                "low": 0
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 1200,
               "confirmedChanges": 1,
@@ -5786,8 +5821,8 @@
         "sourceAgeSeconds": 1200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 4924,
-        "databaseBytes": 53248,
+        "retainedBytes": 8132,
+        "databaseBytes": 61440,
         "retainedHours": 2,
         "reasons": {}
       }
@@ -5955,8 +5990,8 @@
         "sourceAgeSeconds": 3000,
         "coverageGaps": 1,
         "capLosses": 0,
-        "retainedBytes": 3427,
-        "databaseBytes": 36864,
+        "retainedBytes": 5031,
+        "databaseBytes": 40960,
         "retainedHours": 1,
         "reasons": {}
       }

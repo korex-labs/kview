@@ -39,6 +39,7 @@ func mapRoleBinding(rb rbacv1.RoleBinding, now time.Time) dto.RoleBindingListIte
 	return dto.RoleBindingListItemDTO{
 		ResourceRelationshipCarrier: carrier,
 		Name:                        rb.Name,
+		UID:                         string(rb.UID),
 		Namespace:                   rb.Namespace,
 		Labels:                      rb.Labels,
 		Annotations:                 rb.Annotations,

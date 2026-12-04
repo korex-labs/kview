@@ -52,7 +52,7 @@ func TestHistoryStartupPolicyFailureIsIsolated(t *testing.T) {
 				body := ""
 				want := 200
 				if method == "POST" {
-					body = policyBody(localhistory.Policy{Enabled: true, SignalHistory: true, RetentionDays: 30})
+					body = policyBody(localhistory.Policy{Enabled: true, RetentionDays: 30})
 					want = 503
 				}
 				w := historySettingsRequest(h, method, "test-context", body)
@@ -116,7 +116,6 @@ func TestHistoryStartupValidGlobalPolicy(t *testing.T) {
 	}
 	settings := localhistory.DefaultSettings()
 	settings.Global.Enabled = true
-	settings.Global.SignalHistory = true
 	settings.Contexts["test-context"] = localhistory.ContextIdentity{SignalEpoch: "synthetic-saved-epoch", Revision: 2}
 	if err := localhistory.SaveSettings(dir, settings); err != nil {
 		t.Fatal(err)

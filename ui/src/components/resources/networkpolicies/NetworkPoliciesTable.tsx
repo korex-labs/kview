@@ -10,6 +10,7 @@ import ResourceListPage from "../../shared/ResourceListPage";
 import NetworkPolicyDrawer from "./NetworkPolicyDrawer";
 
 type Row = NetworkPolicy & { id: string };
+const getBulkTarget = (row: Row) => ({ name: row.name, namespace: row.namespace, uid: row.uid ?? "" });
 
 const columns: GridColDef<Row>[] = [
   { field: "name", headerName: "Name", flex: 1, minWidth: 240 },
@@ -51,6 +52,7 @@ export default function NetworkPoliciesTable({ token, namespace }: { token: stri
       fetchRows={fetchRows}
       dataplaneRevisionPoll={{ fetchRevision: dataplaneRevisionFetcher(token, "networkpolicies", namespace), pollSec: defaultRevisionPollSec }}
       enabled={!!namespace}
+      getBulkTarget={getBulkTarget}
       resourceKey="networkpolicies"
       namespace={namespace}
       renderDrawer={({ selectedId, open, onClose }) => {

@@ -81,6 +81,9 @@ type ActionPresentation struct {
 }
 
 var resources = []ResourceDescriptor{
+	{Key: "apiservices", Label: "API Services", ClusterScoped: true, Icon: "extensions", Access: AccessReviewResource{Group: "apiregistration.k8s.io", Resource: "apiservices"}},
+	{Key: "validatingwebhookconfigurations", Label: "Validating Webhook Configurations", ClusterScoped: true, Icon: "extensions", Access: AccessReviewResource{Group: "admissionregistration.k8s.io", Resource: "validatingwebhookconfigurations"}},
+	{Key: "mutatingwebhookconfigurations", Label: "Mutating Webhook Configurations", ClusterScoped: true, Icon: "extensions", Access: AccessReviewResource{Group: "admissionregistration.k8s.io", Resource: "mutatingwebhookconfigurations"}},
 	{Key: "dashboard", Label: "Dashboard", ClusterScoped: true, Icon: "dashboard", Access: AccessReviewResource{Group: "", Resource: "namespaces"}},
 	{Key: "pods", Label: "Pods", ClusterScoped: false, Icon: "pods", Access: AccessReviewResource{Group: "", Resource: "pods"}},
 	{Key: "deployments", Label: "Deployments", ClusterScoped: false, Icon: "deployments", Access: AccessReviewResource{Group: "apps", Resource: "deployments"}},
@@ -111,17 +114,20 @@ var resources = []ResourceDescriptor{
 	{Key: "helmcharts", Label: "Helm Charts", ClusterScoped: true, Icon: "helmcharts", Access: AccessReviewResource{Group: "", Resource: "secrets"}},
 	{Key: "resourcequotas", Label: "Resource Quotas", ClusterScoped: false, Icon: "resourcequotas", Access: AccessReviewResource{Group: "", Resource: "resourcequotas"}},
 	{Key: "limitranges", Label: "Limit Ranges", ClusterScoped: false, Icon: "limitranges", Access: AccessReviewResource{Group: "", Resource: "limitranges"}},
+	{Key: "poddisruptionbudgets", Label: "Pod Disruption Budgets", ClusterScoped: false, Icon: "policy", Access: AccessReviewResource{Group: "policy", Resource: "poddisruptionbudgets"}},
+	{Key: "storageclasses", Label: "Storage Classes", ClusterScoped: true, Icon: "storage", Access: AccessReviewResource{Group: "storage.k8s.io", Resource: "storageclasses"}},
+	{Key: "volumeattachments", Label: "Volume Attachments", ClusterScoped: true, Icon: "storage", Access: AccessReviewResource{Group: "storage.k8s.io", Resource: "volumeattachments"}},
 }
 
 var sidebarGroups = []SidebarGroup{
 	{ID: "workloads", Label: "Workloads", Icon: "workloads", Items: []string{"pods", "deployments", "statefulsets", "daemonsets", "jobs", "cronjobs", "horizontalpodautoscalers"}},
 	{ID: "networking", Label: "Networking", Icon: "networking", Items: []string{"services", "ingresses"}},
-	{ID: "policy", Label: "Policy", Icon: "policy", Items: []string{"networkpolicies", "resourcequotas", "limitranges"}},
+	{ID: "policy", Label: "Policy", Icon: "policy", Items: []string{"networkpolicies", "resourcequotas", "limitranges", "poddisruptionbudgets"}},
 	{ID: "configuration", Label: "Configuration", Icon: "configuration", Items: []string{"configmaps", "secrets"}},
 	{ID: "rbac", Label: "Access Control", Icon: "access-control", Items: []string{"serviceaccounts", "roles", "rolebindings", "clusterroles", "clusterrolebindings"}},
-	{ID: "storage", Label: "Storage", Icon: "storage", Items: []string{"persistentvolumeclaims", "persistentvolumes"}},
+	{ID: "storage", Label: "Storage", Icon: "storage", Items: []string{"persistentvolumeclaims", "persistentvolumes", "storageclasses", "volumeattachments"}},
 	{ID: "helm", Label: "Helm", Icon: "helm", Items: []string{"helm", "helmcharts"}},
-	{ID: "extensions", Label: "Extensions", Icon: "extensions", Items: []string{"customresources", "clusterresources", "customresourcedefinitions"}},
+	{ID: "extensions", Label: "Extensions", Icon: "extensions", Items: []string{"customresources", "clusterresources", "customresourcedefinitions", "apiservices", "validatingwebhookconfigurations", "mutatingwebhookconfigurations"}},
 	{ID: "cluster", Label: "Cluster", Icon: "cluster", Items: []string{"dashboard", "nodes", "namespaces"}},
 }
 
@@ -260,6 +266,12 @@ func searchFieldsForResource(key string) []string {
 		return []string{"name", "status", "phase", "storageClass", "storageClassName", "volumeName", "signalSeverity", "listSignalSeverity"}
 	case "persistentvolumes":
 		return []string{"name", "status", "phase", "storageClass", "storageClassName", "claim", "claimRef.name", "claimRef.namespace", "signalSeverity", "listSignalSeverity"}
+	case "poddisruptionbudgets":
+		return []string{"name", "selectorText"}
+	case "storageclasses":
+		return []string{"name", "provisioner", "volumeBindingMode", "reclaimPolicy"}
+	case "volumeattachments":
+		return []string{"name", "nodeName", "persistentVolumeName", "attacher"}
 	case "resourcequotas":
 		return []string{"name", "key", "hard", "used", "entries.key", "maxEntry", "status", "signalSeverity", "listSignalSeverity"}
 	case "limitranges":
@@ -303,6 +315,8 @@ func filterLabelForResource(key string) string {
 		return "Filter (name, status, signals, workload, quota)"
 	case "configmaps", "roles", "rolebindings":
 		return "Filter (name/signal)"
+	case "poddisruptionbudgets":
+		return "Filter (name/selector)"
 	case "resourcequotas":
 		return "Filter (name/key)"
 	case "secrets":

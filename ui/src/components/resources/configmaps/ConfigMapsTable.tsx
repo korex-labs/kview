@@ -10,6 +10,7 @@ import { dataplaneRevisionFetcher, defaultRevisionPollSec } from "../../../utils
 import ListSignalChip from "../../shared/ListSignalChip";
 
 type ConfigMap = {
+  uid?: string;
   name: string;
   namespace: string;
   keysCount: number;
@@ -22,6 +23,7 @@ type ConfigMap = {
 };
 
 type Row = ConfigMap & { id: string };
+const getBulkTarget = (row: Row) => ({ name: row.name, namespace: row.namespace, uid: row.uid ?? "" });
 
 const columns: GridColDef<Row>[] = [
   { field: "name", headerName: "Name", flex: 1, minWidth: 240 },
@@ -90,6 +92,7 @@ export default function ConfigMapsTable({
         pollSec: defaultRevisionPollSec,
       }}
       enabled={!!namespace}
+      getBulkTarget={getBulkTarget}
       resourceKey="configmaps"
       namespace={namespace}
       renderDrawer={({ selectedId, open, onClose }) => {

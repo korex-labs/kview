@@ -1,5 +1,5 @@
+import DenseSelectField from "../../shared/DenseSelectField";
 import React from "react";
-import { denseSelectMenuProps } from "../shared/denseSelectMenuProps";
 import { Box, MenuItem, TextField, Typography } from "@mui/material";
 import {
   customActionResourceKeys,
@@ -112,12 +112,9 @@ export default function CustomActionsSettingsSection({ settings, setSettings }: 
         <SettingGrid variant="auto">
           <SettingField label="Name" value={action.name} onChange={(v) => setAction(index, { name: v })} />
           <SettingField label="Action">
-            <TextField
-              select
-              size="small"
+            <DenseSelectField
               fullWidth
               value={action.action}
-              slotProps={{ select: { MenuProps: denseSelectMenuProps } }}
               onChange={(e) => {
                 const nextAction = e.target.value as CustomActionKind;
                 setAction(index, {
@@ -129,20 +126,17 @@ export default function CustomActionsSettingsSection({ settings, setSettings }: 
               <MenuItem value="set">Set</MenuItem>
               <MenuItem value="unset">Unset</MenuItem>
               <MenuItem value="patch">Patch</MenuItem>
-            </TextField>
+            </DenseSelectField>
           </SettingField>
           <SettingField label="Safety" hint="Dangerous actions require typed confirmation before execution.">
-            <TextField
-              select
-              size="small"
+            <DenseSelectField
               fullWidth
               value={action.safety}
-              slotProps={{ select: { MenuProps: denseSelectMenuProps } }}
               onChange={(e) => setAction(index, { safety: e.target.value as CustomCommandSafety })}
             >
               <MenuItem value="safe">Safe: simple confirmation</MenuItem>
               <MenuItem value="dangerous">Dangerous: typed confirmation</MenuItem>
-            </TextField>
+            </DenseSelectField>
           </SettingField>
         </SettingGrid>
         <SettingsMultiSelect<ListResourceKey>
@@ -152,23 +146,19 @@ export default function CustomActionsSettingsSection({ settings, setSettings }: 
           options={resourceMultiSelectOptions(customActionResourceKeys)}
           onChange={(resources) => setAction(index, { resources })}
           emptyLabel="No resources selected"
-          menuProps={denseSelectMenuProps}
         />
         {action.action === "patch" ? (
           <FieldGroup label="Patch settings">
             <Box sx={{ maxWidth: 240 }}>
               <SettingField label="Patch type">
-                <TextField
-                  select
-                  size="small"
+                <DenseSelectField
                   fullWidth
                   value={action.patchType}
-                  slotProps={{ select: { MenuProps: denseSelectMenuProps } }}
                   onChange={(e) => setAction(index, { patchType: e.target.value as CustomActionPatchType })}
                 >
                   <MenuItem value="merge">Merge patch</MenuItem>
                   <MenuItem value="json">JSON patch</MenuItem>
-                </TextField>
+                </DenseSelectField>
               </SettingField>
             </Box>
             <SettingField
@@ -192,17 +182,14 @@ export default function CustomActionsSettingsSection({ settings, setSettings }: 
           <FieldGroup label="Target settings">
             <SettingGrid variant="auto">
               <SettingField label="Target">
-                <TextField
-                  select
-                  size="small"
+                <DenseSelectField
                   fullWidth
                   value={action.target}
-                  slotProps={{ select: { MenuProps: denseSelectMenuProps } }}
                   onChange={(e) => setAction(index, { target: e.target.value as CustomActionTarget })}
                 >
                   <MenuItem value="env">Environment variable</MenuItem>
                   <MenuItem value="image" disabled={action.action === "unset"}>Container image</MenuItem>
-                </TextField>
+                </DenseSelectField>
               </SettingField>
               {action.target === "env" && (
                 <SettingField label="Env key" value={action.key} onChange={(v) => setAction(index, { key: v })} />

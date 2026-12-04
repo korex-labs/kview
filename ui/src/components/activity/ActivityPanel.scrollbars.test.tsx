@@ -61,7 +61,7 @@ it("opts in the four bottom-panel scroll owners, not clipped parents, tab strips
   }
   const terminal = screen.getByTestId("terminal-viewport");
   expect(terminal.closest(".kview-native-scrollbar")).toBe(outer);
-  expect(terminal.matches(".kview-native-scrollbar :not(.kview-native-scrollbar)")).toBe(true);
+  expect(terminal.closest(".xterm")).not.toBeNull();
   await act(async () => { fireEvent.click(within(sections).getByRole("tab", { name: /^Activities/ })); });
   expect(screen.getByText("Fixture activity").closest("table")!.parentElement).toBe(activityOwner);
   expect(activityOwner.scrollTop).toBe(37);

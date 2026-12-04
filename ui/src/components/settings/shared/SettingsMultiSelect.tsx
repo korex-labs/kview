@@ -22,7 +22,6 @@ export default function SettingsMultiSelect<T extends string>({
   options,
   onChange,
   emptyLabel = "None",
-  menuProps,
 }: {
   id: string;
   label: React.ReactNode;
@@ -30,7 +29,6 @@ export default function SettingsMultiSelect<T extends string>({
   options: Array<SettingsMultiSelectOption<T>>;
   onChange: (value: T[]) => void;
   emptyLabel?: string;
-  menuProps?: React.ComponentProps<typeof Select<T[]>>["MenuProps"];
 }) {
   const labelByValue = new Map(options.map((option) => [
     option.value,
@@ -46,7 +44,6 @@ export default function SettingsMultiSelect<T extends string>({
         label={typeof label === "string" ? label : undefined}
         multiple
         displayEmpty
-        MenuProps={menuProps}
         value={value}
         onChange={(event: SelectChangeEvent<T[]>) => {
           const next = event.target.value;

@@ -3,6 +3,7 @@ package dto
 type ClusterRoleBindingListItemDTO struct {
 	ResourceRelationshipCarrier `json:"-"`
 	Name                        string `json:"name"`
+	UID                         string `json:"uid,omitempty"`
 	RoleRefKind                 string `json:"roleRefKind"`
 	RoleRefName                 string `json:"roleRefName"`
 	SubjectsCount               int    `json:"subjectsCount"`

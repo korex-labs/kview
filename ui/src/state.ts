@@ -21,6 +21,12 @@ export type Section =
   | "clusterroles"
   | "clusterrolebindings"
   | "persistentvolumes"
+  | "poddisruptionbudgets"
+  | "storageclasses"
+  | "volumeattachments"
+  | "apiservices"
+  | "validatingwebhookconfigurations"
+  | "mutatingwebhookconfigurations"
   | "persistentvolumeclaims"
   | "resourcequotas"
   | "limitranges"
@@ -53,6 +59,12 @@ export const sections: readonly Section[] = [
   "clusterroles",
   "clusterrolebindings",
   "persistentvolumes",
+  "poddisruptionbudgets",
+  "storageclasses",
+  "volumeattachments",
+  "apiservices",
+  "validatingwebhookconfigurations",
+  "mutatingwebhookconfigurations",
   "persistentvolumeclaims",
   "resourcequotas",
   "limitranges",

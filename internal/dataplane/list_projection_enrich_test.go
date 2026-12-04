@@ -132,6 +132,7 @@ func TestEnrichWorkloadListItemsForAPI(t *testing.T) {
 func TestEnrichHorizontalPodAutoscalerListItemsForAPI(t *testing.T) {
 	out := EnrichHorizontalPodAutoscalerListItemsForAPI([]dto.HorizontalPodAutoscalerDTO{
 		{
+			ScaleTargetRef:   dto.ScaleTargetRefDTO{Kind: "Deployment", Name: "api"},
 			HealthBucket:     deployBucketDegraded,
 			NeedsAttention:   true,
 			MinReplicas:      1,
@@ -141,6 +142,7 @@ func TestEnrichHorizontalPodAutoscalerListItemsForAPI(t *testing.T) {
 			AttentionReasons: []string{"replicas are pinned at maxReplicas"},
 		},
 		{
+			ScaleTargetRef:   dto.ScaleTargetRefDTO{Kind: "Deployment", Name: "api"},
 			HealthBucket:     deployBucketDegraded,
 			NeedsAttention:   true,
 			MinReplicas:      2,
@@ -150,13 +152,14 @@ func TestEnrichHorizontalPodAutoscalerListItemsForAPI(t *testing.T) {
 			AttentionReasons: []string{"current replicas are below minReplicas"},
 		},
 		{
+			ScaleTargetRef:  dto.ScaleTargetRefDTO{Kind: "Deployment", Name: "api"},
 			HealthBucket:    deployBucketProgressing,
 			CurrentReplicas: 1,
 			DesiredReplicas: 2,
 		},
 	})
-	if out[0].ListStatus != deployBucketHealthy || out[0].ListSignalSeverity != "low" || out[0].ListSignalCount != 1 {
-		t.Fatalf("pinned max should be healthy status with low signal: %+v", out[0])
+	if out[0].ListStatus != deployBucketHealthy || out[0].NeedsAttention || len(out[0].AttentionReasons) != 0 || out[0].ListSignalSeverity != listSignalOK || out[0].ListSignalCount != 0 {
+		t.Fatalf("pinned max should be healthy with no signal: %+v", out[0])
 	}
 	if out[1].ListStatus != deployBucketDegraded || out[1].ListSignalSeverity != "medium" || out[1].ListSignalCount != 1 {
 		t.Fatalf("real HPA attention should stay degraded/medium: %+v", out[1])

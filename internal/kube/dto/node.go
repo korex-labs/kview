@@ -59,6 +59,7 @@ type DerivedMetaDTO struct {
 }
 
 type NodeSummaryDTO struct {
+	UID            string   `json:"uid,omitempty"`
 	Name           string   `json:"name"`
 	Status         string   `json:"status"`
 	Roles          []string `json:"roles,omitempty"`

@@ -69,6 +69,11 @@ func (s *dashboardSignalStore) Add(items ...ClusterDashboardSignal) {
 			continue
 		}
 		s.byResource[key] = append(s.byResource[key], item)
+		for _, ingress := range item.affectedIngresses {
+			related := key
+			related.kind, related.name = "Ingress", ingress
+			s.byResource[related] = append(s.byResource[related], item)
+		}
 	}
 }
 
@@ -223,7 +228,7 @@ func applySignalPolicy(items []ClusterDashboardSignal, policy DataplanePolicy, c
 		item.SignalPriority = effective.priority
 		out = append(out, item)
 	}
-	return out
+	return groupBackendIssues(out)
 }
 
 // ApplySignalPolicy applies the active global/context signal overrides to
@@ -325,7 +330,7 @@ func defaultDashboardSignalSeverity(signalType string) string {
 	switch signalType {
 	case "abnormal_job", "abnormal_cronjob", "stale_transitional_helm_release", "pod_missing_secret_reference", "pod_image_pull_failure", "pod_crash_loop_waiting", "ingress_backend_service_missing", "ingress_backend_port_missing":
 		return "high"
-	case "empty_namespace", "long_running_job", "cronjob_no_recent_success", "hpa_needs_attention", "pod_unschedulable", "resource_quota_pressure", "pvc_needs_attention", "pvc_node_bound_storage", "pv_node_bound_storage", "service_no_matching_cached_pods", "service_no_ready_endpoints", "ingress_backend_no_ready_endpoints", "ingress_pending_address", "ingress_needs_attention", "container_near_limit", "node_resource_pressure", "pod_young_frequent_restarts", "deployment_unavailable", "deployment_missing_template_reference", "daemonset_missing_template_reference", "statefulset_missing_template_reference", "replicaset_missing_template_reference", "job_missing_template_reference", "cronjob_missing_template_reference":
+	case "empty_namespace", "long_running_job", "cronjob_no_recent_success", "cronjob_schedule_blocked", "hpa_needs_attention", "pod_unschedulable", "resource_quota_pressure", "pvc_needs_attention", "pvc_node_bound_storage", "pv_node_bound_storage", "service_no_matching_cached_pods", "service_no_ready_endpoints", "ingress_backend_no_ready_endpoints", "ingress_pending_address", "ingress_needs_attention", "container_near_limit", "node_resource_pressure", "pod_young_frequent_restarts", "deployment_unavailable", "deployment_missing_template_reference", "daemonset_missing_template_reference", "statefulset_missing_template_reference", "replicaset_missing_template_reference", "job_missing_template_reference", "cronjob_missing_template_reference":
 		return "medium"
 	default:
 		return "low"
@@ -388,7 +393,7 @@ var dashboardSignalDefinitions = map[string]dashboardSignalDefinition{
 		Label:           "Abnormal jobs",
 		FilterLabel:     "Job failures",
 		SummaryCounter:  "abnormal_jobs",
-		CalculatedData:  "failed status or failed attempts observed",
+		CalculatedData:  "failed terminal status observed",
 		LikelyCause:     "The job probably has failing pods, image/config problems, missing dependencies, or logic that exits unsuccessfully.",
 		SuggestedAction: "Open the job and pod logs, inspect events, and fix the failing input, dependency, or image issue before rerunning.",
 		Priority:        2,
@@ -413,6 +418,7 @@ var dashboardSignalDefinitions = map[string]dashboardSignalDefinition{
 		SuggestedAction: "Review recent job history, concurrency policy, schedule, and pod failures. Reduce overlap or fix the underlying job failure before the backlog grows.",
 		Priority:        3,
 	},
+	"cronjob_schedule_blocked": {Type: "cronjob_schedule_blocked", Label: "Job active past scheduled time", FilterLabel: "Job active past scheduled time", SummaryCounter: "abnormal_cronjobs", CalculatedData: "A Forbid CronJob still has an active Job after a scheduled run was due.", LikelyCause: "The previous Job is still active; inspect its Pods for a reason.", SuggestedAction: "Inspect the active Job and its pending Pod before changing concurrency policy.", Priority: 3},
 	"cronjob_no_recent_success": {
 		Type:            "cronjob_no_recent_success",
 		Label:           "CronJobs without recent success",
@@ -429,7 +435,7 @@ var dashboardSignalDefinitions = map[string]dashboardSignalDefinition{
 		FilterLabel:     "HPA scaling issue",
 		SummaryCounter:  "hpa_warnings",
 		CalculatedData:  "HPA status condition or replica bounds need attention",
-		LikelyCause:     "The autoscaler may be unable to read metrics, unable to reach its scale target, pinned at maxReplicas, or below minReplicas.",
+		LikelyCause:     "The autoscaler may be unable to read metrics, unable to reach its scale target, limited by maxReplicas during scale-up, or below minReplicas.",
 		SuggestedAction: "Inspect HPA conditions, metric targets, and the referenced workload. Check metrics-server/custom metrics health before changing replica bounds.",
 		Priority:        4,
 	},
@@ -489,7 +495,7 @@ var dashboardSignalDefinitions = map[string]dashboardSignalDefinition{
 		FilterLabel:     "No ready endpoints",
 		SummaryCounter:  "service_warnings",
 		CalculatedData:  "0 ready endpoints",
-		LikelyCause:     "The service selector may not match any ready pods, or all selected pods are currently not ready.",
+		LikelyCause:     "No ready address was observed for this Service.",
 		SuggestedAction: "Inspect the service endpoints and selector labels, then open the selected workloads or pods to restore ready backends.",
 		Priority:        6,
 	},
@@ -499,8 +505,8 @@ var dashboardSignalDefinitions = map[string]dashboardSignalDefinition{
 		FilterLabel:     "No matching cached Pods",
 		SummaryCounter:  "service_warnings",
 		CalculatedData:  "Service selector matches 0 cached Pods with complete Pod coverage",
-		LikelyCause:     "The Service selector labels likely differ from the labels on the intended workload Pods.",
-		SuggestedAction: "Compare the Service selector with workload template and Pod labels, then correct the selector or labels.",
+		LikelyCause:     "No observed Pod matches the Service selector.",
+		SuggestedAction: "Compare the Service selector with the observed Pod labels.",
 		Priority:        6,
 	},
 	"ingress_pending_address": {
@@ -549,7 +555,7 @@ var dashboardSignalDefinitions = map[string]dashboardSignalDefinition{
 		FilterLabel:     "Backend has no ready endpoints",
 		SummaryCounter:  "ingress_warnings",
 		CalculatedData:  "backend Service has 0 ready endpoints with complete EndpointSlice observation",
-		LikelyCause:     "The backend Service exists and exposes the requested port, but its selected workloads are absent or not ready.",
+		LikelyCause:     "The referenced Service port exists, but no ready endpoint address was observed.",
 		SuggestedAction: "Inspect the backend Service selector, Pods, workloads, and EndpointSlices to restore ready endpoints.",
 		Priority:        4,
 	},

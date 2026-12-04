@@ -41,6 +41,15 @@ coalesce by exact cell and persistence epoch. Publication checks the cell
 revision and policy epoch, so a late disk read cannot overwrite a LIST/Live
 publication or resurrect a cleared cell.
 
+While an exact context is restoring snapshots, namespace-list enrichment (including
+Dashboard-triggered sweeps) and asynchronous node-metrics warming skip admission.
+The all-context timer holds its cursor while the active context restores, and a
+warm pass does not activate observers or read Kubernetes for a restoring target.
+The next eligible request or scheduled cycle retries under normal policy, even
+if restoration ended with missing cells. No waiter is created per request.
+Foreground snapshot reads and the active namespace/node observers do not wait
+for the pass; already admitted work is not cancelled.
+
 Retention cleanup is deferred and record-wise, including unopened contexts and
 persisted search rows. Subsequent maintenance passes are scheduled after a
 one-minute interval; expiry is checked on restoration independently of physical

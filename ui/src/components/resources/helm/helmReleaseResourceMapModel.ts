@@ -6,7 +6,7 @@ import type {
   ResourcePresenceItem,
   ResourceOwnershipResponse,
 } from "../../../types/api";
-import { parseApiVersion, type ManifestResource } from "../../../utils/helmManifest";
+import { canNavigateToKind, parseApiVersion, type ManifestResource } from "../../../utils/helmManifest";
 import { fixedResourceIdentityRegistry } from "../../shared/resourceMapIdentity";
 
 const MAX_MANIFEST_RESOURCES = 99;
@@ -34,8 +34,8 @@ export function isCustomHelmManifestResource(resource: ManifestResource): boolea
   return group.includes(".") && !group.endsWith(".k8s.io");
 }
 
-function isNavigableManifestResource(resource: ManifestResource): boolean {
-  return isCanonicalHelmManifestResource(resource) || isCustomHelmManifestResource(resource);
+export function isNavigableManifestResource(resource: ManifestResource): boolean {
+  return (isCanonicalHelmManifestResource(resource) && canNavigateToKind(resource.kind)) || isCustomHelmManifestResource(resource);
 }
 
 function manifestIdentity(resource: ManifestResource, releaseNamespace: string): ApiResourceIdentity {

@@ -50,6 +50,7 @@ func GetCronJobDetails(ctx context.Context, c *cluster.Clients, namespace, name 
 	}
 
 	summary := dto.CronJobSummaryDTO{
+		UID: string(cronJob.UID), ResourceVersion: cronJob.ResourceVersion,
 		Name:               cronJob.Name,
 		Namespace:          cronJob.Namespace,
 		Schedule:           cronJob.Spec.Schedule,
@@ -107,6 +108,16 @@ func GetCronJobDetails(ctx context.Context, c *cluster.Clients, namespace, name 
 		// Filter jobs owned by this CronJob using OwnerReferences first, then label fallback
 		owned := filterOwnedJobs(jobList.Items, cronJob.Name)
 		allJobs = mapAllJobs(owned, now)
+		if activeName, activeUID := forbiddenActiveJob(cronJob); activeUID != "" {
+			for i := range owned {
+				j := &owned[i]
+				owner := metav1.GetControllerOf(j)
+				if j.Namespace == namespace && j.Name == activeName && string(j.UID) == activeUID && owner != nil && owner.APIVersion == "batch/v1" && owner.Kind == "CronJob" && owner.Name == cronJob.Name && owner.UID == cronJob.UID && j.DeletionTimestamp == nil && j.Status.Active > 0 && jobs.JobStatus(j) == "Running" {
+					summary.BlockingJobUID = activeUID
+					break
+				}
+			}
+		}
 
 		if len(allJobs) > 0 {
 			summary.LastRunStatus = allJobs[0].Status

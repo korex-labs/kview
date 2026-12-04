@@ -11,16 +11,19 @@ import (
 // Policy is backend-owned consent for one exact kubeconfig context. No paths or
 // context supplied in a mutation body can redirect collection.
 type Policy struct {
-	SignalHistory bool   `json:"signalHistory"`
-	SignalEpoch   string `json:"signalEpoch,omitempty"`
-	Enabled       bool   `json:"enabled"`
-	RetentionDays int    `json:"retentionDays"`
-	Revision      uint64 `json:"revision"`
+	MaxRetainedMiB int    `json:"maxRetainedMiB"`
+	SignalEpoch    string `json:"signalEpoch,omitempty"`
+	Enabled        bool   `json:"enabled"`
+	RetentionDays  int    `json:"retentionDays"`
+	Revision       uint64 `json:"revision"`
 }
 
 func (p Policy) Validate(context string) error {
-	if p.SignalHistory && (p.SignalEpoch == "" || len(p.SignalEpoch) > 128 || !validIdentity(p.SignalEpoch, false)) {
+	if p.Enabled && (p.SignalEpoch == "" || len(p.SignalEpoch) > 128 || !validIdentity(p.SignalEpoch, false)) {
 		return errors.New("signal history policy requires a valid internal identity generation")
+	}
+	if err := validateMaxRetainedMiB(p.MaxRetainedMiB); err != nil {
+		return err
 	}
 	if p.RetentionDays != 30 && p.RetentionDays != 90 {
 		return errors.New("retention must be 30 or 90 days")
@@ -77,20 +80,29 @@ func LoadSettings(dir string) (*Settings, error) {
 	}
 	// Read-only handle: cleanup is best-effort; decoding/validation errors take precedence.
 	defer func() { _ = f.Close() }()
-	dec := json.NewDecoder(io.LimitReader(f, 65537))
-	dec.DisallowUnknownFields()
-	out = nil
-	if err = dec.Decode(&out); err != nil {
+	raw, err := io.ReadAll(io.LimitReader(f, 65537))
+	if err != nil {
 		return nil, err
 	}
-	var extra any
-	if dec.Decode(&extra) != io.EOF || out == nil {
-		return nil, errors.New("invalid history settings")
-	}
-	if err = out.Validate(); err != nil {
+	settings, legacy, err := decodeHistorySettings(raw)
+	if err != nil {
 		return nil, err
 	}
-	return out, nil
+	if legacy {
+		// A hard link preserves the exact original inode before atomic replacement.
+		// After interruption only reuse a backup of this same original file.
+		backup := path + ".pre-unified"
+		if err := os.Link(path, backup); err != nil {
+			prior, statErr := os.Lstat(backup)
+			if !os.IsExist(err) || statErr != nil || !os.SameFile(info, prior) {
+				return nil, errors.New("cannot preserve legacy history settings")
+			}
+		}
+		if err := SaveSettings(dir, settings); err != nil {
+			return nil, err
+		}
+	}
+	return settings, nil
 }
 func validatePolicies(policies map[string]Policy) error {
 	if policies == nil {
@@ -113,7 +125,10 @@ func SaveSettings(dir string, policies *Settings) error {
 	if err := policies.Validate(); err != nil {
 		return err
 	}
-	raw, err := json.Marshal(policies)
+	raw, err := json.Marshal(struct {
+		Version int `json:"version"`
+		*Settings
+	}{unifiedVersion, policies})
 	if err != nil {
 		return err
 	}

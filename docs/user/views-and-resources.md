@@ -7,6 +7,37 @@ kview covers common Kubernetes resources and related operator workflows.
 Resource views provide list-first navigation into Kubernetes objects, related
 resources, signals, events, metadata, and YAML.
 
+## Actions on selected rows
+
+In lists with **Select**, mark individual objects, then open **Actions** and choose an operation. The menu opens even if Delete is the only option; choosing it opens confirmation, not a deletion request. A batch contains at most 50 explicit objects in one context. A list filter only changes what you see; it never becomes the target of an action. For example, deleting selected Jobs also applies to active Jobs if you selected them. Suspending a CronJob stops future schedules, not Jobs already running.
+
+Review the context and the names under **Selected objects** before confirming. For deletion, type the displayed phrase once for the batch. Results are reported per object: a permission denial or a replaced object does not undo successful requests elsewhere in the batch. An accepted deletion can still be waiting on finalizers. If the connection drops, inspect the objects before retrying.
+
+### Bulk action coverage
+
+Each line lists all bulk actions for those resources. Drawer actions are separate.
+
+- **Deployments, StatefulSets:** Rollout restart, Scale, Delete.
+- **DaemonSets:** Rollout restart, Delete. **ReplicaSets:** Scale, Delete.
+- **CronJobs:** Suspend schedules, Resume schedules, Delete. **Jobs:** Delete only.
+  Running a CronJob now or rerunning a Job creates a new Job; neither is a bulk action.
+- **Pods, Nodes, Namespaces:** Delete only. Deleting a namespace also deletes its contents.
+- **Persistent Volumes and Persistent Volume Claims:** Delete only. Check bindings
+  and reclaim policy first; workloads may lose access to data.
+- **Services, Ingresses, Network Policies, ConfigMaps, Secrets, ResourceQuotas,
+  LimitRanges:** Delete only.
+- **Service Accounts, Roles, Role Bindings, Cluster Roles, Cluster Role Bindings:** Delete only.
+- **Custom Resource Definitions:** Delete only. Deleting a definition also deletes
+  its custom resources, even when those instances are not listed on screen.
+- **No bulk actions:** Horizontal Pod Autoscalers, Pod Disruption Budgets, Storage
+  Classes, Volume Attachments, API Services, validating and mutating webhook
+  configurations, and custom resource instances (namespaced or cluster-scoped).
+  Helm releases, the chart catalog, and Dashboard summaries do not accept batches either.
+
+Deletion uses the normal grace period by default. **Force delete immediately** requests a zero grace period for every selected object; reserve it for stuck deletions. The bulk dialog does not change propagation policy. YAML edits, patches, and user-defined actions are not bulk actions. Rows
+without an observed object UID cannot be selected. Read-only mode blocks mutations;
+otherwise Kubernetes checks permissions for each selected object.
+
 ## Dashboard
 
 Dashboard summarizes cluster and namespace health. It shows totals, workload
@@ -45,8 +76,9 @@ endpoints, backend readiness, hosts, TLS, and related pods or workloads.
 
 ## Policy
 
-Policy views include Network Policies, ResourceQuotas, and LimitRanges. They
-show namespace traffic policy, resource quota usage, default/min/max limits,
+Policy views include Network Policies, ResourceQuotas, LimitRanges, and Pod
+Disruption Budgets. Use the budget view to inspect voluntary eviction allowances.
+The other policy views show namespace traffic policy, resource quota usage, default/min/max limits,
 and the selectors or rules that influence workload admission and connectivity.
 
 ## Configuration
@@ -63,9 +95,10 @@ bindings across namespaced and cluster-scoped RBAC.
 
 ## Storage
 
-Storage views include Persistent Volume Claims and Persistent Volumes. They show
-phase, capacity, storage class, binding state, related workloads, and attention
-signals for low-confidence unused resources.
+Use Persistent Volume Claims and Persistent Volumes to inspect binding and
+capacity. Open Storage Classes for provisioning policy and Volume Attachments
+for attachment state and target Nodes. See **Storage** for the Pod-to-volume
+investigation workflow.
 
 ## Helm
 
@@ -79,6 +112,18 @@ for deleting one eligible history Secret, not a rollback or uninstall.
 Extension views include Custom Resource Definitions, namespaced custom
 resources, and cluster-scoped custom resources. These views help discover and
 inspect CRDs without requiring kview-specific code for each custom kind.
+
+Under **Extensions**, open **API Services** to see which API groups and versions
+are registered locally and which route to a Service. Select a row for the
+reported availability condition, reason, and message. **Unknown** is not the
+same as `False`.
+
+**Validating Webhook Configurations** and **Mutating Webhook Configurations**
+show a webhook count per configuration. Select a configuration to inspect each
+webhook’s admission rules, failure policy, and destination. URL destinations
+show the origin only. These views read configuration, not traffic: kview does
+not contact the destination, test admission, or infer an outage. Lists require
+cluster-scoped list permission; opening a row separately requires get.
 
 ## Permission And Data Notes
 

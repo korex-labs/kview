@@ -173,9 +173,9 @@ describe("SettingsView native scroll owners", () => {
 });
 
 describe("SettingsView history navigation", () => {
-  it("mounts history only under Dataplane, preserves old consent and never writes on navigation", async () => {
+  it("mounts history only under Dataplane, preserves recording consent and never writes on navigation", async () => {
     vi.mocked(apiGetWithContext).mockResolvedValueOnce({
-      context: "kind-test", global: { enabled: true, signalHistory: false, retentionDays: 90 }, globalRevision: 0, override: {}, policy: { enabled: true, signalHistory: false, signalEpoch: "preserved-generation", retentionDays: 90, revision: 7 },
+      context: "kind-test", global: { enabled: true, retentionDays: 90 }, globalRevision: 0, override: {}, policy: { enabled: true, signalEpoch: "preserved-generation", retentionDays: 90, revision: 7 },
       editable: true, error: "", collector: { enabled: true },
       signalHistoryCapability: { available: true, requiresIdentityConsent: true, epochRequired: false },
     });
@@ -184,9 +184,8 @@ describe("SettingsView history navigation", () => {
     expect(apiGetWithContext).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText("Dataplane"));
     fireEvent.click(screen.getByRole("tab", { name: "History" }));
-    const consent = await screen.findByRole("switch", { name: /^Enable signal history/ });
-    expect((consent as HTMLInputElement).checked).toBe(false);
-    expect((screen.getByRole("switch", { name: /^Enable history by default/ }) as HTMLInputElement).checked).toBe(true);
+    const consent = await screen.findByRole("switch", { name: /^Record signal history/ });
+    expect((consent as HTMLInputElement).checked).toBe(true);
     expect(screen.queryByRole("checkbox", { name: "Include Node signals" })).toBeNull();
     expect(screen.getByRole("combobox", { name: /History retention/ }).textContent).toContain("90 days");
     expect(screen.getAllByRole("button", { name: "Global defaults" })).toHaveLength(1);
@@ -198,7 +197,7 @@ describe("SettingsView history navigation", () => {
     const requestSignal = vi.mocked(apiGetWithContext).mock.calls[0][3]?.signal;
     fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
     expect(requestSignal?.aborted).toBe(true);
-    expect(screen.queryByRole("switch", { name: /^Enable signal history/ })).toBeNull();
+    expect(screen.queryByRole("switch", { name: /^Record signal history/ })).toBeNull();
     expect(apiPostWithContext).not.toHaveBeenCalled();
   });
 });

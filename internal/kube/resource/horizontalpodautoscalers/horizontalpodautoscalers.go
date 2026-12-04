@@ -108,18 +108,8 @@ func summarizeHPA(hpa autoscalingv2.HorizontalPodAutoscaler, now time.Time) dto.
 		Conditions:                  hpaConditions(hpa.Status.Conditions),
 		AgeSec:                      age,
 		LastScaleTime:               lastScaleTime,
-		HealthBucket:                "healthy",
-		NeedsAttention:              false,
-		AttentionReasons:            nil,
 	}
-	out.AttentionReasons = hpaAttentionReasons(out)
-	if len(out.AttentionReasons) > 0 {
-		out.NeedsAttention = true
-		out.HealthBucket = "degraded"
-	} else if out.CurrentReplicas != out.DesiredReplicas {
-		out.HealthBucket = "progressing"
-	}
-	return out
+	return WithScalingHealth(out)
 }
 
 func minReplicas(v *int32) int32 {
@@ -386,18 +376,34 @@ func hpaGaugeTone(percent float64) string {
 	return "success"
 }
 
+// WithScalingHealth derives health from the observation, not cached conclusions.
+// Older snapshots marked HPAs at their configured maximum as needing attention.
+func WithScalingHealth(hpa dto.HorizontalPodAutoscalerDTO) dto.HorizontalPodAutoscalerDTO {
+	hpa.AttentionReasons = hpaAttentionReasons(hpa)
+	hpa.NeedsAttention = len(hpa.AttentionReasons) != 0
+	switch {
+	case hpa.NeedsAttention:
+		hpa.HealthBucket = "degraded"
+	case hpa.CurrentReplicas != hpa.DesiredReplicas:
+		hpa.HealthBucket = "progressing"
+	default:
+		hpa.HealthBucket = "healthy"
+	}
+	return hpa
+}
+
 func hpaAttentionReasons(hpa dto.HorizontalPodAutoscalerDTO) []string {
 	var reasons []string
 	if hpa.ScaleTargetRef.Kind == "" || hpa.ScaleTargetRef.Name == "" {
 		reasons = append(reasons, "missing scale target reference")
 	}
-	if hpa.MaxReplicas > 0 && hpa.CurrentReplicas >= hpa.MaxReplicas && hpa.DesiredReplicas >= hpa.MaxReplicas {
-		reasons = append(reasons, "replicas are pinned at maxReplicas")
-	}
 	if hpa.CurrentReplicas < hpa.MinReplicas {
 		reasons = append(reasons, "current replicas are below minReplicas")
 	}
 	for _, c := range hpa.Conditions {
+		if c.Type == "ScalingLimited" && c.Status == "True" && c.Reason == "TooManyReplicas" {
+			reasons = append(reasons, conditionReason("scale-up limited by maxReplicas", c))
+		}
 		if c.Type == "AbleToScale" && c.Status == "False" {
 			reasons = append(reasons, conditionReason("unable to scale", c))
 		}

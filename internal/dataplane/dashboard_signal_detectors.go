@@ -3,6 +3,8 @@ package dataplane
 import (
 	"encoding/binary"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -10,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 
 	"github.com/korex-labs/kview/v5/internal/kube/dto"
+	"github.com/korex-labs/kview/v5/internal/kube/resource/horizontalpodautoscalers"
 )
 
 type dashboardSignalDetector struct {
@@ -28,6 +31,7 @@ var dashboardSignalDetectors = []dashboardSignalDetector{
 	{Type: "abnormal_job", Detect: detectAbnormalJobSignals},
 	{Type: "long_running_job", Detect: detectLongRunningJobSignals},
 	{Type: "abnormal_cronjob", Detect: detectAbnormalCronJobSignals},
+	{Type: "cronjob_schedule_blocked", Detect: detectCronJobScheduleBlocked},
 	{Type: "cronjob_no_recent_success", Detect: detectCronJobNoRecentSuccessSignals},
 	{Type: "hpa_needs_attention", Detect: detectHPANeedsAttentionSignals},
 	{Type: "stale_transitional_helm_release", Detect: detectStaleTransitionalHelmReleaseSignals},
@@ -220,9 +224,9 @@ func detectAbnormalJobSignals(_ time.Time, ns string, s dashboardSnapshotSet) []
 	var out []ClusterDashboardSignal
 	for _, j := range EnrichJobListItemsForAPI(s.jobs.Items) {
 		if j.NeedsAttention {
-			f := dashboardSignalItem("abnormal_job", "Job", ns, j.Name, "high", 90, "Job is failed or has failed attempts.", "high", "jobs")
+			f := dashboardSignalItem("abnormal_job", "Job", ns, j.Name, "high", 90, "Job has failed.", "high", "jobs")
 			f.ActualData = fmt.Sprintf("status %s, active %d, succeeded %d, failed %d", j.Status, j.Active, j.Succeeded, j.Failed)
-			f.CalculatedData = "failed attempts or failed terminal status observed"
+			f.CalculatedData = "failed terminal status observed"
 			out = append(out, f)
 		}
 	}
@@ -285,21 +289,23 @@ func detectCronJobNoRecentSuccessSignals(_ time.Time, ns string, s dashboardSnap
 	return out
 }
 
+const (
+	hpaAttentionSeverity = "medium"
+	hpaAttentionScore    = 65
+)
+
 func detectHPANeedsAttentionSignals(_ time.Time, ns string, s dashboardSnapshotSet) []ClusterDashboardSignal {
 	if !s.hpasOK {
 		return nil
 	}
 	var out []ClusterDashboardSignal
-	for _, hpa := range s.hpas.Items {
+	for _, item := range s.hpas.Items {
+		hpa := horizontalpodautoscalers.WithScalingHealth(item)
 		if !hpa.NeedsAttention {
 			continue
 		}
-		reason := "HorizontalPodAutoscaler needs attention."
-		if len(hpa.AttentionReasons) > 0 {
-			reason = strings.Join(hpa.AttentionReasons, "; ")
-		}
-		severity, score := hpaSignalSeverityAndScore(hpa)
-		f := dashboardSignalItem("hpa_needs_attention", "HorizontalPodAutoscaler", ns, hpa.Name, severity, score, reason, "high", "horizontalpodautoscalers")
+		reason := strings.Join(hpa.AttentionReasons, "; ")
+		f := dashboardSignalItem("hpa_needs_attention", "HorizontalPodAutoscaler", ns, hpa.Name, hpaAttentionSeverity, hpaAttentionScore, reason, "high", "horizontalpodautoscalers")
 		f.ActualData = reason
 		if hpa.MaxReplicas > 0 {
 			f.CalculatedData = fmt.Sprintf("current %d, desired %d, min %d, max %d", hpa.CurrentReplicas, hpa.DesiredReplicas, hpa.MinReplicas, hpa.MaxReplicas)
@@ -307,13 +313,6 @@ func detectHPANeedsAttentionSignals(_ time.Time, ns string, s dashboardSnapshotS
 		out = append(out, f)
 	}
 	return out
-}
-
-func hpaSignalSeverityAndScore(hpa dto.HorizontalPodAutoscalerDTO) (string, int) {
-	if len(hpa.AttentionReasons) == 1 && hpa.AttentionReasons[0] == "replicas are pinned at maxReplicas" {
-		return "low", 34
-	}
-	return "medium", 65
 }
 
 func detectStaleTransitionalHelmReleaseSignals(now time.Time, ns string, s dashboardSnapshotSet) []ClusterDashboardSignal {
@@ -357,29 +356,36 @@ func detectServiceConnectivitySignals(_ time.Time, ns string, s dashboardSnapsho
 	podIndex := buildPodLabelIndex(s.pods, s.podsOK)
 	selectorMatches := make(serviceSelectorMatchMemo)
 	var out []ClusterDashboardSignal
-	for _, svc := range EnrichServiceListItemsForAPI(s.svcs.Items) {
-		selectorEvidence := serviceSelectorEvidenceFor(svc, podIndex, selectorMatches)
-		if selectorEvidence.Coverage == "complete" && selectorEvidence.MatchingPods == 0 {
-			f := dashboardSignalItem("service_no_matching_cached_pods", "Service", ns, svc.Name, "medium", 68, "Service selector matches no cached Pods.", "high", "services")
-			f.ActualData = fmt.Sprintf("selector %s · 0 matching cached Pods", selectorEvidence.Selector)
-			f.CalculatedData = "Pod selector coverage complete"
-			out = append(out, f)
+	for _, svc := range s.svcs.Items {
+		reason := serviceEndpointIssue(svc)
+		if reason == "" {
 			continue
 		}
-		if len(svc.Selector) > 0 && selectorEvidence.Coverage != "complete" {
-			continue
-		}
-		if svc.NeedsAttention {
-			f := dashboardSignalItem("service_no_ready_endpoints", "Service", ns, svc.Name, "medium", 66, "Service has no ready endpoints.", "medium", "services")
-			f.ActualData = fmt.Sprintf("ready %d, not ready %d endpoints", svc.EndpointsReady, svc.EndpointsNotReady)
-			if selectorEvidence.Coverage == "complete" && selectorEvidence.Selector != "" {
-				f.ActualData = fmt.Sprintf("selector %s · %d matching cached Pods · %s", selectorEvidence.Selector, selectorEvidence.MatchingPods, f.ActualData)
+		f := dashboardSignalItem("service_no_ready_endpoints", "Service", ns, svc.Name, "medium", 66, reason, "high", "services")
+		f.ActualData = fmt.Sprintf("ready %d, not ready %d endpoint addresses", svc.EndpointsReady, svc.EndpointsNotReady)
+		if svc.EndpointsNotReady == 0 {
+			e := serviceSelectorEvidenceFor(svc, podIndex, selectorMatches)
+			if e.Coverage == "complete" {
+				if e.MatchingPods == 0 {
+					f = dashboardSignalItem("service_no_matching_cached_pods", "Service", ns, svc.Name, "medium", 68, reason+" The selector matches no observed Pods.", "high", "services")
+				}
+				f.ActualData = fmt.Sprintf("selector %s · %d matching cached Pods · 0 endpoint addresses", e.Selector, e.MatchingPods)
 			}
-			f.CalculatedData = fmt.Sprintf("%s service exposure, endpoint health %s", svc.ExposureHint, svc.EndpointHealthBucket)
-			out = append(out, f)
 		}
+		f.CalculatedData = "Complete EndpointSlice observation"
+		out = append(out, f)
 	}
 	return out
+}
+
+func serviceEndpointIssue(svc dto.ServiceListItemDTO) string {
+	if svc.Type == "ExternalName" || svc.EndpointCoverage != "complete" || svc.EndpointsReady != 0 || svc.EndpointsNotReady < 0 {
+		return ""
+	}
+	if svc.EndpointsNotReady == 0 {
+		return "Service has no observed endpoint addresses."
+	}
+	return "Service has observed endpoint addresses, but none are ready."
 }
 
 func dashboardSignalsOfType(signals []ClusterDashboardSignal, signalType string) []ClusterDashboardSignal {
@@ -540,6 +546,7 @@ func detectIngressBackendIntegritySignals(_ time.Time, ns string, s dashboardSna
 		if !ing.BackendsObserved {
 			continue
 		}
+		impacts := map[string]*routeImpact{}
 		for _, backend := range ing.Backends {
 			if backend.ServiceName == "" {
 				continue
@@ -556,9 +563,23 @@ func detectIngressBackendIntegritySignals(_ time.Time, ns string, s dashboardSna
 				out = appendIngressBackendSignal(out, seen, ing, backend, "ingress_backend_port_missing", "high", 84, "Ingress backend port is missing from its Service.", "backend port not present in cached Service ports", ns)
 				continue
 			}
-			if service.Type != "ExternalName" && service.EndpointCoverage == "complete" && service.EndpointsReady == 0 {
-				out = appendIngressBackendSignal(out, seen, ing, backend, "ingress_backend_no_ready_endpoints", "medium", 70, "Ingress backend Service has no ready endpoints.", fmt.Sprintf("Service endpoint observation complete: ready %d, not ready %d", service.EndpointsReady, service.EndpointsNotReady), ns)
+			if reason := serviceEndpointIssue(service); reason != "" {
+				group := impacts[backend.ServiceName]
+				if group == nil {
+					group = &routeImpact{}
+					impacts[backend.ServiceName] = group
+				}
+				group.add(ing.Name, backend)
 			}
+		}
+		for _, name := range slices.Sorted(maps.Keys(impacts)) {
+			svc := servicesByName[name]
+			f := dashboardSignalItem("ingress_backend_no_ready_endpoints", "Ingress", ns, ing.Name, "medium", 70, serviceEndpointIssue(svc), "high", "ingresses")
+			f.ActualData = fmt.Sprintf("Service %s/%s: ready 0, not ready %d endpoint addresses", ns, name, svc.EndpointsNotReady)
+			f.CalculatedData = "Complete EndpointSlice observation"
+			f.backendService, f.routeImpact = name, impacts[name]
+			f.HistoryKey = strings.Join([]string{f.SignalType, "namespace", ns, "Service", name}, "|")
+			out = append(out, f)
 		}
 	}
 	return out

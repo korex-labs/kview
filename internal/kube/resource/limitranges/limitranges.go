@@ -82,6 +82,7 @@ func mapLimitRange(lr corev1.LimitRange, now time.Time) dto.LimitRangeDTO {
 	return dto.LimitRangeDTO{
 		ResourceRelationshipCarrier: relationships.Capture(&lr, relationships.LimitRangeDescriptor),
 		Name:                        lr.Name,
+		UID:                         string(lr.UID),
 		Namespace:                   lr.Namespace,
 		AgeSec:                      age,
 		Items:                       limits,

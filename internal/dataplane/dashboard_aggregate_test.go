@@ -324,47 +324,40 @@ func TestAggregateClusterDashboard_PodAndDeploymentFailureSignals(t *testing.T) 
 	}
 }
 
-func TestDetectHPASignalsPinnedMaxIsLowSeverity(t *testing.T) {
-	items := detectHPANeedsAttentionSignals(time.Now(), "app", dashboardSnapshotSet{
-		hpasOK: true,
-		hpas: HPAsSnapshot{Items: []dto.HorizontalPodAutoscalerDTO{{
-			Name:             "api",
-			Namespace:        "app",
-			MinReplicas:      1,
-			MaxReplicas:      1,
-			CurrentReplicas:  1,
-			DesiredReplicas:  1,
-			NeedsAttention:   true,
-			AttentionReasons: []string{"replicas are pinned at maxReplicas"},
-		}}},
-	})
-	if len(items) != 1 {
-		t.Fatalf("expected one HPA signal, got %d", len(items))
+func TestHPALegacySnapshotRowsRegistryAndFallbackAgree(t *testing.T) {
+	const payload = `{"Meta":{"ObservedAt":"2025-01-01T00:00:00Z"},"Items":[
+		{"name":"steady","scaleTargetRef":{"kind":"Deployment","name":"api"},"minReplicas":1,"maxReplicas":1,"currentReplicas":1,"desiredReplicas":1,"healthBucket":"degraded","needsAttention":true,"attentionReasons":["replicas are pinned at maxReplicas"]},
+		{"name":"limited","scaleTargetRef":{"kind":"Deployment","name":"api"},"maxReplicas":4,"currentReplicas":3,"desiredReplicas":4,"conditions":[{"type":"ScalingLimited","status":"True","reason":"TooManyReplicas"}]},
+		{"name":"metric","scaleTargetRef":{"kind":"Deployment","name":"api"},"maxReplicas":2,"currentReplicas":2,"desiredReplicas":2,"needsAttention":true,"attentionReasons":["replicas are pinned at maxReplicas","scaling is inactive: FailedGetResourceMetric"],"conditions":[{"type":"ScalingActive","status":"False","reason":"FailedGetResourceMetric"}]}
+	]}`
+	plane := &clusterPlane{hpaStore: newNamespacedSnapshotStore[HPAsSnapshot]()}
+	if err := hydratePersistedNamespacedSnapshotInto(&plane.hpaStore, "apps", []byte(payload), 0); err != nil {
+		t.Fatal(err)
 	}
-	if items[0].Severity != "low" {
-		t.Fatalf("expected pinned max to be low severity, got %+v", items[0])
+	snap, ok := peekNamespacedSnapshot(&plane.hpaStore, "apps")
+	if !ok || len(snap.Items) != 3 {
+		t.Fatalf("missing hydrated HPAs: %+v", snap)
 	}
-}
-
-func TestDetectHPASignalsFailuresStayMediumSeverity(t *testing.T) {
-	items := detectHPANeedsAttentionSignals(time.Now(), "app", dashboardSnapshotSet{
-		hpasOK: true,
-		hpas: HPAsSnapshot{Items: []dto.HorizontalPodAutoscalerDTO{{
-			Name:             "api",
-			Namespace:        "app",
-			MinReplicas:      2,
-			MaxReplicas:      5,
-			CurrentReplicas:  1,
-			DesiredReplicas:  2,
-			NeedsAttention:   true,
-			AttentionReasons: []string{"current replicas are below minReplicas"},
-		}}},
-	})
-	if len(items) != 1 {
-		t.Fatalf("expected one HPA signal, got %d", len(items))
+	registered := map[string][]ClusterDashboardSignal{}
+	for _, signal := range detectDashboardSignals(time.Now(), "apps", dashboardSnapshotSet{hpas: snap, hpasOK: true}) {
+		if signal.SignalType == "hpa_needs_attention" {
+			registered[signal.Name] = append(registered[signal.Name], signal)
+		}
 	}
-	if items[0].Severity != "medium" {
-		t.Fatalf("expected HPA failure to be medium severity, got %+v", items[0])
+	want := map[string]string{"steady": "", "limited": "scale-up limited by maxReplicas: TooManyReplicas", "metric": "scaling is inactive: FailedGetResourceMetric"}
+	for _, row := range EnrichHorizontalPodAutoscalerListItemsForAPI(snap.Items) {
+		reason := want[row.Name]
+		signals := registered[row.Name]
+		fallback := fallbackNamespaceSignals(time.Now(), "apps", "HorizontalPodAutoscaler", row.Name, plane)
+		if reason == "" {
+			if row.NeedsAttention || len(row.AttentionReasons) != 0 || row.ListStatus != "healthy" || row.ListSignalSeverity != listSignalOK || row.ListSignalCount != 0 || len(signals) != 0 || len(fallback) != 0 {
+				t.Fatalf("unexpected attention: row=%+v registry=%+v fallback=%+v", row, signals, fallback)
+			}
+			continue
+		}
+		if !row.NeedsAttention || len(row.AttentionReasons) != 1 || row.AttentionReasons[0] != reason || row.ListStatus != "degraded" || row.ListSignalSeverity != "medium" || row.ListSignalCount != 1 || len(signals) != 1 || signals[0].Severity != row.ListSignalSeverity || signals[0].ActualData != reason || len(fallback) != 1 || fallback[0].Severity != row.ListSignalSeverity || fallback[0].Reason != reason {
+			t.Fatalf("want %q: row=%+v registry=%+v fallback=%+v", reason, row, signals, fallback)
+		}
 	}
 }
 
@@ -518,8 +511,8 @@ func TestServiceSelectorEvidenceSeparatesNoMatchFromNoReadyEndpoints(t *testing.
 			return value
 		}(),
 	} {
-		if got := detectServiceConnectivitySignals(time.Now(), "apps", candidate); len(got) != 0 {
-			t.Fatalf("%s emitted connectivity signal: %+v", name, got)
+		if got := detectServiceConnectivitySignals(time.Now(), "apps", candidate); len(got) != 1 || got[0].SignalType != "service_no_ready_endpoints" || strings.Contains(got[0].ActualData, "Pods") {
+			t.Fatalf("%s should report only the independently observed empty endpoints: %+v", name, got)
 		}
 	}
 }
@@ -967,7 +960,7 @@ func TestSummarizeDashboardSignalsFiltersByAutoResourceTags(t *testing.T) {
 	}
 }
 
-func TestSummarizeDashboardSignalsCombinesFiltersAndNarrowsChips(t *testing.T) {
+func TestSummarizeDashboardSignalsCombinedOptionsRespectOtherDimensions(t *testing.T) {
 	summary := summarizeDashboardSignals([]ClusterDashboardSignal{
 		dashboardSignalItem("abnormal_job", "Job", "team-a", "api-migrate", "high", 95, "Job failed recently.", "high", "jobs"),
 		dashboardSignalItem("empty_secret", "Secret", "team-a", "empty-secret", "low", 35, "Secret has no data keys.", "high", "secrets"),
@@ -986,10 +979,67 @@ func TestSummarizeDashboardSignalsCombinesFiltersAndNarrowsChips(t *testing.T) {
 		t.Fatalf("expected high severity count to narrow to the combined match: %+v", summary.Filters)
 	}
 	if !dashboardSignalFilterExists(summary.Filters, "kind:Job", "Job", 1) {
-		t.Fatalf("expected Job kind count to narrow to the combined match: %+v", summary.Filters)
+		t.Fatalf("expected only the high Job in the option count: %+v", summary.Filters)
 	}
-	if dashboardSignalFilterExists(summary.Filters, "kind:Service", "Service", 1) {
-		t.Fatalf("did not expect nonmatching Service filter in narrowed filters: %+v", summary.Filters)
+	if dashboardSignalFilterExists(summary.Filters, "kind:Service", "Service", 1) || !dashboardSignalFilterExists(summary.Filters, "medium", "Medium severity", 1) {
+		t.Fatalf("expected no Service candidate but a medium Job alternative: %+v", summary.Filters)
+	}
+}
+
+func TestSummarizeDashboardSignalsContextualNamespaceCandidates(t *testing.T) {
+	signals := []ClusterDashboardSignal{
+		{Kind: "HelmRelease", Name: "sync-one", Namespace: "west", Severity: "high"},
+		{Kind: "HelmRelease", Name: "sync-two", Namespace: "east", Severity: "high", Acknowledged: true},
+		{Kind: "HelmRelease", Name: "other", Namespace: "hidden", Severity: "high"},
+		{Kind: "HelmRelease", Name: "sync-low", Namespace: "south", Severity: "low"},
+	}
+	// Fill the global top five with namespaces that do not match the kind.
+	for i := 0; i < 6; i++ {
+		signals = append(signals, ClusterDashboardSignal{Kind: "Job", Name: "sync-job", Namespace: fmt.Sprintf("aaa-%d", i), Severity: "high"})
+	}
+	opts := ClusterDashboardListOptions{SignalsCombined: true, SignalsFilter: "high,kind:HelmRelease", SignalsQuery: "SYNC", SignalsLimit: 1, SignalsOffset: 1, SignalsFavouriteNamespaces: []string{"west", "south"}, SignalsRecentNamespaces: []string{"east", "hidden"}, ResourceTags: ClusterDashboardResourceTagsOptions{Enabled: true, Context: "kind", InheritNamespaceTags: true, Definitions: []ClusterDashboardResourceTagDefinition{{ID: "tagged"}}, Assignments: map[string][]string{"kind/namespaces//west": {"tagged"}, "kind/namespaces//south": {"tagged"}}}}
+	got := summarizeDashboardSignals(signals, 1, opts)
+	if got.ItemsTotal != 2 || len(got.Items) != 1 || got.Total != len(signals) {
+		t.Fatalf("filtered page=%v total=%d global=%d", got.Items, got.ItemsTotal, got.Total)
+	}
+	if ids := dashboardSignalFilterIDsByCategory(got.Filters, "namespace"); !reflect.DeepEqual(ids, []string{"namespace:east", "namespace:west"}) {
+		t.Fatalf("namespace candidates: %v", ids)
+	}
+	for _, tc := range []struct {
+		id, label string
+		count     int
+	}{{"namespace_favourite:all", "All", 1}, {"namespace_recent:all", "All", 1}, {"namespace:south", "south", 0}, {"open", "Open", 1}, {"acknowledged", "Acknowledged", 1}, {"tag:tagged", "tagged", 1}} {
+		if !dashboardSignalFilterExists(got.Filters, tc.id, tc.label, tc.count) {
+			t.Errorf("missing contextual %s count %d", tc.id, tc.count)
+		}
+	}
+	opts.SignalsFilter += ",namespace:west,namespace:east"
+	opts.SignalsOffset = 0
+	opts.SignalsLimit = 10
+	got = summarizeDashboardSignals(signals, 1, opts)
+	if got.ItemsTotal != 2 || len(got.Items) != 2 || got.Items[0].Namespace == got.Items[1].Namespace {
+		t.Fatalf("OR page: %+v", got.Items)
+	}
+}
+
+func TestSummarizeDashboardSignalsCombinedDimensions(t *testing.T) {
+	signals := []ClusterDashboardSignal{
+		{Kind: "Pod", Name: "pod-a", Namespace: "a", SignalType: "restart", Severity: "high"},
+		{Kind: "Job", Name: "job-b", Namespace: "b", SignalType: "failed", Severity: "high"},
+		{Kind: "Job", Namespace: "a", SignalType: "failed", Severity: "low"},
+		{Kind: "Service", Namespace: "b", SignalType: "failed", Severity: "high"},
+		{Kind: "Pod", Namespace: "c", SignalType: "restart", Severity: "high"},
+		{Kind: "Job", Namespace: "b", SignalType: "other", Severity: "high"},
+	}
+	opts := ClusterDashboardListOptions{SignalsFilter: "kind:Pod,kind:Job,high,namespace:a,namespace:b,signal:restart,signal:failed", SignalsCombined: true, SignalsOffset: 1, SignalsLimit: 1}
+	got := summarizeDashboardSignals(signals, 1, opts)
+	if got.ItemsTotal != 2 || len(got.Items) != 1 || (got.Items[0].Name != "pod-a" && got.Items[0].Name != "job-b") || !dashboardSignalFilterExists(got.Filters, "high", "High severity", 2) {
+		t.Fatalf("unexpected filtered page or option count: %+v", got)
+	}
+	opts.SignalsCombined = false
+	got = summarizeDashboardSignals(signals, 1, opts)
+	if got.ItemsFilter != "kind:Pod" || got.ItemsTotal != 2 || got.Items[0].Kind != "Pod" {
+		t.Fatalf("single mode should apply only first filter: %+v", got)
 	}
 }
 

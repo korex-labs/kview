@@ -12,6 +12,7 @@ import ListSignalChip from "../../shared/ListSignalChip";
 import StatusChip from "../../shared/StatusChip";
 
 type PersistentVolume = {
+  uid?: string;
   name: string;
   phase?: string;
   capacity?: string;
@@ -28,6 +29,7 @@ type PersistentVolume = {
 };
 
 type Row = PersistentVolume & { id: string };
+const getBulkTarget = (row: Row) => ({ name: row.name, uid: row.uid ?? "" });
 
 const columns: GridColDef<Row>[] = [
   { field: "name", headerName: "Name", flex: 1, minWidth: 240 },
@@ -111,6 +113,7 @@ export default function PersistentVolumesTable({ token }: { token: string }) {
         fetchRevision: dataplaneRevisionFetcher(token, "persistentvolumes"),
         pollSec: defaultRevisionPollSec,
       }}
+      getBulkTarget={getBulkTarget}
       resourceKey="persistentvolumes"
       namespace={null}
       renderDrawer={({ selectedId, open, onClose }) => (

@@ -4,12 +4,12 @@ import "time"
 
 // projectTrendPoint never consults current state. A historical hour represents
 // its last observation, not a claim about the beginning of that hour.
-func projectTrendPoint(at, asOf time.Time, previous, point TrendPoint, present bool, retention time.Duration) TrendPoint {
+func projectTrendPoint(at, asOf time.Time, previous, point TrendPoint, present bool, retention, step time.Duration) TrendPoint {
 	empty := TrendPoint{At: at, Reason: "no-sample", Coverage: "unknown", ChangesCoverage: "unknown", Freshness: "unknown"}
 	if !at.Before(asOf) {
 		return empty
 	}
-	end := at.Add(time.Hour)
+	end := at.Add(step)
 	if end.After(asOf) {
 		end = asOf
 	}
@@ -19,6 +19,9 @@ func projectTrendPoint(at, asOf time.Time, previous, point TrendPoint, present b
 		}
 		if point.Coverage == "" {
 			point.Coverage = "unknown"
+		}
+		if point.ChangesCoverage == "unknown" && point.ConfirmedChanges+point.FirstSeen == 0 {
+			point.SeverityDelta = nil
 		}
 		decorateTrendPoint(&point, end)
 		return point
@@ -31,6 +34,7 @@ func projectTrendPoint(at, asOf time.Time, previous, point TrendPoint, present b
 	counts.Changes = 0
 	counts.FirstSeen = 0
 	p.FirstSeen = 0
+	p.SeverityDelta = nil
 	p.Counts = &counts
 	p.At = at
 	p.ConfirmedChanges = 0

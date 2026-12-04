@@ -1,17 +1,23 @@
 import React from "react";
 import {
   Box,
+  Chip,
   FormControl,
   InputAdornment,
   InputLabel,
   MenuItem,
+  ListItemIcon,
+  Menu,
   Select,
   TextField,
 } from "@mui/material";
+import ChecklistOutlinedIcon from "@mui/icons-material/ChecklistOutlined";
+import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
+import { getActionPresentation, actionPresentationIcon } from "../../utils/actionPresentation";
 import CloseIcon from "@mui/icons-material/Close";
 import LocalOfferOutlinedIcon from "@mui/icons-material/LocalOfferOutlined";
 import SearchOutlinedIcon from "@mui/icons-material/SearchOutlined";
-import { AppIconButton } from "./AppActions";
+import { AppButton, AppIconButton } from "./AppActions";
 import { GridToolbarContainer } from "@mui/x-data-grid";
 import type { QuickFilter } from "../../utils/listFilters";
 import { refreshOptions } from "../../utils/listFilters";
@@ -32,6 +38,7 @@ function quickFilterChipSx(filter: QuickFilter, selected: boolean) {
 }
 
 export type ResourceTableToolbarProps = {
+  bulk?: { active: boolean; count: number; onToggle: () => void; actions: { action: string; operation: string; label: string }[]; onReview: (operation: string) => void };
   filterLabel: string;
   filter: string;
   onFilterChange: (value: string) => void;
@@ -56,6 +63,7 @@ export type ResourceTableToolbarProps = {
 };
 
 export default function ResourceTableToolbar({
+  bulk,
   filterLabel,
   filter,
   onFilterChange,
@@ -78,6 +86,9 @@ export default function ResourceTableToolbar({
   disabled = false,
   showRefresh = true,
 }: ResourceTableToolbarProps) {
+  const [anchor, setAnchor] = React.useState<HTMLElement | null>(null);
+  const menuId = React.useId();
+  React.useEffect(() => { if (!bulk?.active || !bulk.count) setAnchor(null); }, [bulk?.active, bulk?.count]);
   return (
     <GridToolbarContainer sx={{ display: "flex", flexDirection: "column", gap: 1, p: 1 }}>
       <Box sx={{ display: "flex", gap: 1, alignItems: "center", flexWrap: "wrap", width: "100%", minWidth: 0 }}>
@@ -138,7 +149,23 @@ export default function ResourceTableToolbar({
             modifiedTooltip="The current table differs from the selected saved view. Save to update it or reselect the view to restore it."
           />
         ) : null}
-        <Box sx={{ flexGrow: 1 }} />
+        {bulk && <Box role="group" aria-label="Row selection" sx={{ ml: "auto", display: "inline-flex", alignItems: "center", gap: 0.5 }}>
+          {bulk.active && <Chip size="small" variant="outlined" aria-live="polite" label={`${bulk.count} / 50 selected`} />}
+          {bulk.active && <AppButton tooltip="Choose an action for selected rows" endIcon={<ArrowDropDownIcon />} disabled={!bulk.count} aria-haspopup="menu" aria-expanded={!!anchor} aria-controls={anchor ? menuId : undefined} onClick={e => setAnchor(e.currentTarget)}>
+            Actions
+          </AppButton>}
+          {bulk.active && !!bulk.count && <Menu id={menuId} anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
+            {bulk.actions.map(a => <MenuItem key={a.operation} sx={a.operation === "delete" ? { color: "error.main" } : undefined}
+              onClick={() => { setAnchor(null); bulk.onReview(a.operation); }}>
+                <ListItemIcon sx={{ color: "inherit" }}>{actionPresentationIcon(getActionPresentation(a.operation === "resume" ? "cronjob.resume" : a.action)?.icon)}</ListItemIcon>
+                {a.label}
+              </MenuItem>)}
+          </Menu>}
+          <AppIconButton tooltip={bulk.active ? "Exit selection mode" : "Select rows for bulk actions"}
+            label={bulk.active ? "Cancel selection" : "Select"} aria-pressed={bulk.active} onClick={bulk.onToggle}>
+            {bulk.active ? <CloseIcon fontSize="small" /> : <ChecklistOutlinedIcon fontSize="small" />}
+          </AppIconButton>
+        </Box>}
       </Box>
       {quickFilters.length > 0 && (
         <Box sx={actionRowSx}>

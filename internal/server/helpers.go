@@ -97,7 +97,7 @@ func warmPodMetricsAsync(s *Server, clusterName, namespace string) {
 
 // warmNodeMetricsAsync is the cluster-scoped counterpart to warmPodMetricsAsync.
 func warmNodeMetricsAsync(s *Server, clusterName string) {
-	if s == nil || s.dp == nil {
+	if s == nil || s.dp == nil || s.dp.SnapshotHydrating(clusterName) {
 		return
 	}
 	if !s.dp.EffectivePolicy(clusterName).Metrics.Enabled {

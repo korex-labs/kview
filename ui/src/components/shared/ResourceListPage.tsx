@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   Box,
   Chip,
+  Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
@@ -20,8 +21,10 @@ import {
   gridPaginatedVisibleSortedGridRowIdsSelector,
   gridVisibleColumnDefinitionsSelector,
   useGridApiRef,
+  useGridApiContext,
+  useGridSelector,
 } from "@mui/x-data-grid";
-import useListQuery, { type ListFetchReason } from "../../utils/useListQuery";
+import useListQuery, { type ListFetchReason, type LiveProjectionPoll } from "../../utils/useListQuery";
 import { defaultRevisionPollSec } from "../../utils/dataplaneRevisionPoll";
 import useEmptyListAccessCheck from "../../utils/useEmptyListAccessCheck";
 import useListFilters from "../../utils/useListFilters";
@@ -29,6 +32,7 @@ import { getResourceIcon, getResourceLabel, getResourceViewPolicy, listResourceA
 import type { ListResourceKey } from "../../utils/k8sResources";
 import type { DataplaneListMeta, ResourceListFetchResult } from "../../types/api";
 import ListStateOverlay from "./ListStateOverlay";
+import BulkActionsDialog, { bulkActionsFor, type BulkTarget } from "../mutations/BulkActionsDialog";
 import ResourceTableToolbar, { type ResourceTableToolbarProps } from "./ResourceTableToolbar";
 import DataplaneListMetaStrip from "./DataplaneListMetaStrip";
 import { useActiveContext } from "../../activeContext";
@@ -72,6 +76,23 @@ import {
   type ResourceMemoryTarget,
 } from "../../resourceMemory";
 import { DialogActionButton } from "./AppActions";
+
+const bulkLimit = 50;
+
+function BulkPageCheckbox({ eligible, selected, toggle }: {
+  eligible: Map<string, BulkTarget>; selected: Map<string, BulkTarget>; toggle: (ids: string[]) => void;
+}) {
+  const api = useGridApiContext();
+  const page = useGridSelector(api, gridPaginatedVisibleSortedGridRowIdsSelector);
+  const ids = page.map(String).filter(id => eligible.has(id));
+  const count = ids.filter(id => selected.has(id)).length;
+  const all = ids.length > 0 && count === ids.length;
+  const overLimit = !all && selected.size + ids.length - count > bulkLimit;
+  return <Checkbox size="small" title={overLimit ? "Selecting this page would exceed the 50-resource limit" : undefined} checked={all} indeterminate={count > 0 && !all}
+    disabled={!ids.length || overLimit}
+    slotProps={{ input: { "aria-label": "Select eligible rows on this page" } }}
+    onChange={() => toggle(ids)} />;
+}
 
 const defaultDataplaneRefreshSec = 0;
 const columnWidthsStoragePrefix = "kview:list:columnWidths:v1";
@@ -264,6 +285,7 @@ export type ResourceListPageProps<TRow extends { id: string }> = {
   token: string;
   /** Exact resource identities must not share aggregate column preferences. */
   columnPreferencesKey?: string;
+  getBulkTarget?: (row: TRow) => BulkTarget;
   isRowActionable?: (row: TRow) => boolean;
   disableResourceNotes?: boolean;
   title?: React.ReactNode;
@@ -314,6 +336,7 @@ export type ResourceListPageProps<TRow extends { id: string }> = {
   };
   /** Full dataplane-backed refetch cadence while toolbar refresh remains Off. Default 0: revision changes drive refetches. */
   dataplaneRefreshSec?: number;
+  liveProjectionPoll?: LiveProjectionPoll<TRow>;
   externalRevision?: string;
   suspendPolling?: boolean;
   onSnapshotRevision?: (revision?: string) => void;
@@ -328,6 +351,7 @@ export default function ResourceListPage<TRow extends { id: string }>({
   token,
   columnPreferencesKey,
   isRowActionable,
+  getBulkTarget,
   disableResourceNotes = false,
   title,
   columns,
@@ -356,6 +380,7 @@ export default function ResourceListPage<TRow extends { id: string }>({
   skipEmptyAccessCheck = false,
   dataplaneRevisionPoll,
   dataplaneRefreshSec,
+  liveProjectionPoll,
   externalRevision,
   suspendPolling,
   onSnapshotRevision,
@@ -586,6 +611,7 @@ export default function ResourceListPage<TRow extends { id: string }>({
     enabled,
     externalRevision,
     suspendPolling,
+    liveProjectionPoll,
     abortWhenHidden: suspendPolling,
     queryKey: [token, activeContext, namespace ?? "", effectiveResourceLabel, fetchRows],
     refreshSec,
@@ -657,6 +683,49 @@ export default function ResourceListPage<TRow extends { id: string }>({
       diagnosticsLabel,
     });
 
+  const bulkAvailable = Boolean(getBulkTarget && activeContext && token && enabled && !offline && bulkActionsFor(resourceKey).length);
+  const bulkScope = JSON.stringify([token, activeContext, resourceKey, namespace, filter]);
+  const [bulk, setBulk] = useState<{ scope: string; selected: Map<string, BulkTarget>; reviewing: string | null; submitted?: boolean } | null>(null);
+  const selecting = bulk !== null;
+  const eligible = useMemo(() => {
+    const targets = new Map<string, BulkTarget>();
+    if (!selecting || !getBulkTarget) return targets;
+    for (const row of filteredRows) {
+      const target = getBulkTarget(row);
+      if (target.uid && target.uid.trim() === target.uid && target.name && (namespace ? target.namespace === namespace : !target.namespace)
+        && (!isRowActionable || isRowActionable(row))) targets.set(row.id, target);
+    }
+    return targets;
+  }, [selecting, filteredRows, getBulkTarget, namespace, isRowActionable]);
+  // Invalidate the whole operation rather than silently shrinking or retargeting a batch.
+  const bulkActive = !!bulk && bulkAvailable && bulk.scope === bulkScope && (bulk.submitted || [...bulk.selected].every(([id, pinned]) => {
+    const current = eligible.get(id);
+    return !!current && current.uid === pinned.uid && current.name === pinned.name && current.namespace === pinned.namespace;
+  }));
+  useEffect(() => { if (!bulkActive) setBulk(null); }, [bulkActive]);
+  const pinnedTargets = useMemo(() => Array.from(bulk?.selected.values() ?? []), [bulk?.selected]);
+  const toggleBulkRows = (ids: string[]) => setBulk(prev => {
+    if (!prev || !bulkActive || prev.reviewing) return prev;
+    const selected = new Map(prev.selected);
+    if (ids.every(id => selected.has(id))) ids.forEach(id => selected.delete(id));
+    else for (const id of ids) {
+      const target = eligible.get(id);
+      if (!target) return prev;
+      selected.set(id, target);
+    }
+    return selected.size <= bulkLimit ? { ...prev, selected } : prev;
+  });
+  const bulkColumn: GridColDef<TRow> = {
+    field: "__bulk", headerName: "Select", width: 58, sortable: false, filterable: false, hideable: false,
+    disableColumnMenu: true, resizable: false,
+    renderHeader: () => bulk && <BulkPageCheckbox eligible={eligible} selected={bulk.selected} toggle={toggleBulkRows} />,
+    renderCell: ({ row, tabIndex }) => <Checkbox size="small" tabIndex={tabIndex} checked={!!bulk?.selected.has(row.id)}
+      disabled={!eligible.has(row.id) || (bulk?.selected.size === bulkLimit && !bulk.selected.has(row.id))}
+      slotProps={{ input: { "aria-label": `Select ${row.id}` } }}
+      onKeyDown={event => { if (event.key === " ") event.stopPropagation(); }}
+      onClick={event => event.stopPropagation()} onChange={() => toggleBulkRows([row.id])} />,
+  };
+
   useEffect(() => {
     if (!filterIntent) return;
     setFilter(filterIntent.value);
@@ -698,27 +767,27 @@ export default function ResourceListPage<TRow extends { id: string }>({
   }, [diagnosticsLabel, filteredRows.length, quickFilters.length, rows.length]);
 
   const handleRowDoubleClick = useCallback((row: TRow) => {
-    if (isRowActionable && !isRowActionable(row)) return;
+    if (bulkActive || (isRowActionable && !isRowActionable(row))) return;
     keepFilterFocusRef.current = false;
     setSelectionModel(singleRowSelectionModel(row.id));
     setDrawerSelectedId(row.id);
     setDrawerOpen(true);
-  }, [isRowActionable]);
+  }, [bulkActive, isRowActionable]);
 
   const handleOpenRowId = useCallback((rowId: string) => {
     const row = rows.find((item) => item.id === rowId);
-    if (!row || (isRowActionable && !isRowActionable(row))) return false;
+    if (bulkActive || !row || (isRowActionable && !isRowActionable(row))) return false;
     keepFilterFocusRef.current = false;
     setSelectionModel(singleRowSelectionModel(rowId));
     setDrawerSelectedId(rowId);
     setDrawerOpen(true);
     return true;
-  }, [isRowActionable, rows]);
+  }, [bulkActive, isRowActionable, rows]);
 
   const focusGridCell = useCallback((rowId: string, field: string) => {
     if (!rowId || !field) return false;
     const target = rows.find((row) => row.id === rowId);
-    if (!isRowActionable || (target && isRowActionable(target))) {
+    if (!bulkActive && (!isRowActionable || (target && isRowActionable(target)))) {
       setSelectionModel(singleRowSelectionModel(rowId));
     }
     apiRef.current?.setCellFocus(rowId, field);
@@ -732,7 +801,7 @@ export default function ResourceListPage<TRow extends { id: string }>({
     };
     requestKeyboardFocus({ id: "resource-table.cell", focus: focusCell });
     return true;
-  }, [apiRef, isRowActionable, requestKeyboardFocus, rows]);
+  }, [apiRef, bulkActive, isRowActionable, requestKeyboardFocus, rows]);
 
   const handleOpenSelectedRow = useCallback(() => {
     const focusedId = apiRef.current?.state?.focus?.cell?.id;
@@ -1038,13 +1107,14 @@ export default function ResourceListPage<TRow extends { id: string }>({
       >
         <DataGrid<TRow>
           rows={filteredRows}
-          columns={gridColumns}
+          columns={bulkActive ? [bulkColumn, ...gridColumns] : gridColumns}
           apiRef={apiRef}
           density="compact"
           // MUI v9 paints native bars on these separate axis owners, not the virtual scroller.
           classes={{ scrollbar: "kview-native-scrollbar" }}
           loading={loading && rows.length === 0}
           sx={{ flex: 1, minHeight: 0, width: "100%" }}
+          rowSelection={!bulkActive}
           disableMultipleRowSelection
           isRowSelectable={isRowActionable ? (params) => isRowActionable(params.row) : undefined}
           hideFooterSelectedRowCount
@@ -1079,7 +1149,13 @@ export default function ResourceListPage<TRow extends { id: string }>({
           }}
           slotProps={{
             toolbar: {
-      filterLabel: effectiveFilterLabel,
+              bulk: bulkAvailable ? {
+                active: bulkActive, count: bulkActive ? bulk.selected.size : 0,
+                onToggle: () => setBulk(bulkActive ? null : { scope: bulkScope, selected: new Map(), reviewing: null }),
+                actions: bulkActionsFor(resourceKey),
+                onReview: operation => setBulk(prev => prev?.selected.size ? { ...prev, reviewing: operation } : prev),
+              } : undefined,
+              filterLabel: effectiveFilterLabel,
               filter,
               onFilterChange: (value: string) => {
                 keepFilterFocusRef.current = true;
@@ -1142,6 +1218,8 @@ export default function ResourceListPage<TRow extends { id: string }>({
         ) : null}
       </Box>
 
+      {bulkActive && bulk.reviewing && <BulkActionsDialog operation={bulk.reviewing} resource={resourceKey} context={activeContext} token={token}
+        targets={pinnedTargets} onStart={() => setBulk(prev => prev && { ...prev, submitted: true })} onClose={() => setBulk(prev => prev && !prev.submitted ? { ...prev, reviewing: null } : null)} onComplete={refetch} />}
       {renderDrawer({
         selectedId: drawerOpen ? drawerSelectedId : null,
         selectedRow: drawerOpen && drawerSelectedId

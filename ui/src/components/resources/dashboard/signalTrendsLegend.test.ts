@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { formatTrendLegendValue, trendLegendColorIndex, trendLegendStats } from "./signalTrendsLegend";
+import { formatTrendLegendValue, trendColorSlots, trendPalette, trendLegendStats } from "./signalTrendsLegend";
 import type { ChartLine } from "./signalTrends";
 
 function line(values: Array<number | null>, metric: ChartLine["metric"] = "high"): ChartLine {
@@ -23,8 +23,13 @@ it("formats unknown distinctly from zero and bounds fractional averages", () => 
   expect(formatTrendLegendValue(0)).toBe("0");
   expect(formatTrendLegendValue(1 / 3)).toBe((0.33).toLocaleString());
 });
-it("assigns colors by identity rather than rank or visible peers", () => {
-  const keys = ["alpha", "beta", '["worker","uid"]'];
-  const before = new Map(keys.map(key => [key, trendLegendColorIndex(key, 10)]));
-  for (const key of keys.reverse()) expect(trendLegendColorIndex(key, 10)).toBe(before.get(key));
+it.each(["light", "dark"] as const)("keeps visible series distinct and stable in %s mode", mode => {
+  const keys = Array.from({ length: 20 }, (_, i) => `worker-${i}`);
+  const slots = trendColorSlots(keys, new Map());
+  const colors = [...slots.values()].map(slot => trendPalette[mode][slot]);
+  expect(new Set(colors).size).toBe(20);
+  expect(trendColorSlots([...keys].reverse(), slots)).toBe(slots);
+  const updated = trendColorSlots(["new", ...keys.slice(1)], slots);
+  expect(updated.get("new")).toBe(slots.get(keys[0]));
+  for (const key of keys.slice(1)) expect(updated.get(key)).toBe(slots.get(key));
 });

@@ -149,7 +149,11 @@ func (m *manager) JobsSnapshot(ctx context.Context, clusterName, namespace strin
 func (m *manager) CronJobsSnapshot(ctx context.Context, clusterName, namespace string) (CronJobsSnapshot, error) {
 	planeAny, _ := m.PlaneForCluster(ctx, clusterName)
 	plane := planeAny.(*clusterPlane)
-	return plane.CronJobsSnapshot(ctx, m.scheduler, m.clients, namespace, WorkPriorityCritical)
+	snap, err := plane.CronJobsSnapshot(ctx, m.scheduler, m.clients, namespace, WorkPriorityCritical)
+	if err == nil {
+		snap = plane.withScheduleBlocks(namespace, snap)
+	}
+	return snap, err
 }
 
 func (m *manager) HPAsSnapshot(ctx context.Context, clusterName, namespace string) (HPAsSnapshot, error) {

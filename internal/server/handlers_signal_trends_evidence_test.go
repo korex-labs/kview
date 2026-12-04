@@ -36,7 +36,7 @@ func (s *evidenceHTTPSource) HistoryPublicationBatch(_ context.Context, event lo
 }
 func TestTrendsHTTPDurableEvidence(t *testing.T) {
 	source := &evidenceHTTPSource{}
-	c, err := localhistory.StartManaged(context.Background(), localhistory.Config{Enabled: true, SignalHistory: true, SignalEpoch: "http-epoch", QueryContext: "synthetic-a", Directory: filepath.Join(t.TempDir(), "history"), RetentionDays: 30}, source)
+	c, err := localhistory.StartManaged(context.Background(), localhistory.Config{Enabled: true, SignalEpoch: "http-epoch", QueryContext: "synthetic-a", Directory: filepath.Join(t.TempDir(), "history"), RetentionDays: 30}, source)
 	if err != nil {
 		t.Fatal(err)
 	}

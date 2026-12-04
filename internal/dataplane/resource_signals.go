@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/korex-labs/kview/v5/internal/kube/dto"
+	"github.com/korex-labs/kview/v5/internal/kube/resource/horizontalpodautoscalers"
 )
 
 // ResourceSignalsScope identifies whether the resource lives at namespace or
@@ -269,21 +270,15 @@ func fallbackNamespaceSignals(_ time.Time, namespace, kind, name string, plane *
 	case "HorizontalPodAutoscaler":
 		snap, _ := peekNamespacedSnapshot(&plane.hpaStore, namespace)
 		for _, item := range snap.Items {
-			if item.Name == name && item.NeedsAttention {
-				reason := "HorizontalPodAutoscaler needs attention."
-				if len(item.AttentionReasons) > 0 {
-					reason = strings.Join(item.AttentionReasons, "; ")
-				}
-				severity, score := hpaSignalSeverityAndScore(item)
-				return []dto.NamespaceInsightSignalDTO{fallbackSignal(kind, namespace, name, severity, score, reason)}
+			if item.Name != name {
+				continue
 			}
-		}
-	case "Service":
-		snap, _ := peekNamespacedSnapshot(&plane.svcsStore, namespace)
-		for _, item := range EnrichServiceListItemsForAPI(snap.Items) {
-			if item.Name == name && item.NeedsAttention {
-				return []dto.NamespaceInsightSignalDTO{fallbackSignal(kind, namespace, name, "medium", 62, "Service routing needs attention.")}
+			hpa := horizontalpodautoscalers.WithScalingHealth(item)
+			if hpa.NeedsAttention {
+				reason := strings.Join(hpa.AttentionReasons, "; ")
+				return []dto.NamespaceInsightSignalDTO{fallbackSignal(kind, namespace, name, hpaAttentionSeverity, hpaAttentionScore, reason)}
 			}
+			break
 		}
 	case "Ingress":
 		snap, _ := peekNamespacedSnapshot(&plane.ingStore, namespace)

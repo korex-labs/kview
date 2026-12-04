@@ -41,6 +41,7 @@ func mapPersistentVolume(pv corev1.PersistentVolume, now time.Time) dto.Persiste
 	return dto.PersistentVolumeDTO{
 		ResourceRelationshipCarrier: carrier,
 		Name:                        pv.Name,
+		UID:                         string(pv.UID),
 		Labels:                      pv.Labels,
 		Annotations:                 pv.Annotations,
 		Phase:                       string(pv.Status.Phase),

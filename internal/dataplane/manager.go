@@ -202,6 +202,8 @@ type DataPlaneManager interface {
 	// MetricsCapability reports whether metrics.k8s.io is installed and list-allowed for the cluster.
 	MetricsCapability(ctx context.Context, clusterName string) MetricsCapability
 
+	// SnapshotHydrating peeks at startup restoration without activating a plane.
+	SnapshotHydrating(clusterName string) bool
 	// EnsureObservers makes sure observers are running for the given cluster.
 	EnsureObservers(ctx context.Context, clusterName string)
 	// WarmClusterBackground performs one low-priority background pass for a cluster.
@@ -685,6 +687,14 @@ func (m *manager) PlaneForCluster(_ context.Context, clusterName string) (Cluste
 	return p, nil
 }
 
+func (m *manager) SnapshotHydrating(clusterName string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	p := m.planes[clusterName]
+	// Include the short reservation before the first pass has been queued.
+	return m.planeInit[clusterName] != nil || (p != nil && p.persistHydrating.Load())
+}
+
 func (m *manager) WarmClusterBackground(ctx context.Context, clusterName string) error {
 	if strings.TrimSpace(clusterName) == "" || m.clients == nil {
 		return nil
@@ -707,12 +717,15 @@ func (m *manager) WarmClusterBackground(ctx context.Context, clusterName string)
 		}
 	}
 	ctx = ContextWithWorkSourceIfUnset(ctx, WorkSourceAllContexts)
-	m.EnsureObservers(ctx, clusterName)
 	planeAny, err := m.PlaneForCluster(ctx, clusterName)
 	if err != nil {
 		return err
 	}
 	plane := planeAny.(*clusterPlane)
+	if m.SnapshotHydrating(clusterName) {
+		return nil
+	}
+	m.EnsureObservers(ctx, clusterName)
 
 	nsSnap, err := plane.NamespacesSnapshot(ctx, m.scheduler, m.clients, WorkPriorityLow)
 	if policy.Observers.Enabled && policy.Observers.NodesEnabled {

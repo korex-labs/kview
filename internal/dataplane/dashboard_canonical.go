@@ -38,12 +38,24 @@ type canonicalDashboardProjection struct {
 }
 
 func (projection canonicalDashboardProjection) dashboardSummary(limit int, opts ClusterDashboardListOptions) ClusterDashboardSignalsPanel {
-	signals := newDashboardSignalStore()
-	signals.Add(projection.items...)
-	panel := signals.Summary(limit, opts)
+	opts.signalNodeKey = projection.signalNodeKey
+	// The panel needs ordered items, not the per-resource drilldown index.
+	// summarizeDashboardSignals copies non-empty input before sorting.
+	panel := summarizeDashboardSignals(projection.items, limit, opts)
 	panel.Suppressed = projection.suppression
 	panel.SuppressedItems = suppressionProjectionSample(projection.suppressed)
 	return panel
+}
+
+func (projection canonicalDashboardProjection) signalNodeKey(s ClusterDashboardSignal) string {
+	kind, name := signalIdentityKind(s), signalIdentityName(s)
+	if kind == "Node" {
+		return projection.nodes[name]
+	}
+	if kind != "Pod" || s.Scope == "cluster" {
+		return ""
+	}
+	return projection.nodes[projection.placement[canonicalKey(s.Namespace, kind, name)]]
 }
 
 func canonicalKey(parts ...string) string { b, _ := json.Marshal(parts); return string(b) }
@@ -64,8 +76,9 @@ type canonicalSourceEvidence struct {
 // Transition confidence follows consulted sources, never unrelated caches or
 // node placement. Active population continues to use the Dashboard unchanged.
 var canonicalDependencyKinds = map[string]string{
-	"podSelectorEvidence": "PodSelectorEvidence",
-	"pods":                "Pod", "deps": "Deployment", "ds": "DaemonSet", "sts": "StatefulSet", "rs": "ReplicaSet", "jobs": "Job", "cjs": "CronJob", "hpas": "HorizontalPodAutoscaler", "svcs": "Service", "ings": "Ingress", "pvcs": "PersistentVolumeClaim", "pvs": "PersistentVolume", "cms": "ConfigMap", "secs": "Secret", "sas": "ServiceAccount", "roles": "Role", "roleBindings": "RoleBinding", "helm": "HelmRelease", "quotas": "ResourceQuota", "podMetrics": "PodMetrics",
+	"scheduleCronJob": "ScheduleCronJob", "scheduleJob": "ScheduleJob",
+	"podSelectorEvidence": "PodSelectorEvidence", "endpointEvidence": "EndpointEvidence", "backendEvidence": "BackendEvidence", "portEvidence": "PortEvidence",
+	"pods": "Pod", "deps": "Deployment", "ds": "DaemonSet", "sts": "StatefulSet", "rs": "ReplicaSet", "jobs": "Job", "cjs": "CronJob", "hpas": "HorizontalPodAutoscaler", "svcs": "Service", "ings": "Ingress", "pvcs": "PersistentVolumeClaim", "pvs": "PersistentVolume", "cms": "ConfigMap", "secs": "Secret", "sas": "ServiceAccount", "roles": "Role", "roleBindings": "RoleBinding", "helm": "HelmRelease", "quotas": "ResourceQuota", "podMetrics": "PodMetrics",
 }
 
 func (projection canonicalDashboardProjection) domainEvidence(ns, rule string) canonicalSourceEvidence {
@@ -184,8 +197,12 @@ func canonicalSnapshotIdentity[I any](out *canonicalDashboardProjection, s Snaps
 			uid = ""
 		}
 		out.identities[key] = uid
-		if kind == "Node" && uid != "" {
-			out.nodes[n.String()] = localhistory.TrendNodeKey(n.String(), uid)
+		if kind == "Node" {
+			if uid == "" {
+				delete(out.nodes, n.String())
+			} else {
+				out.nodes[n.String()] = localhistory.TrendNodeKey(n.String(), uid)
+			}
 		}
 		if kind == "Pod" {
 			if f := v.FieldByName("Node"); f.IsValid() && f.Kind() == reflect.String {
@@ -206,6 +223,7 @@ func (m *manager) canonicalDashboardSignals(p *clusterPlane, _ NamespaceSnapshot
 	sort.Strings(names)
 	out := canonicalDashboardProjection{at: at, identities: map[string]string{}, nodes: map[string]string{}, placement: map[string]string{}, coverage: "complete"}
 	policy := m.EffectivePolicy(p.name)
+	p.policy = func() DataplanePolicy { return policy } // Use this policy snapshot on the private captured plane.
 	thresholds := signalThresholdsFromPolicy(policy)
 	out.namespaces = visibleNamespacesWithCachedDataplaneLists(p, names)
 	out.podScopes = names[:min(len(names), localhistory.PodObservationLimit)]
@@ -236,9 +254,24 @@ func (m *manager) canonicalDashboardSignals(p *clusterPlane, _ NamespaceSnapshot
 			canonicalSnapshotIdentity(&out, s.rs, s.rsOK, ns, "ReplicaSet")
 			canonicalSnapshotIdentity(&out, s.jobs, s.jobsOK, ns, "Job")
 			canonicalSnapshotIdentity(&out, s.cjs, s.cjsOK, ns, "CronJob")
+			out.sources[canonicalKey(ns, "ScheduleCronJob")] = scheduleSourceEvidence(out.sources[canonicalKey(ns, "CronJob")], s.cjs, s.cjsOK, at, s.scheduleEvidenceTTL.cronJobs)
+			out.sources[canonicalKey(ns, "ScheduleJob")] = scheduleSourceEvidence(out.sources[canonicalKey(ns, "Job")], s.jobs, s.jobsOK, at, s.scheduleEvidenceTTL.jobs)
 			canonicalSnapshotIdentity(&out, s.hpas, s.hpasOK, ns, "HorizontalPodAutoscaler")
 			canonicalSnapshotIdentity(&out, s.svcs, s.svcsOK, ns, "Service")
 			canonicalSnapshotIdentity(&out, s.ings, s.ingsOK, ns, "Ingress")
+			// Successful primary LISTs do not prove auxiliary endpoint, port or route observation.
+			connectivitySource := func(source, dest string, partial bool) {
+				e := out.sources[canonicalKey(ns, source)]
+				if partial {
+					e.known, e.priorComplete, e.status = false, false, "source-partial"
+				}
+				out.sources[canonicalKey(ns, dest)] = e
+			}
+			connectivitySource("Service", "EndpointEvidence", slices.ContainsFunc(s.svcs.Items, func(v dto.ServiceListItemDTO) bool {
+				return v.Type != "ExternalName" && v.EndpointCoverage != "complete"
+			}))
+			connectivitySource("Service", "PortEvidence", slices.ContainsFunc(s.svcs.Items, func(v dto.ServiceListItemDTO) bool { return !v.PortsObserved }))
+			connectivitySource("Ingress", "BackendEvidence", slices.ContainsFunc(s.ings.Items, func(v dto.IngressListItemDTO) bool { return !v.BackendsObserved }))
 			canonicalSnapshotIdentity(&out, s.pvcs, s.pvcsOK, ns, "PersistentVolumeClaim")
 			canonicalSnapshotIdentity(&out, s.pvs, s.pvsOK, "", "PersistentVolume")
 			canonicalSnapshotIdentity(&out, s.cms, s.cmsOK, ns, "ConfigMap")
@@ -402,12 +435,7 @@ func (projection canonicalDashboardProjection) historyBatch(name, epoch string) 
 		d := domain(ns, s.SignalType)
 		resource := canonicalKey(ns, signalIdentityKind(s), signalIdentityName(s))
 		uid := projection.identities[resource]
-		node := ""
-		if signalIdentityKind(s) == "Node" {
-			node = projection.nodes[signalIdentityName(s)]
-		} else {
-			node = projection.nodes[projection.placement[resource]]
-		}
+		node := projection.signalNodeKey(s)
 		if ns != "" && node == "" {
 			b.Diagnostics.Reasons["node-membership-unknown"]++
 		}

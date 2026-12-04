@@ -29,6 +29,9 @@ const RoleBindingDrawer = lazy(() => import("../resources/rolebindings/RoleBindi
 const ClusterRoleDrawer = lazy(() => import("../resources/clusterroles/ClusterRoleDrawer"));
 const ClusterRoleBindingDrawer = lazy(() => import("../resources/clusterrolebindings/ClusterRoleBindingDrawer"));
 const PersistentVolumeClaimDrawer = lazy(() => import("../resources/persistentvolumeclaims/PersistentVolumeClaimDrawer"));
+const BudgetDrawer = lazy(() => import("../resources/poddisruptionbudgets/BudgetDrawer"));
+const InspectionDrawer = lazy(() => import("../resources/inspection/InspectionDrawer"));
+const StorageDrawer = lazy(() => import("../resources/storage/StorageDrawer"));
 const PersistentVolumeDrawer = lazy(() => import("../resources/persistentvolumes/PersistentVolumeDrawer"));
 const CustomResourceDefinitionDrawer = lazy(() => import("../resources/customresourcedefinitions/CustomResourceDefinitionDrawer"));
 const CustomResourceDrawer = lazy(() => import("../resources/customresources/CustomResourceDrawer"));
@@ -39,7 +42,8 @@ const fixedDrawerResources = new Set([
   "namespaces", "nodes", "pods", "deployments", "daemonsets", "statefulsets", "replicasets", "jobs", "cronjobs",
   "services", "ingresses", "networkpolicies", "horizontalpodautoscalers", "resourcequotas", "limitranges", "configmaps",
   "secrets", "serviceaccounts", "roles", "rolebindings", "clusterroles", "clusterrolebindings", "persistentvolumeclaims",
-  "persistentvolumes", "customresourcedefinitions",
+  "apiservices", "validatingwebhookconfigurations", "mutatingwebhookconfigurations",
+  "persistentvolumes", "poddisruptionbudgets", "storageclasses", "volumeattachments", "customresourcedefinitions",
 ]);
 
 export function supportsResourceIdentityDrawer(identity: DrawerResourceIdentity): boolean {
@@ -98,6 +102,12 @@ export function ResourceIdentityDrawer({ token, identity, open = true, onClose, 
     case "clusterroles": drawer = <ClusterRoleDrawer {...common} clusterRoleName={name} />; break;
     case "clusterrolebindings": drawer = <ClusterRoleBindingDrawer {...common} clusterRoleBindingName={name} />; break;
     case "persistentvolumeclaims": drawer = <PersistentVolumeClaimDrawer {...common} namespace={namespace} persistentVolumeClaimName={name} />; break;
+    case "poddisruptionbudgets": drawer = <BudgetDrawer {...common} namespace={namespace} name={identity.name} uid={identity.uid} />; break;
+    case "apiservices":
+    case "validatingwebhookconfigurations":
+    case "mutatingwebhookconfigurations": drawer = <InspectionDrawer {...common} resource={identity.resource} name={identity.name} uid={identity.uid} />; break;
+    case "storageclasses":
+    case "volumeattachments": drawer = <StorageDrawer {...common} resource={identity.resource} name={identity.name} uid={identity.uid} />; break;
     case "persistentvolumes": drawer = <PersistentVolumeDrawer {...common} persistentVolumeName={name} />; break;
     case "customresourcedefinitions": drawer = <CustomResourceDefinitionDrawer {...common} crdName={name} />; break;
     default:

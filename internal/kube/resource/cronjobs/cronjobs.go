@@ -26,6 +26,19 @@ func ListCronJobs(ctx context.Context, c *cluster.Clients, namespace string) ([]
 	return MapCronJobs(cronJobs.Items, time.Now(), latestEvents), nil
 }
 
+// Forbid is a singleton concurrency policy. Refuse ambiguous or incomplete
+// status.active identity rather than falling back to labels or names alone.
+func forbiddenActiveJob(cj *batchv1.CronJob) (string, string) {
+	if cj.Spec.ConcurrencyPolicy != batchv1.ForbidConcurrent || (cj.Spec.Suspend != nil && *cj.Spec.Suspend) || cj.DeletionTimestamp != nil || len(cj.Status.Active) != 1 {
+		return "", ""
+	}
+	ref := cj.Status.Active[0]
+	if ref.Namespace == cj.Namespace && ref.Kind == "Job" && ref.APIVersion == "batch/v1" && ref.Name != "" {
+		return ref.Name, string(ref.UID)
+	}
+	return "", ""
+}
+
 // MapCronJobs projects resource status only; optional evidence is supplied explicitly.
 func MapCronJobs(items []batchv1.CronJob, now time.Time, latestEvents map[string]dto.EventBriefDTO) []dto.CronJobDTO {
 	out := make([]dto.CronJobDTO, 0, len(items))
@@ -48,7 +61,13 @@ func MapCronJobs(items []batchv1.CronJob, now time.Time, latestEvents map[string
 		carrier := relationships.Capture(&cj, relationships.CronJobDescriptor)
 		carrier = relationships.WithObjectReferences(carrier, relationships.PodSpecReferences(cj.Namespace, "spec.jobTemplate.spec.template.spec", cj.Spec.JobTemplate.Spec.Template.Spec))
 
+		activeName, activeUID := forbiddenActiveJob(&cj)
+		var zone string
+		if cj.Spec.TimeZone != nil {
+			zone = *cj.Spec.TimeZone
+		}
 		out = append(out, dto.CronJobDTO{
+			ActiveJobName: activeName, ActiveJobUID: activeUID, TimeZone: zone, StartingDeadlineSeconds: cj.Spec.StartingDeadlineSeconds, ResourceVersion: cj.ResourceVersion,
 			ResourceRelationshipCarrier: carrier,
 			UID:                         string(cj.UID),
 			Name:                        cj.Name,

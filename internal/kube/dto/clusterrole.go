@@ -3,6 +3,7 @@ package dto
 type ClusterRoleListItemDTO struct {
 	ResourceRelationshipCarrier `json:"-"`
 	Name                        string `json:"name"`
+	UID                         string `json:"uid,omitempty"`
 	RulesCount                  int    `json:"rulesCount"`
 	AgeSec                      int64  `json:"ageSec"`
 	PrivilegeBreadth            string `json:"privilegeBreadth,omitempty"`

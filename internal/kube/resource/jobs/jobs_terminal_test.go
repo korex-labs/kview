@@ -10,6 +10,32 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
+func TestJobFailedAttemptsLegacyRows(t *testing.T) {
+	for _, tc := range []struct{ data, want string }{{`{"status":"Failed","failed":2,"active":1}`, "Running"}, {`{"status":"Failed","failed":2}`, "Unknown"}, {`{"status":"Failed","failed":2,"successfulTerminal":true}`, "Complete"}, {`{"status":"Failed","failed":2,"failedTerminal":true}`, "Failed"}} {
+		var j dto.JobDTO
+		if err := json.Unmarshal([]byte(tc.data), &j); err != nil || j.Status != tc.want || j.Failed != 2 {
+			t.Fatal(j, err)
+		}
+	}
+}
+
+func TestJobFailedAttemptsAreNotTerminal(t *testing.T) {
+	for _, tc := range []struct {
+		active int32
+		cond   batchv1.JobConditionType
+		want   string
+	}{{1, "", "Running"}, {0, "", "Unknown"}, {1, batchv1.JobFailed, "Failed"}, {0, batchv1.JobComplete, "Complete"}} {
+		j := batchv1.Job{Status: batchv1.JobStatus{Active: tc.active, Failed: 2}}
+		if tc.cond != "" {
+			j.Status.Conditions = []batchv1.JobCondition{{Type: tc.cond, Status: corev1.ConditionTrue}}
+		}
+		row := MapJobs([]batchv1.Job{j}, time.Now())[0]
+		if row.Status != tc.want || JobStatus(&j) != tc.want || row.Failed != 2 {
+			t.Fatal(row)
+		}
+	}
+}
+
 func TestMapJobsSuccessfulTerminalRequiresObservedCondition(t *testing.T) {
 	one := int32(1)
 	for _, tc := range []struct {

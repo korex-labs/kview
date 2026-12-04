@@ -10,7 +10,7 @@ import (
 	"github.com/korex-labs/kview/v5/internal/kube"
 	"github.com/korex-labs/kview/v5/internal/kube/dto"
 	svcs "github.com/korex-labs/kview/v5/internal/kube/resource/services"
-	discoveryv1 "k8s.io/api/discovery/v1"
+	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -35,8 +35,9 @@ func GetIngressDetails(ctx context.Context, c *cluster.Clients, namespace, name 
 	}
 
 	className := ingressClassName(ing.Spec.IngressClassName, ing.Annotations)
-	if className == "" {
-		className = defaultIngressClassName(ctx, c)
+	classRef := ""
+	if ing.Spec.IngressClassName != nil {
+		classRef = *ing.Spec.IngressClassName
 	}
 
 	hosts := collectIngressHosts(ing)
@@ -52,6 +53,7 @@ func GetIngressDetails(ctx context.Context, c *cluster.Clients, namespace, name 
 		Name:             ing.Name,
 		Namespace:        ing.Namespace,
 		IngressClassName: className,
+		IngressClassRef:  classRef,
 		Addresses:        addresses,
 		Hosts:            hosts,
 		TLSCount:         int32(len(ing.Spec.TLS)),
@@ -191,21 +193,22 @@ func buildIngressWarnings(ctx context.Context, c *cluster.Clients, namespace str
 	if err != nil {
 		return dto.IngressWarningsDTO{}
 	}
-	serviceMap := map[string]struct{}{}
+	serviceMap := map[string]corev1.ServiceType{}
 	for _, s := range services.Items {
-		serviceMap[s.Name] = struct{}{}
+		serviceMap[s.Name] = s.Spec.Type
 	}
 
-	endpointSlicesByName := map[string][]discoveryv1.EndpointSlice{}
-	if slices, err := svcs.ListEndpointSlicesByService(ctx, c, namespace); err == nil {
-		endpointSlicesByName = slices
-	}
+	endpointSlicesByName, endpointErr := svcs.ListEndpointSlicesByService(ctx, c, namespace)
 
 	missing := []string{}
 	noReady := []string{}
 	for svcName := range backendSet {
-		if _, ok := serviceMap[svcName]; !ok {
+		serviceType, ok := serviceMap[svcName]
+		if !ok {
 			missing = append(missing, svcName)
+			continue
+		}
+		if endpointErr != nil || serviceType == corev1.ServiceTypeExternalName {
 			continue
 		}
 		ready, _ := svcs.EndpointSlicesCounts(endpointSlicesByName[svcName])

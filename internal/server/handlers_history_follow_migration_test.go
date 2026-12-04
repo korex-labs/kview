@@ -47,27 +47,14 @@ func TestHistorySettingsCurrentMutationOnly(t *testing.T) {
 	if !reflect.DeepEqual(before, s.historySettings) {
 		t.Fatal("rejected mutation persisted")
 	}
-	// The three policy values are optional: each sparse update preserves the rest.
-	for i, changes := range []map[string]any{{"enabled": true}, {"retentionDays": 90}, {"signalHistory": false}, {"reset": true}} {
-		changes["scope"] = "context"
-		changes["revision"] = i
-		changes["globalRevision"] = 0
-		raw, _ := json.Marshal(changes)
-		if w := historySettingsRequest(h, "POST", "test-context", string(raw)); w.Code != 200 {
-			t.Fatal(w.Code, w.Body.String())
+	// Released clients cannot opt in via a sparse or mixed-format POST, even
+	// with current revisions. Rejections at both scopes leave settings unchanged.
+	for _, scope := range []string{"context", "global"} {
+		for _, fields := range []string{`"enabled":true`, `"signalHistory":true`, `"enabled":true,"signalHistory":true`, `"enabled":false,"recordHistory":true`} {
+			w := historySettingsRequest(h, "POST", "test-context", `{"scope":"`+scope+`","globalRevision":0,"revision":0,`+fields+`}`)
+			if w.Code != 400 || !reflect.DeepEqual(before, s.historySettings) || len(s.historyCollectors) != 0 {
+				t.Fatal(scope, fields, w.Code)
+			}
 		}
-		p := s.historyPolicy("test-context")
-		if p.SignalHistory || p.SignalEpoch != "" || len(s.historyCollectors) != 0 {
-			t.Fatal("consent expanded", p)
-		}
-		if i < 3 && !p.Enabled {
-			t.Fatal("sparse edit lost enabled")
-		}
-		if (i == 1 || i == 2) && p.RetentionDays != 90 {
-			t.Fatal("sparse edit lost retention")
-		}
-	}
-	if len(s.historySettings.ContextOverrides) != 0 {
-		t.Fatal("reset retained overrides")
 	}
 }

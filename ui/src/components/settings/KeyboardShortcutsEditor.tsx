@@ -1,3 +1,4 @@
+import DenseSelectField from "../shared/DenseSelectField";
 import React, { useEffect, useMemo, useState } from "react";
 import { overflowOnlyTabsProps } from "../../theme/tabTokens";
 import AddIcon from "@mui/icons-material/Add";
@@ -227,9 +228,7 @@ export default function KeyboardShortcutsEditor({
   return (
     <Stack spacing={2}>
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "minmax(180px, 0.45fr) 1fr auto" }, gap: 1.5, alignItems: "start" }}>
-        <TextField
-          select
-          size="small"
+        <DenseSelectField
           label="Keyboard preset"
           value={draft.preset}
           onChange={(event) => setDraft((current) => ({ ...current, preset: event.target.value as KeyboardSettings["preset"] }))}
@@ -237,7 +236,7 @@ export default function KeyboardShortcutsEditor({
           {keymapPresets.map((preset) => (
             <MenuItem key={preset.id} value={preset.id}>{presetDisplayLabels[preset.id]}</MenuItem>
           ))}
-        </TextField>
+        </DenseSelectField>
         <TextField
           size="small"
           label="Search keyboard actions"

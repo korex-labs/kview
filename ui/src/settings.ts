@@ -1,3 +1,4 @@
+import { normalizeSignalFilters } from "./dashboardSignalFilters";
 import { isClusterScopedResource, type ListResourceKey } from "./utils/k8sResources";
 import { isSection, type AppStateV1 } from "./state";
 import { normalizeLogPreferences, type LogPreferences } from "./logPreferences";
@@ -1657,14 +1658,11 @@ function normalizeDynamicLinksSettings(input: unknown): DynamicLinksSettings {
 function normalizeSavedDashboardViewSnapshot(input: unknown): SavedDashboardViewSnapshot | null {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;
   const raw = input as Partial<SavedDashboardViewSnapshot>;
-  const signalFilter = typeof raw.signalFilter === "string" && raw.signalFilter.trim() ? raw.signalFilter.trim() : "top";
-  const signalFilters = Array.isArray(raw.signalFilters)
-    ? Array.from(new Set(raw.signalFilters.filter((item): item is string => typeof item === "string").map((item) => item.trim()).filter(Boolean))).slice(0, 12)
-    : [];
+  const signalFilters = normalizeSignalFilters(raw.signalFilters, raw.signalFilter);
   const signalsRowsPerPage = validNumber(raw.signalsRowsPerPage, 10, 100, 10);
   return {
-    signalFilter,
-    signalFilters: signalFilters.length ? signalFilters : [signalFilter],
+    signalFilter: signalFilters.join(","),
+    signalFilters,
     signalsQuery: typeof raw.signalsQuery === "string" ? raw.signalsQuery.trim().slice(0, 256) : "",
     signalsSort: typeof raw.signalsSort === "string" && raw.signalsSort.trim() ? raw.signalsSort.trim() : "priority",
     signalsRowsPerPage: [10, 25, 50, 100].includes(signalsRowsPerPage) ? signalsRowsPerPage : 10,
@@ -3514,6 +3512,12 @@ export const allListResourceKeys: ListResourceKey[] = [
   "clusterrolebindings",
   "persistentvolumeclaims",
   "persistentvolumes",
+  "poddisruptionbudgets",
+  "storageclasses",
+  "volumeattachments",
+  "apiservices",
+  "validatingwebhookconfigurations",
+  "mutatingwebhookconfigurations",
   "nodes",
   "namespaces",
   "customresourcedefinitions",

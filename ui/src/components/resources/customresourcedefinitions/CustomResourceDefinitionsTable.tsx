@@ -14,6 +14,7 @@ import { dataplaneRevisionFetcher, defaultRevisionPollSec } from "../../../utils
 import ListSignalChip from "../../shared/ListSignalChip";
 
 type CRDItem = {
+  uid?: string;
   name: string;
   group?: string;
   scope?: string;
@@ -28,6 +29,7 @@ type CRDItem = {
 };
 
 type Row = CRDItem & { id: string };
+const getBulkTarget = (row: Row) => ({ name: row.name, uid: row.uid ?? "" });
 
 const columns: GridColDef<Row>[] = [
   { field: "name", headerName: "Name", flex: 1, minWidth: 300 },
@@ -133,6 +135,7 @@ function DefinitionsContent({ token, namespace }: { token: string; namespace?: s
         pollSec: defaultRevisionPollSec,
       }}
       filterPredicate={filterPredicate}
+      getBulkTarget={getBulkTarget}
       resourceKey="customresourcedefinitions"
       namespace={null}
       renderDrawer={({ selectedId, open, onClose }) => (
