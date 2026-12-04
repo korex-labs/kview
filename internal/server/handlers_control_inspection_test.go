@@ -42,15 +42,21 @@ func TestControlInspectionWire(t *testing.T) {
 				}
 				switch r.URL.Path {
 				case path + "/sample":
-					fmt.Fprint(w, obj)
+					if _, err := fmt.Fprint(w, obj); err != nil {
+						t.Error(err)
+					}
 				case path:
 					if r.URL.Query().Get("limit") != "500" {
 						t.Error("unbounded list")
 					}
 					if r.URL.Query().Get("continue") == "more" {
-						fmt.Fprintf(w, `{"items":[%s]}`, obj)
+						if _, err := fmt.Fprintf(w, `{"items":[%s]}`, obj); err != nil {
+							t.Error(err)
+						}
 					} else {
-						fmt.Fprint(w, `{"metadata":{"continue":"more"},"items":[]}`)
+						if _, err := fmt.Fprint(w, `{"metadata":{"continue":"more"},"items":[]}`); err != nil {
+							t.Error(err)
+						}
 					}
 				default:
 					t.Errorf("unexpected path: %s", r.URL)
@@ -94,7 +100,9 @@ func TestControlInspectionIngressRef(t *testing.T) {
 					return
 				}
 				w.Header().Set("Content-Type", "application/json")
-				fmt.Fprintf(w, `{"apiVersion":"networking.k8s.io/v1","kind":"Ingress","metadata":{"name":"sample","namespace":"demo","annotations":{"kubernetes.io/ingress.class":"legacy"}},"spec":%s}`, tc.spec)
+				if _, err := fmt.Fprintf(w, `{"apiVersion":"networking.k8s.io/v1","kind":"Ingress","metadata":{"name":"sample","namespace":"demo","annotations":{"kubernetes.io/ingress.class":"legacy"}},"spec":%s}`, tc.spec); err != nil {
+					t.Error(err)
+				}
 			}))
 			defer upstream.Close()
 			rec := doReqWithHeader(t, inspectionTestRouter(t, upstream.URL), "GET", "/api/namespaces/demo/ingresses/sample", map[string]string{"X-Kview-Context": "test-context", "Authorization": "Bearer " + testToken}, nil)
@@ -117,14 +125,20 @@ func TestControlInspectionFailures(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/v1."):
-			fmt.Fprint(w, `{"metadata":{"name":"v1."},"spec":{"version":"v1"}}`)
+			if _, err := fmt.Fprint(w, `{"metadata":{"name":"v1."},"spec":{"version":"v1"}}`); err != nil {
+				t.Error(err)
+			}
 		case strings.HasSuffix(r.URL.Path, "/gone"):
 			w.WriteHeader(404)
 		case r.URL.Query().Get("continue") == "":
-			fmt.Fprint(w, `{"metadata":{"continue":"deny"},"items":[{"metadata":{"name":"partial"}}]}`)
+			if _, err := fmt.Fprint(w, `{"metadata":{"continue":"deny"},"items":[{"metadata":{"name":"partial"}}]}`); err != nil {
+				t.Error(err)
+			}
 		default:
 			w.WriteHeader(403)
-			fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","code":403,"message":"private-value"}`)
+			if _, err := fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","code":403,"message":"private-value"}`); err != nil {
+				t.Error(err)
+			}
 		}
 	}))
 	defer upstream.Close()

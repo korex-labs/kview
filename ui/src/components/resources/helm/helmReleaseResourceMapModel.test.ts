@@ -44,6 +44,8 @@ describe("Helm release resource map projection", () => {
     const unsupported = buildHelmReleaseResourceMap("backend", "apps", [
       { apiVersion: "policy/v1", kind: "PodDisruptionBudget", name: "api" },
     ]).nodes[1];
+    expect(unsupported.identity).toMatchObject({ resource: "poddisruptionbudgets", namespace: "apps" });
+    expect(unsupported.navigable).toBe(false);
     expect(canOpenHelmManifestIdentity([{ apiVersion: "policy/v1", kind: "PodDisruptionBudget", name: "api" }], "apps", unsupported.identity)).toBe(false);
   });
 

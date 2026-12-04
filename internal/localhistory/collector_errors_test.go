@@ -14,7 +14,11 @@ import (
 
 func TestCanonicalReducerReportsDomainByteGate(t *testing.T) {
 	store, _ := trendStore(t, 30)
-	defer store.Close()
+	defer func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	rows := make([]TrendSignal, 15000)
 	uid := strings.Repeat("u", 512)
 	for i := range rows {
@@ -51,7 +55,11 @@ func TestCollectorLogThrottleIsOperationAndReasonScoped(t *testing.T) {
 
 func TestCollectorRetainedGateLogAndRecovery(t *testing.T) {
 	store, _ := trendStore(t, 30)
-	defer store.Close()
+	defer func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	source := &publicationCollectorSource{namespaces: []string{"private-namespace"}, active: map[string]bool{"private-namespace": true}, revision: map[string]uint64{}}
 	var buf bytes.Buffer
 	c := &Collector{store: store, source: source, logger: slog.New(slog.NewJSONHandler(&buf, nil)), config: Config{Enabled: true, QueryContext: "private-context", SignalEpoch: "private-epoch"}}

@@ -116,7 +116,11 @@ func TestTrendRotationAppendShrinkAndReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer opened.Close()
+	defer func() {
+		if err := opened.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	checkRotatedHours(t, opened, "target", 4)
 	checkRotatedHours(t, opened, "unrelated", 0, 1, 2, 3)
 }

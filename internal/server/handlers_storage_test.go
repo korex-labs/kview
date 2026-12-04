@@ -63,26 +63,40 @@ func TestStorageRoutes(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/apis/storage.k8s.io/v1/storageclasses":
-			fmt.Fprintf(w, `{"kind":"StorageClassList","apiVersion":"storage.k8s.io/v1","items":[%s]}`, sc)
+			if _, err := fmt.Fprintf(w, `{"kind":"StorageClassList","apiVersion":"storage.k8s.io/v1","items":[%s]}`, sc); err != nil {
+				t.Error(err)
+			}
 		case "/apis/storage.k8s.io/v1/storageclasses/fast":
-			fmt.Fprint(w, sc)
+			if _, err := fmt.Fprint(w, sc); err != nil {
+				t.Error(err)
+			}
 		case "/apis/storage.k8s.io/v1/volumeattachments/attached":
-			fmt.Fprint(w, va)
+			if _, err := fmt.Fprint(w, va); err != nil {
+				t.Error(err)
+			}
 		case "/apis/storage.k8s.io/v1/volumeattachments":
 			if r.URL.Query().Get("limit") != "500" {
 				t.Error("unbounded list")
 			}
 			if r.URL.Query().Get("continue") == "next" {
-				fmt.Fprintf(w, `{"kind":"VolumeAttachmentList","apiVersion":"storage.k8s.io/v1","items":[%s]}`, va)
+				if _, err := fmt.Fprintf(w, `{"kind":"VolumeAttachmentList","apiVersion":"storage.k8s.io/v1","items":[%s]}`, va); err != nil {
+					t.Error(err)
+				}
 			} else {
-				fmt.Fprint(w, `{"kind":"VolumeAttachmentList","apiVersion":"storage.k8s.io/v1","metadata":{"continue":"next"},"items":[{"spec":{"source":{"persistentVolumeName":"pv10"}}}]}`)
+				if _, err := fmt.Fprint(w, `{"kind":"VolumeAttachmentList","apiVersion":"storage.k8s.io/v1","metadata":{"continue":"next"},"items":[{"spec":{"source":{"persistentVolumeName":"pv10"}}}]}`); err != nil {
+					t.Error(err)
+				}
 			}
 		case "/apis/storage.k8s.io/v1/volumeattachments/denied":
 			w.WriteHeader(403)
-			fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","reason":"Forbidden","code":403,"message":"secret-data"}`)
+			if _, err := fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","reason":"Forbidden","code":403,"message":"secret-data"}`); err != nil {
+				t.Error(err)
+			}
 		case "/apis/storage.k8s.io/v1/storageclasses/gone":
 			w.WriteHeader(404)
-			fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","reason":"NotFound","code":404}`)
+			if _, err := fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","reason":"NotFound","code":404}`); err != nil {
+				t.Error(err)
+			}
 		default:
 			t.Errorf("unexpected upstream path: %s", r.URL.Path)
 			w.WriteHeader(500)

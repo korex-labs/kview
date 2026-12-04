@@ -24,21 +24,31 @@ func TestPDBRoutes(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case base + "/budget":
-			fmt.Fprint(w, budget)
+			if _, err := fmt.Fprint(w, budget); err != nil {
+				t.Error(err)
+			}
 		case base:
 			if r.URL.Query().Get("limit") != "500" {
 				t.Error("unbounded list")
 			}
 			if r.URL.Query().Get("continue") == "more" {
-				fmt.Fprintf(w, `{"apiVersion":"policy/v1","kind":"PodDisruptionBudgetList","items":[%s]}`, budget)
+				if _, err := fmt.Fprintf(w, `{"apiVersion":"policy/v1","kind":"PodDisruptionBudgetList","items":[%s]}`, budget); err != nil {
+					t.Error(err)
+				}
 			} else {
-				fmt.Fprint(w, `{"apiVersion":"policy/v1","kind":"PodDisruptionBudgetList","metadata":{"continue":"more"},"items":[{"metadata":{"name":"nil"}},{"metadata":{"name":"empty"},"spec":{"selector":{},"maxUnavailable":1}}]}`)
+				if _, err := fmt.Fprint(w, `{"apiVersion":"policy/v1","kind":"PodDisruptionBudgetList","metadata":{"continue":"more"},"items":[{"metadata":{"name":"nil"}},{"metadata":{"name":"empty"},"spec":{"selector":{},"maxUnavailable":1}}]}`); err != nil {
+					t.Error(err)
+				}
 			}
 		case "/api/v1/namespaces/demo/pods/api", "/api/v1/namespaces/demo/pods/web":
-			fmt.Fprintf(w, `{"kind":"Pod","apiVersion":"v1","metadata":{"uid":"p1","labels":{"tier":%q}}}`, strings.TrimPrefix(r.URL.Path, "/api/v1/namespaces/demo/pods/"))
+			if _, err := fmt.Fprintf(w, `{"kind":"Pod","apiVersion":"v1","metadata":{"uid":"p1","labels":{"tier":%q}}}`, strings.TrimPrefix(r.URL.Path, "/api/v1/namespaces/demo/pods/")); err != nil {
+				t.Error(err)
+			}
 		case "/api/v1/namespaces/demo/pods/denied", "/apis/policy/v1/namespaces/private/poddisruptionbudgets":
 			w.WriteHeader(403)
-			fmt.Fprint(w, `{"apiVersion":"v1","kind":"Status","reason":"Forbidden","code":403,"message":"private-diagnostic"}`)
+			if _, err := fmt.Fprint(w, `{"apiVersion":"v1","kind":"Status","reason":"Forbidden","code":403,"message":"private-diagnostic"}`); err != nil {
+				t.Error(err)
+			}
 		default:
 			t.Errorf("unexpected path: %s", r.URL.Path)
 			w.WriteHeader(500)

@@ -17,7 +17,7 @@ import { useActiveContext } from "../../../activeContext";
 import { useConnectionState } from "../../../connectionState";
 import { fmtTs, valueOrDash } from "../../../utils/format";
 import { helmStatusChipColor } from "../../../utils/k8sUi";
-import { parseManifestResources, groupResourcesByKind, canNavigateToKind, isCRManifestResource, parseApiVersion } from "../../../utils/helmManifest";
+import { parseManifestResources, groupResourcesByKind, canNavigateToKind, parseApiVersion } from "../../../utils/helmManifest";
 import type { ManifestResource } from "../../../utils/helmManifest";
 import { ResourceIdentityDrawer } from "../../shared/ResourceIdentityDrawer";
 import type { ApiResourceIdentity, ResourceOwnershipResponse } from "../../../types/api";
@@ -39,6 +39,7 @@ import {
   helmManifestPresenceIdentities,
   isCanonicalHelmManifestResource,
   isCustomHelmManifestResource,
+  isNavigableManifestResource,
 } from "./helmReleaseResourceMapModel";
 import DeploymentDrawer from "../deployments/DeploymentDrawer";
 import StatefulSetDrawer from "../statefulsets/StatefulSetDrawer";
@@ -416,7 +417,7 @@ function HelmReleaseDrawerSession(props: HelmReleaseDrawerProps) {
                                   key={`${r.kind}/${r.namespace || ""}/${r.name}`}
                                   label={r.name}
                                   onClick={
-                                    canNavigateToKind(r.kind) || isCRManifestResource(r)
+                                    isNavigableManifestResource(r)
                                       ? () => openManifestResource(r)
                                       : undefined
                                   }
