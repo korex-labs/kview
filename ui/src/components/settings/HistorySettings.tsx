@@ -1,3 +1,4 @@
+import DenseSelectField from "../shared/DenseSelectField";
 import React, { useEffect, useRef, useState } from "react";
 import { Alert, Box, MenuItem, TextField, Typography } from "@mui/material";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
@@ -166,9 +167,9 @@ function SettingsForm({ token, context, scope = "context", onSaved }: Props) {
       />
       <Box sx={{ maxWidth: 220, mt: 0.5 }}>
         <SettingField label="History retention" hint="Shortening retention prunes older observations during successful publication or maintenance. Increasing it cannot recover deleted observations.">
-          <TextField select size="small" fullWidth value={draft.retentionDays} disabled={disabled} onChange={event => edit("retentionDays", Number(event.target.value) as 30 | 90)}>
+          <DenseSelectField fullWidth value={draft.retentionDays} disabled={disabled} onChange={event => edit("retentionDays", Number(event.target.value) as 30 | 90)}>
             <MenuItem value={30}>30 days</MenuItem><MenuItem value={90}>90 days</MenuItem>
-          </TextField>
+          </DenseSelectField>
         </SettingField>
       </Box>
       {draft.maxRetainedMiB !== undefined && <Box sx={{ maxWidth: 220 }}>

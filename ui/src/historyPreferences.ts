@@ -8,12 +8,13 @@ export type HistoryContextPreferences = {
   nodesType: HistoryChartType;
   namespacesType: HistoryChartType;
   rulesMode: HistoryRanking;
-  nodesMode: HistoryRanking;
+  nodesMode: HistoryRanking | "tag";
   namespaceMode: HistoryNamespaceRanking;
   rules: string[];
   nodes: string[];
   namespaces: string[];
-  tag: string;
+  nodeTags: string[];
+  namespaceTags: string[];
 };
 export type HistoryPreferences = {
   days: number;
@@ -25,8 +26,8 @@ export type HistoryNamespaceFeatures = { favourites: boolean; recent: boolean; t
 export function historyNamespaceRankings(features: HistoryNamespaceFeatures): HistoryNamespaceRanking[] {
   return ["top10", ...(features.favourites ? ["favourites" as const] : []), ...(features.recent ? ["recent" as const] : []), "custom", ...(features.tags && features.tagIds.length ? ["tag" as const] : [])];
 }
-export function effectiveHistoryNamespaceRanking(mode: HistoryNamespaceRanking, tag: string, features: HistoryNamespaceFeatures): HistoryNamespaceRanking {
-  return historyNamespaceRankings(features).includes(mode) && !(mode === "tag" && tag && !features.tagIds.includes(tag)) ? mode : "top10";
+export function effectiveHistoryNamespaceRanking(mode: HistoryNamespaceRanking, selected: string[], features: HistoryNamespaceFeatures): HistoryNamespaceRanking {
+  return historyNamespaceRankings(features).includes(mode) && !(mode === "tag" && selected.length && !selected.some(id => features.tagIds.includes(id))) ? mode : "top10";
 }
 const record = (input: unknown): Record<string, unknown> => input && typeof input === "object" && !Array.isArray(input) ? input as Record<string, unknown> : {};
 const rankings = ["top10", "custom"];
@@ -52,10 +53,11 @@ export function normalizeHistoryContextPreferences(input?: unknown): HistoryCont
     ...types,
     severityType: raw.severityType === "lineHistogram" || raw.severityType === "stackedDelta" ? raw.severityType : "stackedHistogram",
     rulesMode: rankings.includes(raw.rulesMode as string) ? raw.rulesMode as HistoryRanking : "top10",
-    nodesMode: rankings.includes(raw.nodesMode as string) ? raw.nodesMode as HistoryRanking : "top10",
+    nodesMode: raw.nodesMode === "tag" ? "tag" : rankings.includes(raw.nodesMode as string) ? raw.nodesMode as HistoryRanking : "top10",
     namespaceMode: [...rankings, "favourites", "recent", "tag"].includes(raw.namespaceMode as string) ? raw.namespaceMode as HistoryNamespaceRanking : "top10",
     rules: selection(raw.rules), nodes: selection(raw.nodes).filter(nodeIdentity), namespaces: selection(raw.namespaces),
-    tag: identity(raw.tag) ? raw.tag : "",
+    nodeTags: selection(raw.nodeTags),
+    namespaceTags: selection(raw.namespaceTags === undefined ? [raw.tag] : raw.namespaceTags),
   };
 }
 export const historyPeriods = [

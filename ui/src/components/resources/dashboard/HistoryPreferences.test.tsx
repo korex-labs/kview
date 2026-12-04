@@ -138,14 +138,14 @@ it("persists a manually selected namespace tag through provider reload and falls
   settings.resourceTags.definitions = [{ id: "synthetic-tag", name: "Synthetic team", color: "#123456" }];
   saveUserSettings(settings);
   render(<Shell />); await loaded();
-  select("Namespaces Filter", "Tag"); await loaded(); select("Namespace tag", "Synthetic team");
+  select("Namespaces Filter", "Tag"); await loaded(); fireEvent.mouseDown(screen.getByRole("combobox", { name: "Namespace tags" })); fireEvent.click(screen.getByRole("option", { name: "Synthetic team" })); fireEvent.keyDown(screen.getByRole("combobox", { name: "Namespace tags" }), { key: "Escape" });
   const saved = loadUserSettings();
-  expect(saved.history.contexts[props.context]).toMatchObject({ namespaceMode: "tag", tag: "synthetic-tag" });
+  expect(saved.history.contexts[props.context]).toMatchObject({ namespaceMode: "tag", namespaceTags: ["synthetic-tag"] });
   cleanup(); render(<Shell />); await loaded();
-  expect(screen.getByRole("combobox", { name: "Namespace tag" }).textContent).toBe("Synthetic team");
+  expect(screen.getByText("Synthetic team")).toBeTruthy();
   cleanup(); saved.resourceTags.definitions = []; saveUserSettings(saved);
   render(<Shell />); await loaded();
-  expect(screen.queryByRole("combobox", { name: "Namespace tag" })).toBeNull();
+  expect(screen.queryByRole("combobox", { name: "Namespace tags" })).toBeNull();
   expect(query().namespacesMode).toBe("topSignals10");
   expect(loadUserSettings().history).toEqual(saved.history);
   expect(query().namespaces).toEqual([]);

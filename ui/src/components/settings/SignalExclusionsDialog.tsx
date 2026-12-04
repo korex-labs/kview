@@ -1,3 +1,4 @@
+import DenseSelectField from "../shared/DenseSelectField";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
@@ -212,9 +213,7 @@ export default function SignalExclusionsDialog({
             A signal is hidden when any enabled rule matches. Conditions within a rule use the selected All/Any mode. Exclusions suppress new observations but do not delete existing signal history or saved investigations.
           </Alert>
           {onScopeChange ? (
-            <TextField
-              select
-              size="small"
+            <DenseSelectField
               label="Apply to"
               value={scope}
               disabled={scopeDirty}
@@ -224,7 +223,7 @@ export default function SignalExclusionsDialog({
             >
               <MenuItem value="context">Current context</MenuItem>
               <MenuItem value="global">Global default</MenuItem>
-            </TextField>
+            </DenseSelectField>
           ) : null}
           {scope === "global" && onPreview ? (
             <Alert severity="info">
@@ -272,9 +271,7 @@ export default function SignalExclusionsDialog({
                   onChange={(event) => patchRule(ruleIndex, { description: event.target.value.slice(0, 200) })}
                   sx={{ flex: "1 1 260px" }}
                 />
-                <TextField
-                  select
-                  size="small"
+                <DenseSelectField
                   label="Conditions"
                   value={rule.match === "any" ? "any" : "all"}
                   onChange={(event) => patchRule(ruleIndex, { match: event.target.value as "all" | "any" })}
@@ -282,7 +279,7 @@ export default function SignalExclusionsDialog({
                 >
                   <MenuItem value="all">Match all</MenuItem>
                   <MenuItem value="any">Match any</MenuItem>
-                </TextField>
+                </DenseSelectField>
                 <AppIconButton
                   label="Duplicate exclusion rule"
                   tooltip="Duplicate rule"
@@ -309,9 +306,7 @@ export default function SignalExclusionsDialog({
                 const patternError = keyError ? "" : error;
                 return (
                   <Box key={`${rule.id}-${conditionIndex}`} sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "150px minmax(160px, 1fr) 120px minmax(180px, 1.5fr) auto" }, gap: 1, alignItems: "start" }}>
-                    <TextField
-                      select
-                      size="small"
+                    <DenseSelectField
                       label="Source"
                       value={condition.source}
                       onChange={(event) => patchCondition(ruleIndex, conditionIndex, { source: event.target.value as SignalExclusionCondition["source"] })}
@@ -320,7 +315,7 @@ export default function SignalExclusionsDialog({
                       <MenuItem value="namespace">Namespace</MenuItem>
                       <MenuItem value="label">Label</MenuItem>
                       <MenuItem value="annotation">Annotation</MenuItem>
-                    </TextField>
+                    </DenseSelectField>
                     <TextField
                       size="small"
                       label={metadata ? "Metadata key" : "Metadata key"}
@@ -330,16 +325,14 @@ export default function SignalExclusionsDialog({
                       helperText={keyError}
                       onChange={(event) => patchCondition(ruleIndex, conditionIndex, { key: event.target.value })}
                     />
-                    <TextField
-                      select
-                      size="small"
+                    <DenseSelectField
                       label="Operator"
                       value={condition.operator || "regex"}
                       onChange={(event) => patchCondition(ruleIndex, conditionIndex, { operator: event.target.value as "regex" | "exists" })}
                     >
                       <MenuItem value="regex">Regex</MenuItem>
                       {metadata ? <MenuItem value="exists">Exists</MenuItem> : null}
-                    </TextField>
+                    </DenseSelectField>
                     <TextField
                       size="small"
                       label="RE2 pattern"

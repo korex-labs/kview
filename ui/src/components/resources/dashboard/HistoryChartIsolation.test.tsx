@@ -119,7 +119,7 @@ it("keeps unrelated charts stable through Namespace Tag selection changes", asyn
   render(<UserSettingsProvider><DashboardHistoryTab {...props} namespaceInventory={{ context: props.context, token: props.token, items: [{ name: "synthetic-apps" }] }} /></UserSettingsProvider>); await flush();
   const stable = retain(["Severity", "Signal types", "Nodes"]);
   defer = true; select("Namespaces", "Tag"); stable(); await finish(0); stable();
-  select("Namespace tag", "Synthetic team"); stable(); await finish(1); stable();
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Namespace tags" })); fireEvent.click(screen.getByRole("option", { name: "Synthetic team" })); fireEvent.keyDown(screen.getByRole("combobox", { name: "Namespace tags" }), { key: "Escape" }); stable(); await finish(1); stable();
   expect(pending[1].data.namespaces[0].key).toBe("synthetic-apps");
   expect(chart("Namespaces").querySelectorAll(".MuiLineChart-line")).toHaveLength(1);
 });

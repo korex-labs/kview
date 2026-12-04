@@ -1,3 +1,4 @@
+import DenseSelectField from "../../shared/DenseSelectField";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Autocomplete, Box, Button, Checkbox, Chip, MenuItem, Paper, TextField, Typography } from "@mui/material";
 import { emptyHistoryCatalog, historyOptions, mergeHistoryCatalog, mergeHistoryOptions, parseHistoryCatalog, signalTypeLabel, type HistoryCatalog } from "./historyOptions";
@@ -9,7 +10,7 @@ import { useHistoryRetention } from "./useHistoryRetention";
 import InfoHint from "../../shared/InfoHint";
 import { historyError, historyStorage } from "./historyPresentation";
 import SignalTrendsChart from "./SignalTrendsChart";
-import { namespaceSelection, parseSignalTrends, sampleLabel, trendLines, trendURL, trendWindow, trendDetail, type NamespaceInventory, type SignalTrends, type TrendMode, type TrendQuery, type TrendSeries } from "./signalTrends";
+import { taggedNodeKeys, namespaceSelection, parseSignalTrends, sampleLabel, trendLines, trendURL, trendWindow, trendDetail, type NamespaceInventory, type SignalTrends, type TrendMode, type TrendQuery, type TrendSeries } from "./signalTrends";
 
 import type { HistoryNavigate } from "./historyDrilldown";
 
@@ -73,8 +74,8 @@ function SignalHistoryScope({ onNavigate, token, context, favouriteNamespaces = 
     }).catch(cause => { if (current) setInventoryError(historyError(cause)); });
     return () => { current = false; controller.abort(); };
   }, [context, token, choicesRetry, canRead]);
-  const { rulesMode, nodesMode, namespaceMode, rules, nodes, namespaces, tag } = scoped;
-  const [search, setSearch] = useState<Record<Group, string>>({ rules: "", nodes: "", namespaces: "" });
+  const { rulesMode, namespaceMode, rules, nodes, namespaces, namespaceTags, nodeTags } = scoped;
+  const [search, setSearch] = useState<Record<string, string>>({});
   const [options, setOptions] = useState<HistoryCatalog>(emptyHistoryCatalog);
   const evidence = useCallback((data: SignalTrends) => setOptions(old => {
     const catalog = data.catalog || emptyHistoryCatalog();
@@ -86,57 +87,73 @@ function SignalHistoryScope({ onNavigate, token, context, favouriteNamespaces = 
     tags: tags?.enabled ?? false,
     tagIds: tags?.enabled ? tags.definitions.map(tag => tag.id) : [],
   };
-  const namespacesMode = effectiveHistoryNamespaceRanking(namespaceMode, tag, namespaceFeatures);
-  const selectedNamespaces = namespaceSelection(requestMode(namespacesMode, scoped.namespacesType), { context, token, favourites: favouriteNamespaces, recent: recentNamespaces, custom: namespaces, tag, tags, inventory: namespaceInventory });
-  const query: TrendQuery = { context, ...window, resolutionMinutes, rulesMode: requestMode(rulesMode, scoped.rulesType), nodesMode: requestMode(nodesMode, scoped.nodesType), namespacesMode: requestMode(namespacesMode, scoped.namespacesType), rules: rulesMode === "custom" ? rules : [], nodes: nodesMode === "custom" ? nodes : [], namespaces: selectedNamespaces };
+  const namespacesMode = effectiveHistoryNamespaceRanking(namespaceMode, namespaceTags, namespaceFeatures);
+  const selectedNamespaces = namespaceSelection(requestMode(namespacesMode, scoped.namespacesType), { context, token, favourites: favouriteNamespaces, recent: recentNamespaces, custom: namespaces, tagIds: namespaceTags, tags, inventory: namespaceInventory });
+  const nodesMode = effectiveHistoryNamespaceRanking(scoped.nodesMode, nodeTags, namespaceFeatures);
+  const selectedNodes = nodesMode === "tag" ? taggedNodeKeys(context, inventory.nodes, nodeTags, tags) : nodesMode === "custom" ? nodes : [];
+  const query: TrendQuery = { context, ...window, resolutionMinutes, rulesMode: requestMode(rulesMode, scoped.rulesType), nodesMode: nodesMode === "tag" ? "custom" : requestMode(nodesMode, scoped.nodesType), namespacesMode: requestMode(namespacesMode, scoped.namespacesType), rules: rulesMode === "custom" ? rules : [], nodes: selectedNodes, namespaces: selectedNamespaces };
   const validInventory = namespaceInventory?.context === context && namespaceInventory.token === token;
   const namespaceOptions = mergeHistoryOptions(options.namespaces, inventory.namespaces, validInventory ? namespaceInventory.items.map(item => ({ key: item.name, label: item.name })) : []);
   const nodeOptions = mergeHistoryOptions(options.nodes.map(option => ({ ...option, label: `${option.label} · retained` })), inventory.nodes.map(option => ({ ...option, label: `${option.label} · cached` })));
-  const overLimit = selectedNamespaces.length > 20;
-  const typeControl = (group: Group | "severity") => <TextField select size="small" label={`${titles[group]} Type`} value={scoped[`${group}Type`]} sx={{ ml: "auto" }} onChange={event => editContext({ [`${group}Type`]: event.target.value })}>
+  const overLimit = selectedNamespaces.length > 20 || selectedNodes.length > 20;
+  const typeControl = (group: Group | "severity") => <DenseSelectField label={`${titles[group]} Type`} value={scoped[`${group}Type`]} sx={{ ml: "auto" }} onChange={event => editContext({ [`${group}Type`]: event.target.value })}>
     {(group === "severity" ? ["stackedHistogram", "lineHistogram", "stackedDelta"] as const : ["histogram", "stackedDelta"] as const).map(type => <MenuItem key={type} value={type}>{typeLabels[type]}</MenuItem>)}
-  </TextField>;
+  </DenseSelectField>;
   const controls = (group: Group, mode: HistoryNamespaceRanking, setMode: (mode: HistoryNamespaceRanking) => void, values: string[], setValues: (values: string[]) => void, choices: Option[]) => {
+    const isTag = mode === "tag";
+    const tagField = group === "nodes" ? "nodeTags" : "namespaceTags";
+    const searchKey = `${group}:${mode}`;
+    if (isTag) {
+      values = scoped[tagField];
+      choices = (tags?.definitions ?? []).map(tag => ({ key: tag.id, label: tag.name }));
+      setValues = next => editContext({ [tagField]: next });
+    }
     choices = historyOptions(choices.slice(0, 4096), values);
     if (group === "rules") choices = historyOptions(choices.map(option => ({ ...option, label: signalTypeLabel(option.key, ruleLabels) })), values);
     return <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 1, ml: "auto", width: "max-content", minWidth: 0, maxWidth: "100%", flex: "0 1 auto" }}>
     {typeControl(group)}
-    <TextField select size="small" label={`${titles[group]} Filter`} value={mode} onChange={e => setMode(e.target.value as HistoryNamespaceRanking)} sx={{ minWidth: 0, width: 165, flex: "0 0 auto", maxWidth: "100%" }}>
-      {(group !== "namespaces" ? ["top10", "custom"] : historyNamespaceRankings(namespaceFeatures)).map(key => <MenuItem key={key} value={key}>{modeLabels[key as HistoryNamespaceRanking]}</MenuItem>)}
-    </TextField>
-    {mode === "custom" && <Autocomplete inputValue={search[group]} onInputChange={(_, value, reason) => { if (reason === "input" || reason === "clear") setSearch(old => ({ ...old, [group]: value })); }} multiple disableCloseOnSelect size="small" options={choices} value={choices.filter(s => values.includes(s.key))} getOptionLabel={s => s.label} isOptionEqualToValue={(a, b) => a.key === b.key} getOptionDisabled={s => values.length >= 20 && !values.includes(s.key)} onChange={(_, value) => setValues(value.map(s => s.key))} sx={{ minWidth: 0, maxWidth: "100%", width: 200, flex: "0 0 auto" }} renderInput={params => <TextField {...params} label={`Select ${group === "rules" ? "signal types" : group}`} />} renderOption={(props, option, { selected }) => <li {...props} key={option.key} title={option.label}><Checkbox checked={selected} tabIndex={-1} disableRipple slotProps={{ input: { "aria-label": option.label } }} sx={{ pointerEvents: "none" }} />{option.label}</li>} />}
-    {group === "namespaces" && mode === "tag" && <TextField select size="small" label="Namespace tag" value={tag} onChange={e => editContext({ tag: e.target.value })} sx={{ minWidth: 0, width: 150, flex: "0 0 auto", maxWidth: "100%" }}><MenuItem value="">Select tag</MenuItem>{tag && !tags?.definitions.some(t => t.id === tag) && <MenuItem value={tag}>{tag} · unavailable</MenuItem>}{tags?.definitions.map(t => <MenuItem key={t.id} value={t.id}>{t.name}</MenuItem>)}</TextField>}
+    <DenseSelectField label={`${titles[group]} Filter`} value={mode} onChange={e => {
+      if (e.target.value === "tag") editContext({ [group === "nodes" ? "nodesMode" : "namespaceMode"]: "tag", [tagField]: scoped[tagField].filter(id => namespaceFeatures.tagIds.includes(id)) });
+      else setMode(e.target.value as HistoryNamespaceRanking);
+    }} sx={{ minWidth: 0, width: 165, flex: "0 0 auto", maxWidth: "100%" }}>
+      {(historyNamespaceRankings(namespaceFeatures).filter(key => group === "namespaces" || key === "custom" || key === "top10" || (group === "nodes" && key === "tag"))).map(key => <MenuItem key={key} value={key}>{modeLabels[key as HistoryNamespaceRanking]}</MenuItem>)}
+    </DenseSelectField>
+    {(mode === "custom" || isTag) && <Autocomplete key={mode}
+      slotProps={{ popper: { style: { width: "min(28rem, calc(100vw - 24px))" }, modifiers: [{ name: "preventOverflow", options: { padding: 12 } }] }, listbox: { sx: { overflowWrap: "anywhere" } } }}
+      inputValue={search[searchKey] ?? ""} onInputChange={(_, value, reason) => { if (reason === "input" || reason === "clear") setSearch(old => ({ ...old, [searchKey]: value })); }} multiple disableCloseOnSelect size="small" options={choices} value={choices.filter(s => values.includes(s.key))} getOptionLabel={s => s.label} isOptionEqualToValue={(a, b) => a.key === b.key} getOptionDisabled={s => values.length >= 20 && !values.includes(s.key)} onChange={(_, value) => setValues(value.map(s => s.key))} sx={{ minWidth: 0, maxWidth: "100%", width: isTag ? 150 : 200, flex: "0 0 auto" }} renderInput={params => <TextField {...params} label={isTag ? (group === "nodes" ? "Node tags" : "Namespace tags") : `Select ${group === "rules" ? "signal types" : group}`} />} renderOption={(props, option, { selected }) => <li {...props} aria-label={option.label} key={option.key} title={option.label}><Checkbox checked={selected} tabIndex={-1} disableRipple slotProps={{ input: { "aria-label": option.label } }} sx={{ pointerEvents: "none" }} />{option.label}</li>} />}
   </Box>;
   };
   const groupControls = {
     severity: typeControl("severity"),
     rules: controls("rules", rulesMode, mode => editContext({ rulesMode: normalizeHistoryContextPreferences({ rulesMode: mode }).rulesMode }), rules, rules => editContext({ rules }), mergeHistoryOptions(options.rules, inventory.rules)),
     nodes: controls("nodes", nodesMode, mode => editContext({ nodesMode: normalizeHistoryContextPreferences({ nodesMode: mode }).nodesMode }), nodes, nodes => editContext({ nodes }), nodeOptions),
-    namespaces: controls("namespaces", namespacesMode, namespaceMode => editContext({ namespaceMode, ...(namespaceMode === "tag" && !namespaceFeatures.tagIds.includes(tag) ? { tag: "" } : {}) }), namespaces, namespaces => editContext({ namespaces }), namespaceOptions),
+    namespaces: controls("namespaces", namespacesMode, namespaceMode => editContext({ namespaceMode }), namespaces, namespaces => editContext({ namespaces }), namespaceOptions),
   };
   return <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
     {retention === "disabled" ? <Alert severity="info">Signal history is off for this context. Turn on Record signal history in Settings → Dataplane → History to see graphs.</Alert> : <>
     <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, alignItems: "center", pt: 0.75 }}>
-      <TextField select size="small" label="Period" value={days} onChange={e => {
+      <DenseSelectField label="Period" value={days} onChange={e => {
         const nextDays = Number(e.target.value);
         setCappedHours(undefined);
         edit(old => ({ ...old, days: nextDays, hours: closestHistoryHours(nextDays, old.hours) }));
-      }}>{historyPeriods.filter(period => period.days <= cap).map(period => <MenuItem key={period.days} value={period.days}>{period.days === 1 ? "24 hours" : `${period.days} days`}</MenuItem>)}</TextField>
-      <TextField select size="small" label="Detail" value={hours} onChange={e => {
+      }}>{historyPeriods.filter(period => period.days <= cap).map(period => <MenuItem key={period.days} value={period.days}>{period.days === 1 ? "24 hours" : `${period.days} days`}</MenuItem>)}</DenseSelectField>
+      <DenseSelectField label="Detail" value={hours} onChange={e => {
         const nextHours = Number(e.target.value);
         if (capped) setCappedHours(nextHours);
         else edit(old => ({ ...old, hours: nextHours }));
       }}>
         {historyPeriod(days).hours.map(h => <MenuItem key={h} value={h}>{h < 1 ? `${h * 60} minutes` : h === 1 ? "Hourly" : h === 24 ? "Daily" : h < 24 ? `${h} hours` : `${h / 24} days`}</MenuItem>)}
-      </TextField>
+      </DenseSelectField>
       <InfoHint title="Signal counts are last observed values, not live readings. Partial values are subtotals; gaps mean no data, not zero. The 15- and 30-minute views use retained quarters only; hourly values never fill missing quarters. Stacked Delta combines changes between observations with signals first seen without a comparison. Older observations without a severity breakdown leave gaps in Severity delta. Top 10 ranks the chosen measure. Bars show when they were observed, not when they began." />
     </Box>
+    {nodesMode !== scoped.nodesMode && <Typography variant="caption">Saved Nodes Tag filter is unavailable; showing Top 10. Your saved selection is preserved.</Typography>}
+    {nodesMode === "tag" && <Typography variant="caption">Node tags use direct assignments and name rules for cached nodes in this context, not historical tags or node metadata.</Typography>}
     {namespacesMode !== namespaceMode && <Typography variant="caption">Saved {modeLabels[namespaceMode]} filter is unavailable; showing Top 10. Your saved selection is preserved.</Typography>}
     {namespacesMode === "tag" && <Typography variant="caption">Tags use current cached namespace inventory, not historical tags.{!validInventory ? " Inventory unavailable for this context." : " Label/annotation rules require metadata present in that inventory."}</Typography>}
     {retention === "unavailable" && <Alert severity="warning" action={<Button onClick={reload}>Retry retention</Button>}>Could not verify local History settings. Graphs are unavailable.</Alert>}
     {inventoryError && <Alert severity="warning" action={<Button onClick={() => setChoicesRetry(v => v + 1)}>Retry choices</Button>}>Cached history choices unavailable: {inventoryError}</Alert>}
     {(inventory.truncated || catalogTruncated || options.truncated || nodeOptions.length > 4096 || namespaceOptions.length > 4096 || mergeHistoryOptions(options.rules, inventory.rules).length > 4096) && <Alert severity="warning">History choices reached the bounded catalog limit (4096 per group). Selected identities remain available.</Alert>}
-    {overLimit && <Alert severity="warning">This namespace selection exceeds the API limit of 20. Use Custom to choose a smaller set; no namespaces were silently omitted.</Alert>}
+    {overLimit && <Alert severity="warning">This {selectedNodes.length > 20 ? "node" : "namespace"} selection exceeds the API limit of 20. Choose fewer tags or use Custom to choose a smaller set; no series were silently omitted.</Alert>}
     {!token || !context ? <Alert severity="info">Sign in and select an active context to read history.</Alert> : canRead && <TrendRequest scoped={scoped} onNavigate={onNavigate} ruleLabels={ruleLabels} query={query} token={token} samplesPerBucket={samplesPerBucket} controls={groupControls} blocked={overLimit} onEvidence={evidence} onCatalogTruncated={setCatalogTruncated} />}
     </>}
   </Box>;

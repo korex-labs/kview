@@ -1,6 +1,6 @@
+import DenseSelectField from "../../shared/DenseSelectField";
 import React from "react";
-import { denseSelectMenuProps } from "../shared/denseSelectMenuProps";
-import { Box, MenuItem, TextField, Typography } from "@mui/material";
+import { Box, MenuItem, Typography } from "@mui/material";
 import {
   newCustomCommandDefinition,
   type CustomCommandDefinition,
@@ -118,12 +118,9 @@ export default function PodToolsSettingsSection({ settings, setSettings }: Props
         />
         <SettingGrid variant="auto">
           <SettingField label="Output type">
-            <TextField
-              select
-              size="small"
+            <DenseSelectField
               fullWidth
               value={command.outputType}
-              slotProps={{ select: { MenuProps: denseSelectMenuProps } }}
               onChange={(e) => setCommand(index, { outputType: e.target.value as CustomCommandOutputType })}
             >
               <MenuItem value="text">Free text</MenuItem>
@@ -131,20 +128,17 @@ export default function PodToolsSettingsSection({ settings, setSettings }: Props
               <MenuItem value="csv">CSV / delimited table</MenuItem>
               <MenuItem value="code">Code / JSON / YAML</MenuItem>
               <MenuItem value="file">File download</MenuItem>
-            </TextField>
+            </DenseSelectField>
           </SettingField>
           <SettingField label="Safety" hint="Dangerous commands require typed confirmation before execution.">
-            <TextField
-              select
-              size="small"
+            <DenseSelectField
               fullWidth
               value={command.safety}
-              slotProps={{ select: { MenuProps: denseSelectMenuProps } }}
               onChange={(e) => setCommand(index, { safety: e.target.value as CustomCommandSafety })}
             >
               <MenuItem value="safe">Safe: simple confirmation</MenuItem>
               <MenuItem value="dangerous">Dangerous: typed confirmation</MenuItem>
-            </TextField>
+            </DenseSelectField>
           </SettingField>
         </SettingGrid>
         {command.outputType === "code" && (

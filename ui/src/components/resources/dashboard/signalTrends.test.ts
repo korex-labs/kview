@@ -290,7 +290,7 @@ describe("all-severity active totals", () => {
   });
 });
 describe("current namespace selection", () => {
-  const input = { context: "synthetic-context", token: "synthetic-token", favourites: ["apps", "apps"], recent: ["recent"], custom: ["custom"], tag: "team", inventory: { context: "synthetic-context", token: "synthetic-token", items: [{ name: "apps" }, { name: "other" }] } };
+  const input = { context: "synthetic-context", token: "synthetic-token", favourites: ["apps", "apps"], recent: ["recent"], custom: ["custom"], tagIds: ["team"], inventory: { context: "synthetic-context", token: "synthetic-token", items: [{ name: "apps" }, { name: "other" }] } };
   it("uses exact current favourites/recent and preserves overflow for explicit blocking", () => {
     expect(namespaceSelection("favourites", input)).toEqual(["apps"]); expect(namespaceSelection("recent", input)).toEqual(["recent"]);
     expect(namespaceSelection("custom", input)).toEqual(["custom"]);
@@ -302,6 +302,12 @@ describe("current namespace selection", () => {
     expect(namespaceSelection("tag", { ...input, tags: { ...tags, enabled: false } })).toEqual([]);
     expect(namespaceSelection("tag", { ...input, tags, context: "wrong" })).toEqual([]);
     expect(namespaceSelection("tag", { ...input, tags, token: "other" })).toEqual([]);
+  });
+  it("unions namespace tags without repeating resources that match both", () => {
+    const tagIds = ["team", "other"];
+    const tags = { ...defaultResourceTagsSettings(), enabled: true, definitions: tagIds.map(id => ({ id, name: id, color: "#123456" })), assignments: { "synthetic-context/namespaces//apps": tagIds, "synthetic-context/namespaces//other": ["other"] } };
+    expect(namespaceSelection("tag", { ...input, tags, tagIds })).toEqual(["apps", "other"]);
+    expect(namespaceSelection("tag", { ...input, tags, tagIds: [] })).toEqual([]);
   });
   it("resolves enabled auto-tag rules against actual namespace names/metadata", () => {
     const tags = { ...defaultResourceTagsSettings(), enabled: true, definitions: [{ id: "team", name: "Team", color: "#123456" }], autoTagRules: [{ id: "rule", enabled: true, tagIds: ["team"], context: input.context, resources: ["namespaces" as const], source: "name" as const, key: "", pattern: "^app", flags: "" }] };

@@ -121,16 +121,22 @@ and saved operator profiles; they do not enable history collection or consent.
   Choices are bounded to 4096 per group, with an overflow warning; selected
   identities remain available. Nodes combine their own and hosted signals using observation-time membership;
   association does not establish node causality.
-- Namespace **Favourites**, **Recent**, and enabled **Tag** modes use current
-  context selections, not historical preferences or tags. Tag resolution uses
-  existing cached namespace inventory; label/annotation rules cannot match
-  unavailable metadata. No live inventory request is made by History.
+- In **Nodes** and **Namespaces**, choose **Tag**, then check one or more tags.
+  Either chart type includes each resource matching **any** checked tag once.
+  The menu stays open; search to narrow it, use the arrow keys and Enter to toggle
+  a row, and Escape to close. Checked rows appear first. Each chart remembers its
+  own choices in the current context, separately from **Custom**.
+  Tags describe current cached resources, not historical tag assignments. A node
+  must have a cached name and UID; an older node with the same name is not selected.
+  Node matches use direct assignments and name rules. The cached History node
+  inventory contains no labels or annotations; namespace metadata rules match
+  only when that metadata is available. History does not fetch live resources.
   **Favourites** and **Recent** are available only when their Dashboard namespace
   filter features are enabled; **Tag** requires resource tags enabled and defined.
-  If a saved mode is unavailable (including a removed tag), History temporarily
+  If a saved mode is unavailable (including when all selected tags were removed), History temporarily
   uses **Top 10** for the selected type without replacing the saved filter or selection. Re-enabling
   the feature or restoring the tag restores that choice. **Custom** remains available.
-- Explicit selections are limited to 20 per chart. Namespace selections above
+- Explicit selections are limited to 20 per chart. Selections above
   that limit block the request with a warning rather than silently truncating.
 - Active charts outside Severity hide series with only complete, observed zero values.
   Medium-only and Low-only series remain eligible. In Stacked Delta, explicit filters keep the

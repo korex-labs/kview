@@ -397,10 +397,10 @@ it("hides disabled tag mode and resolves enabled tags only from actual same-iden
   settings.resourceTags.assignments = { "synthetic-context/namespaces//synthetic-apps": ["synthetic-tag"], "synthetic-context/namespaces//not-in-inventory": ["synthetic-tag"] };
   saveUserSettings(settings);
   render(<UserSettingsProvider><DashboardHistoryTab {...props} namespaceInventory={{ context: props.context, token: props.token, items: [{ name: "synthetic-apps" }] }} /></UserSettingsProvider>); await loaded();
-  select("Namespaces Filter", "Tag"); await loaded(); select("Namespace tag", "Synthetic team"); await loaded();
+  select("Namespaces Filter", "Tag"); await loaded(); fireEvent.mouseDown(screen.getByRole("combobox", { name: "Namespace tags" })); fireEvent.click(screen.getByRole("option", { name: "Synthetic team" })); fireEvent.keyDown(screen.getByRole("combobox", { name: "Namespace tags" }), { key: "Escape" }); await loaded();
   expect(lastQuery().namespaces).toEqual(["synthetic-apps"]);
   const header = screen.getByLabelText("Namespaces chart header");
-  const tagControl = within(header).getByRole("combobox", { name: "Namespace tag" }).closest(".MuiFormControl-root")!;
+  const tagControl = within(header).getByRole("combobox", { name: "Namespace tags" }).closest(".MuiAutocomplete-root")!;
   const ranking = within(header).getByRole("combobox", { name: "Namespaces Filter" }).closest(".MuiFormControl-root")!;
   expect(ranking.nextElementSibling).toBe(tagControl);
   expect(getComputedStyle(tagControl).width).toBe("150px");

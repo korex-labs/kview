@@ -8,19 +8,20 @@ it("projects optional namespace rankings without mutating persisted preferences"
   const off = { favourites: false, recent: false, tags: false, tagIds: ["synthetic-tag"] };
   expect(historyNamespaceRankings(off)).toEqual(["top10", "custom"]);
   for (const mode of ["favourites", "recent", "tag"] as const) {
-    expect(effectiveHistoryNamespaceRanking(mode, "synthetic-tag", off)).toBe("top10");
-    expect(effectiveHistoryNamespaceRanking(mode, "synthetic-tag", { ...off, [mode === "tag" ? "tags" : mode]: true })).toBe(mode);
+    expect(effectiveHistoryNamespaceRanking(mode, ["synthetic-tag"], off)).toBe("top10");
+    expect(effectiveHistoryNamespaceRanking(mode, ["synthetic-tag"], { ...off, [mode === "tag" ? "tags" : mode]: true })).toBe(mode);
   }
-  for (const mode of ["top10", "custom"] as const) expect(effectiveHistoryNamespaceRanking(mode, "", off)).toBe(mode);
-  expect(effectiveHistoryNamespaceRanking("tag", "missing", { ...off, tags: true })).toBe("top10");
-  expect(effectiveHistoryNamespaceRanking("tag", "", { ...off, tags: true, tagIds: [] })).toBe("top10");
-  expect(effectiveHistoryNamespaceRanking("tag", "", { ...off, tags: true })).toBe("tag");
+  for (const mode of ["top10", "custom"] as const) expect(effectiveHistoryNamespaceRanking(mode, [], off)).toBe(mode);
+  expect(effectiveHistoryNamespaceRanking("tag", ["missing"], { ...off, tags: true })).toBe("top10");
+  expect(effectiveHistoryNamespaceRanking("tag", [], { ...off, tags: true, tagIds: [] })).toBe("top10");
+  expect(effectiveHistoryNamespaceRanking("tag", [], { ...off, tags: true })).toBe("tag");
 });
 it("migrates saved Top High rankings through settings and profile normalization without losing context", () => {
   const context = { rulesMode: "topHigh10", nodesMode: "topHigh10", namespaceMode: "topHigh10", rules: ["retained"], nodes: ['["worker","uid"]'], namespaces: ["apps"], tag: "tag-a" };
   const history = { days: 30, hours: 6, contexts: { "exact context": context, other: { ...context, rulesMode: "custom", nodesMode: "topChanges10", namespaceMode: "tag" } } };
   const expected = normalizeHistoryPreferences(history);
-  expect(expected).toMatchObject({ days: 30, hours: 24, contexts: { "exact context": { ...context, rulesMode: "top10", nodesMode: "top10", namespaceMode: "top10" }, other: { ...history.contexts.other, nodesMode: "top10", nodesType: "stackedDelta" } } });
+  const migrated = { rules: context.rules, nodes: context.nodes, namespaces: context.namespaces, nodeTags: [], namespaceTags: [context.tag] };
+  expect(expected).toMatchObject({ days: 30, hours: 24, contexts: { "exact context": { ...migrated, rulesMode: "top10", nodesMode: "top10", namespaceMode: "top10" }, other: { ...migrated, rulesMode: "custom", namespaceMode: "tag", nodesMode: "top10", nodesType: "stackedDelta" } } });
   const raw = { ...defaultUserSettings(), history };
   expect(parseUserSettingsJSON(JSON.stringify(raw)).history).toEqual(expected);
   const profile = addOperatorProfile(defaultUserSettings(), { name: "Migrated history" });
@@ -55,7 +56,7 @@ it("defaults missing and unsupported options safely, including Node Top signals"
 it("preserves valid modes, explicit empty Custom, exact bounded identities and drops malformed values", () => {
   expect(normalizeHistoryContextPreferences({ nodesMode: "topChanges10" })).toMatchObject({ nodesMode: "top10", nodesType: "stackedDelta" });
   expect(normalizeHistoryContextPreferences({ nodesMode: "custom", nodes: [] })).toMatchObject({ nodesMode: "custom", nodes: [] });
-  expect(normalizeHistoryContextPreferences({ nodes: [node, node, "worker", '[ "worker", "uid" ]'], namespaces: ["synthetic-apps", "synthetic-apps", false, "", "x".repeat(1025)], tag: "synthetic-tag" })).toMatchObject({ nodes: [node], namespaces: ["synthetic-apps"], tag: "synthetic-tag" });
+  expect(normalizeHistoryContextPreferences({ nodes: [node, node, "worker", '[ "worker", "uid" ]'], namespaces: ["synthetic-apps", "synthetic-apps", false, "", "x".repeat(1025)], tag: "synthetic-tag" })).toMatchObject({ nodes: [node], namespaces: ["synthetic-apps"], namespaceTags: ["synthetic-tag"] });
   expect(normalizeHistoryContextPreferences({ rules: Array.from({ length: 25 }, (_, i) => `rule-${i}`) }).rules).toHaveLength(20);
 });
 it("round-trips through existing settings, full backups and operator profiles without losing independent contexts or false settings", () => {

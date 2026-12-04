@@ -122,7 +122,9 @@ identities and global period/detail; the API accepts only current mode names.
 - Namespaces: `topSignals10`, `topChanges10`, `favourites`, `recent`, `custom`, `tag`.
 - Explicit `rule`, `node`, `namespace` lists have at most 20 keys each. Empty custom
   selection selects nothing. Node keys are JSON `[name,uid]`; names are not identity.
-  Favourites/recent/tags resolve to current UI namespace lists, not historical tags.
+  Favourites/recent resolve to current namespace lists. Tag selections union current
+  cache matches; the Nodes Tag UI sends `nodesMode=custom` with exact cached `[name,uid]`
+  keys, never resolving names against the retained catalog. Tags are not historical.
 
 Schema version 1 returns exact context/window and query cutoff `asOf`, `severity`, `rules`, `nodes`,
 `namespaces`, bounded `catalog`, and `diagnostics`. Series carry key/label, fixed-window

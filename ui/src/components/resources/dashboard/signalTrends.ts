@@ -103,16 +103,25 @@ export function parseSignalTrends(raw: unknown, q: TrendQuery): SignalTrends {
   if (v.catalog !== undefined) v.catalog = parseHistoryCatalog(v.catalog);
   return v as unknown as SignalTrends;
 }
-export function namespaceSelection(mode: TrendMode, input: { context: string; token: string; favourites: string[]; recent: string[]; custom: string[]; tag: string; tags?: ResourceTagsSettings; inventory?: NamespaceInventory }): string[] {
+export function namespaceSelection(mode: TrendMode, input: { context: string; token: string; favourites: string[]; recent: string[]; custom: string[]; tagIds: string[]; tags?: ResourceTagsSettings; inventory?: NamespaceInventory }): string[] {
   let selected: string[] = [];
   if (mode === "favourites") selected = input.favourites;
   if (mode === "recent") selected = input.recent;
   if (mode === "custom") selected = input.custom;
   if (mode === "tag" && input.tags?.enabled && input.inventory?.context === input.context && input.inventory.token === input.token) {
     const index = buildResourceTagsIndex(input.tags);
-    selected = input.inventory.items.filter(item => resourceTagsForTarget(input.tags!, index, { ...item, context: input.context, resource: "namespaces", namespace: "" }).some(tag => tag.id === input.tag)).map(item => item.name);
+    selected = input.inventory.items.filter(item => resourceTagsForTarget(input.tags!, index, { ...item, context: input.context, resource: "namespaces", namespace: "" }).some(tag => input.tagIds.includes(tag.id))).map(item => item.name);
   }
   return [...new Set(selected.filter(Boolean))];
+}
+// Use only the context-verified cache catalog, never the retained Custom choices.
+export function taggedNodeKeys(context: string, cached: HistoryCatalog["nodes"], ids: string[], tags?: ResourceTagsSettings): string[] {
+  if (!context || !tags?.enabled || !ids.length) return [];
+  const index = buildResourceTagsIndex(tags);
+  return cached.filter(({ key }) => {
+    const [name] = JSON.parse(key); // parseHistoryCatalog validated the canonical [name, UID].
+    return resourceTagsForTarget(tags, index, { context, resource: "nodes", name }).some(tag => ids.includes(tag.id));
+  }).map(option => option.key);
 }
 export function sampleLabel(value: string): string { return value.startsWith("0001-") ? "Unavailable" : new Date(value).toLocaleString(); }
 export function trendFirstSeen(point: TrendPoint): number { return point.firstSeen ?? point.counts?.firstSeen ?? 0; }

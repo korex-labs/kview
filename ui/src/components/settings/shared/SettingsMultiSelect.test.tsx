@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import SettingsMultiSelect from "./SettingsMultiSelect";
-import { denseSelectMenuProps } from "./denseSelectMenuProps";
+import { ThemeProvider } from "../../../theme/ThemeProvider";
 
 afterEach(cleanup);
 
@@ -11,10 +11,9 @@ it("preserves dense checkbox menu geometry, selection, keyboard focus and Escape
   function Harness() {
     const [value, setValue] = useState(["one"]);
     return <SettingsMultiSelect id="dense-fixture" label="Resources" value={value} onChange={setValue}
-      options={[{ value: "one", label: "Pods" }, { value: "two", label: "Services" }]}
-      menuProps={denseSelectMenuProps} />;
+      options={[{ value: "one", label: "Pods" }, { value: "two", label: "Services" }]} />;
   }
-  render(<Harness />);
+  render(<ThemeProvider><Harness /></ThemeProvider>);
   const trigger = screen.getByRole("combobox", { name: "Resources" });
   act(() => trigger.focus());
   fireEvent.mouseDown(trigger);
@@ -22,13 +21,7 @@ it("preserves dense checkbox menu geometry, selection, keyboard focus and Escape
   const services = screen.getByRole("option", { name: "Services" });
   expect(document.activeElement).toBe(pods);
   expect(getComputedStyle(pods).minHeight).toBe("30px");
-  // Preserve the original density config exactly. jsdom does not resolve MUI's
-  // logical padding against physical defaults consistently.
-  expect(denseSelectMenuProps.slotProps.paper.sx).toEqual({
-    "& .MuiMenuItem-root": { minHeight: 30, py: 0.25, fontSize: "0.875rem" },
-    "& .MuiCheckbox-root": { py: 0.25 },
-    "& .MuiListItemText-root": { my: 0 },
-  });
+  expect(getComputedStyle(services).paddingLeft).toBe("10px");
   fireEvent.keyDown(pods, { key: "ArrowDown" });
   expect(document.activeElement).toBe(services);
   fireEvent.click(services);

@@ -218,7 +218,7 @@ export function ResourceMacrosEditorButton({ target }: { target: MacroEditorTarg
           </Box>
         ))}
         <Divider />
-        <MenuItem dense onClick={() => setShowInherited((value) => !value)} sx={{ minHeight: 34 }}>
+        <MenuItem dense onClick={() => setShowInherited((value) => !value)}>
           <Checkbox size="small" checked={showInherited} />
           <ListItemText
             primary="Show inherited and extracted macros"
@@ -236,7 +236,7 @@ export function ResourceMacrosEditorButton({ target }: { target: MacroEditorTarg
         ) : null}
         {showInherited
           ? inherited.map((macro) => (
-            <MenuItem key={`${macro.definitionId}-${macro.name}`} dense disabled sx={{ minHeight: 34 }}>
+            <MenuItem key={`${macro.definitionId}-${macro.name}`} dense disabled>
               <ListItemText
                 primary={`$${macro.name}`}
                 secondary={macroSecondaryText(macro)}

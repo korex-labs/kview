@@ -16,6 +16,7 @@ import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import type { DashboardSignalFilter } from "../../../types/api";
 import { getDashboardSignalFilterCategoryPolicy } from "../../../utils/k8sResources";
 import { namespacePopupWidth } from "../../../theme/namespacePopupWidth";
+import { dropdownFieldHeight } from "../../../theme/dropdownComponents";
 import ScopedCountChip from "../../shared/ScopedCountChip";
 
 type Option = Omit<DashboardSignalFilter, "count"> & { count?: number; group: string; sections: string[] };
@@ -109,7 +110,7 @@ export default function SignalFilterToolbar(props: Props) {
     const label = first?.label === "All" ? `${first.sections[0]}: All` : first?.label;
     return <Button key={name} size="small" variant="outlined" aria-haspopup="dialog"
       aria-expanded={menu?.name === name} aria-controls={menu?.name === name ? popupId : undefined}
-      endIcon={<ArrowDropDownIcon />} sx={{ maxWidth: "100%", textTransform: "none" }}
+      endIcon={<ArrowDropDownIcon />} sx={{ minWidth: 0, height: dropdownFieldHeight, justifyContent: "space-between" }}
       onClick={event => { setMenu({ name, anchor: event.currentTarget }); setSearch(""); }}>
       <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
         {name}{label && `: ${label}`}{active.length > 1 && ` +${active.length - 1}`}
@@ -117,15 +118,15 @@ export default function SignalFilterToolbar(props: Props) {
     </Button>;
   }
 
-  return <Box role="group" aria-label="Signal filters" sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 0.75, minWidth: 0 }}>
+  return <Box role="group" aria-label="Signal filters" sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 9rem), 1fr))", alignItems: "center", gap: 0.75, minWidth: 0 }}>
     <TextField size="small" label="Search signals" value={query} onChange={e => onQuery(e.target.value)}
-      placeholder="name, kind, namespace..." sx={{ width: 200, maxWidth: "100%" }} />
+      placeholder="name, kind, namespace..." sx={{ minWidth: 0, "& .MuiInputBase-root": { height: dropdownFieldHeight } }} />
     {chooser(groups[0])}
     {options.filter(f => f.group === "Severity").map(f => <Button key={f.id} size="small"
       aria-label={`${f.label}: ${props.facetsStale ? "count unavailable" : f.count ?? "count unavailable"}`} aria-pressed={selected.includes(f.id)}
-      sx={{ minWidth: 0, p: 0, textTransform: "none", outline: selected.includes(f.id) ? "2px solid currentColor" : undefined }}
+      sx={{ minWidth: 0, height: dropdownFieldHeight, p: 0, textTransform: "none", outline: selected.includes(f.id) ? "2px solid currentColor" : undefined }}
       onClick={() => onSelect(f.id)}>
-      <ScopedCountChip label={f.label.replace(/ severity$/i, "")} count={props.facetsStale ? "—" : f.count ?? "—"} color={tone(f)} />
+      <ScopedCountChip sx={{ width: "100%", height: "100%", "&& .MuiChip-label, & .MuiChip-label > span": { width: "100%" }, "& .MuiChip-label > span > span:first-of-type": { flex: 1 } }} label={f.label.replace(/ severity$/i, "")} count={props.facetsStale ? "—" : f.count ?? "—"} color={tone(f)} />
     </Button>)}
     {(narrow ? ["Filters"] : [...groups.slice(1), "More filters"]).map(chooser)}
     <Popover open={Boolean(menu)} anchorEl={menu?.anchor} onClose={() => setMenu(null)}

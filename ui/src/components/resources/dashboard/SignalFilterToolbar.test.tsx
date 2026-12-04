@@ -35,6 +35,16 @@ function mount(combined: boolean, initial = ["top"]) {
 }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+it("aligns search, source, severity and facet triggers on equal responsive tracks", () => {
+  mount(true);
+  const toolbar = screen.getByRole("group", { name: "Signal filters" });
+  expect(getComputedStyle(toolbar).gridTemplateColumns).toContain("auto-fit");
+  const field = within(toolbar).getByLabelText("Search signals").closest(".MuiInputBase-root")!;
+  for (const control of [field, ...within(toolbar).getAllByRole("button")]) {
+    expect(getComputedStyle(control).height).toBe("40px");
+  }
+});
+
 it("uses one canonical namespace choice while preserving both All IDs and live multi-selection", () => {
   const { onSelect } = mount(true);
   fireEvent.click(screen.getByRole("button", { name: "Namespace" }));
