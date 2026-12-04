@@ -142,7 +142,7 @@ export default function ResourceMapGraph({
         zoomOnPinch
         preventScrolling
         proOptions={{ hideAttribution: true }}
-        colorMode={theme.palette.mode}
+        forceColorMode={theme.palette.mode}
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="rgba(127, 127, 127, 0.28)" />
         <ViewportControls targetId={response.targetId} layoutKey={layoutKey} />

@@ -76,6 +76,26 @@ describe("ResourceMapPanel", () => {
     expect(apiGetWithContext).not.toHaveBeenCalled();
   });
 
+  it("updates the mounted graph when the active MUI theme changes", async () => {
+    const open = vi.fn();
+    const map = (mode: "light" | "dark") => (
+      <ThemeProvider theme={createTheme({ palette: { mode } })}>
+        <ResourceMapSvg response={response} onOpenResource={open} />
+      </ThemeProvider>
+    );
+    const view = render(map("light"));
+    const region = await screen.findByRole("region", { name: "Resource relationship map" });
+    const flow = region.querySelector<HTMLElement>(".react-flow")!;
+    for (const mode of ["dark", "light"] as const) {
+      view.rerender(map(mode));
+      expect(region.querySelector(".react-flow")).toBe(flow);
+      expect(flow.classList.contains(mode)).toBe(true);
+      expect(flow.classList.contains(mode === "dark" ? "light" : "dark")).toBe(false);
+    }
+    expect(apiGet).not.toHaveBeenCalled();
+    expect(apiGetWithContext).not.toHaveBeenCalled();
+  });
+
   it("collapses direct zero-replica rollout history while preserving current and unknown ReplicaSets", async () => {
     const current = { ...node("rs-current", "ReplicaSet", "api-current", "child", 1, "replicasets"), replicaSet: { revision: 10, desired: 0, ready: 0 } };
     const oldOne = { ...node("rs-old-1", "ReplicaSet", "api-old-1", "child", 1, "replicasets"), replicaSet: { revision: 1, desired: 0, ready: 0 } };
