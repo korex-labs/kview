@@ -79,7 +79,11 @@ func TestTrendSeverityDelta(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer s.Close()
+			defer func() {
+				if err := s.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
 			qs, hs := query(15), query(60)
 			qw := &SeverityDelta{High: 1, Medium: 1, Low: 1}
 			hw := &SeverityDelta{High: 1, Medium: 2, Low: 2}

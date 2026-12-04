@@ -36,7 +36,8 @@ func (s *Server) registerControlInspectionRoutes(api chi.Router) {
 			}
 			name := chi.URLParam(r, "name")
 			// The built-in core APIService is named v1. (empty group).
-			if r.URL.RawQuery != "" || name != "" && !(spec.resource == "apiservices" && name == "v1.") && len(validation.IsDNS1123Subdomain(name)) != 0 {
+			coreAPIService := spec.resource == "apiservices" && name == "v1."
+			if r.URL.RawQuery != "" || name != "" && !coreAPIService && len(validation.IsDNS1123Subdomain(name)) != 0 {
 				writeErrorResponse(w, 400, "invalid inspection request")
 				return
 			}
@@ -83,13 +84,13 @@ func readControlInspection(ctx context.Context, client rest.Interface, group, re
 		if err != nil {
 			return nil, err
 		}
-		defer stream.Close()
 		data, err := io.ReadAll(io.LimitReader(stream, remaining+1))
+		closeErr := stream.Close()
 		remaining -= int64(len(data))
 		if remaining < 0 {
 			return nil, errStorageLimit
 		}
-		return data, err
+		return data, errors.Join(err, closeErr)
 	}
 	project := func(raw json.RawMessage) (any, error) { return projectControl(resource, raw, name != "") }
 	if name != "" {

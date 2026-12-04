@@ -132,7 +132,7 @@ func TestEnrichWorkloadListItemsForAPI(t *testing.T) {
 func TestEnrichHorizontalPodAutoscalerListItemsForAPI(t *testing.T) {
 	out := EnrichHorizontalPodAutoscalerListItemsForAPI([]dto.HorizontalPodAutoscalerDTO{
 		{
-			ScaleTargetRef: dto.ScaleTargetRefDTO{Kind: "Deployment", Name: "api"},
+			ScaleTargetRef:   dto.ScaleTargetRefDTO{Kind: "Deployment", Name: "api"},
 			HealthBucket:     deployBucketDegraded,
 			NeedsAttention:   true,
 			MinReplicas:      1,
@@ -142,7 +142,7 @@ func TestEnrichHorizontalPodAutoscalerListItemsForAPI(t *testing.T) {
 			AttentionReasons: []string{"replicas are pinned at maxReplicas"},
 		},
 		{
-			ScaleTargetRef: dto.ScaleTargetRefDTO{Kind: "Deployment", Name: "api"},
+			ScaleTargetRef:   dto.ScaleTargetRefDTO{Kind: "Deployment", Name: "api"},
 			HealthBucket:     deployBucketDegraded,
 			NeedsAttention:   true,
 			MinReplicas:      2,
@@ -152,7 +152,7 @@ func TestEnrichHorizontalPodAutoscalerListItemsForAPI(t *testing.T) {
 			AttentionReasons: []string{"current replicas are below minReplicas"},
 		},
 		{
-			ScaleTargetRef: dto.ScaleTargetRefDTO{Kind: "Deployment", Name: "api"},
+			ScaleTargetRef:  dto.ScaleTargetRefDTO{Kind: "Deployment", Name: "api"},
 			HealthBucket:    deployBucketProgressing,
 			CurrentReplicas: 1,
 			DesiredReplicas: 2,

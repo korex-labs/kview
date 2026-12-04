@@ -27,7 +27,11 @@ func TestTrendQuarterCompactionReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	q := TrendQuery{ResolutionMinutes: 15, Context: "synthetic-a", From: epoch, To: epoch.Add(time.Hour), AsOf: epoch.Add(48 * time.Minute)}
 	r, err := s.QueryTrends(q)
 	if err != nil {

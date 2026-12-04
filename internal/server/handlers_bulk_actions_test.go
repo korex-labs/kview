@@ -104,10 +104,14 @@ func TestBulkActionsWire(t *testing.T) {
 				}
 				if uid != liveUID {
 					w.WriteHeader(409)
-					fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Conflict","code":409}`)
+					if _, err := fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Conflict","code":409}`); err != nil {
+						t.Error(err)
+					}
 					return
 				}
-				fmt.Fprintf(w, `{"kind":%q,"apiVersion":%q,"metadata":{"uid":%q}}`, tc.kind, version, uid)
+				if _, err := fmt.Fprintf(w, `{"kind":%q,"apiVersion":%q,"metadata":{"uid":%q}}`, tc.kind, version, uid); err != nil {
+					t.Error(err)
+				}
 			}))
 			s.actions.RegisterNativeBulkActions()
 			req := actions.BulkRequest{Action: tc.id, Group: tc.group, Resource: tc.resource, APIVersion: version, Targets: []actions.BulkTarget{{Namespace: tc.ns, Name: "replaced", UID: "selected-replaced"}, {Namespace: tc.ns, Name: "present", UID: "selected-present"}}}
