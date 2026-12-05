@@ -1,3 +1,4 @@
+import { selectPodLogLines } from "./selectPodLogLines";
 import PodBudgets from "../poddisruptionbudgets/PodBudgets";
 import ClassReference from "../inspection/ClassReference";
 import StorageLink from "../storage/StorageLink";
@@ -44,6 +45,8 @@ import TerminalIcon from "@mui/icons-material/Terminal";
 import BugReportOutlinedIcon from "@mui/icons-material/BugReportOutlined";
 import { apiGet, toApiError, type ApiError } from "../../../api";
 import { useConnectionState } from "../../../connectionState";
+import { podLogMatchRanges } from "./podLogMatchRanges";
+import type { TextRange } from "../../shared/textHighlights";
 import SyntaxHighlighter from "../../shared/SyntaxHighlight";
 import { TextViewerFrame, TEXT_VIEWER_TAIL_PADDING } from "../../shared/TextViewerFontControls";
 import { useTextViewerFontSize } from "../../shared/useTextViewerFontSize";
@@ -299,19 +302,6 @@ function formatIngressTlsLabel(count?: number) {
   return num > 0 ? `Yes (${num})` : "No";
 }
 
-function formatPretty(lines: string[]): string {
-  const out: string[] = [];
-  lines.forEach((line) => {
-    const prettyStr = tryPrettyJSONLine(line);
-    if (prettyStr) {
-      out.push(prettyStr);
-    } else {
-      out.push(line);
-    }
-  });
-  return out.join("\n");
-}
-
 function parseKeyValueOutput(text: string): { rows: Array<{ key: string; value: string }>; parseable: boolean } {
   const lines = text
     .split(/\r?\n/)
@@ -492,6 +482,7 @@ function PodDrawerContent(props: PodDrawerProps) {
   const [container, setContainer] = useState<string>("");
   const [previousLogs, setPreviousLogs] = useState(false);
   const [logsFilter, setLogsFilter] = useState<string>("");
+  const [showLogContext, setShowLogContext] = useState(false);
   const { pretty, lines: lineLimit, wrap: wrapLines } = settings.logs;
   const updateLogPreferences = (patch: Partial<LogPreferences>) => {
     setSettings((current) => ({ ...current, logs: { ...current.logs, ...patch } }));
@@ -841,6 +832,7 @@ function PodDrawerContent(props: PodDrawerProps) {
     setDetailSignals([]);
     setLogLines([]);
     setLogsFilter("");
+    setShowLogContext(false);
     setFollowing(true);
     followPreferenceRef.current = true;
     setExpandedContainers({});
@@ -1033,22 +1025,22 @@ function PodDrawerContent(props: PodDrawerProps) {
   ]);
 
   const renderedLogs = useMemo(() => {
-    const q = logsFilter.trim().toLowerCase();
-
-    const filtered = q
-      ? logLines.filter((l) => l.toLowerCase().includes(q))
-      : logLines;
-
-    const limited = lineLimit > 0 ? filtered.slice(-lineLimit) : filtered;
-
-    if (!pretty) {
-      return limited.join("\n");
-    }
-
-    // Pretty: try parse each line as JSON; if parsed -> pretty multi-line
-    // If not JSON -> keep as-is line.
-    return formatPretty(limited);
-  }, [logLines, logsFilter, pretty, lineLimit]);
+    const rows = selectPodLogLines(logLines, logsFilter, lineLimit, showLogContext);
+    const query = logsFilter.trim().toLowerCase();
+    const ranges: TextRange[] = [];
+    let offset = 0;
+    const text = rows.map(row => {
+      const shown = (pretty && tryPrettyJSONLine(row.text)) || row.text;
+      if (row.match) {
+        for (const { start, end } of podLogMatchRanges(row.text, shown, query)) {
+          ranges.push({ start: offset + start, end: offset + end });
+        }
+      }
+      offset += shown.length + 1;
+      return shown;
+    }).join("\n");
+    return { text, ranges };
+  }, [logLines, logsFilter, pretty, lineLimit, showLogContext]);
 
   useEffect(() => {
     if (!following) return;
@@ -2070,6 +2062,11 @@ function PodDrawerContent(props: PodDrawerProps) {
                       '& [aria-pressed="true"]': { bgcolor: "action.selected", color: "primary.main" },
                       "& .Mui-focusVisible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 },
                     }}>
+                      <AppIconButton label="Match context" tooltip="Show up to 3 lines before and after each match"
+                        disabled={!logsFilter.trim()} aria-pressed={Boolean(logsFilter.trim()) && showLogContext}
+                        onClick={() => setShowLogContext(value => !value)}>
+                        <Box component="span" sx={{ fontSize: "0.85rem", fontWeight: 600 }}>±3</Box>
+                      </AppIconButton>
                       <Box role="group" aria-label="Log source" sx={{ display: "flex", border: 1, borderColor: "divider", borderRadius: 1 }}>
                         <AppIconButton label="Current" tooltip="Current container logs" aria-pressed={!previousLogs}
                           onClick={() => { if (previousLogs) { resetLogFollow(false); setPreviousLogs(false); } }}>
@@ -2111,6 +2108,7 @@ function PodDrawerContent(props: PodDrawerProps) {
                     sx={{
                       minHeight: 0,
                       pb: TEXT_VIEWER_TAIL_PADDING,
+                      "& mark": { bgcolor: "warning.light", color: "warning.contrastText", textShadow: "none" },
                       border: "1px solid var(--code-border)",
                       borderRadius: 2,
                       overflow: "auto",
@@ -2123,6 +2121,7 @@ function PodDrawerContent(props: PodDrawerProps) {
                       key={`${pretty}-${wrapLines}`}
                       language={pretty ? "json" : "text"}
                       appearance="prism"
+                      highlightRanges={renderedLogs.ranges}
                       wrapLongLines={wrapLines}
                       customStyle={{
                         margin: 0,
@@ -2138,7 +2137,7 @@ function PodDrawerContent(props: PodDrawerProps) {
                         },
                       }}
                     >
-                      {renderedLogs || ""}
+                      {renderedLogs.text}
                     </SyntaxHighlighter>
                   </Box>
                   </TextViewerFrame>

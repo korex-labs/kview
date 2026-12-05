@@ -2,8 +2,11 @@ import React, { lazy, Suspense } from "react";
 import { normalizeSyntaxLanguage } from "./syntaxLanguages";
 import { useTextViewerFontSize } from "./useTextViewerFontSize";
 
+import { highlightLeaves, type TextRange } from "./textHighlights";
+
 export type SyntaxHighlightProps = {
   children: string;
+  highlightRanges?: TextRange[];
   language?: string;
   /** Preserve the original Prism palette for log output; editors follow the app theme. */
   appearance?: "theme" | "prism";
@@ -14,7 +17,7 @@ export type SyntaxHighlightProps = {
   lineNumberStyle?: React.CSSProperties;
 };
 
-function PlainSyntax({ children, showLineNumbers, wrapLongLines, customStyle, codeTagProps, lineNumberStyle }: SyntaxHighlightProps) {
+function PlainSyntax({ children, highlightRanges, showLineNumbers, wrapLongLines, customStyle, codeTagProps, lineNumberStyle }: SyntaxHighlightProps) {
   return (
     <pre style={{ margin: 0, padding: "1em", overflowX: "auto", ...customStyle }}>
       <code {...codeTagProps} style={{ fontFamily: "monospace", whiteSpace: wrapLongLines ? "pre-wrap" : "pre", ...codeTagProps?.style }}>
@@ -23,7 +26,7 @@ function PlainSyntax({ children, showLineNumbers, wrapLongLines, customStyle, co
             <span aria-hidden="true" style={{ display: "inline-block", minWidth: "2.25em", paddingRight: "1em", textAlign: "right", userSelect: "none", ...lineNumberStyle }}>{index + 1}</span>
             {line}{index < lines.length - 1 ? "\n" : ""}
           </React.Fragment>
-        )) : children}
+        )) : highlightRanges?.length ? highlightLeaves(highlightRanges)(children) : children}
       </code>
     </pre>
   );

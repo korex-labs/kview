@@ -46,6 +46,10 @@ wraps to two rows in narrow drawers. Icon controls have tooltips and selected st
 - **Container** selects the container and automatically loads its logs.
 - **Lines** chooses the requested tail: `100` (default), `500`, `1000`, or `5000`.
 - **Filter** applies a plain, case-insensitive substring filter to buffered lines.
+  Leading and trailing filter spaces are ignored. Current and previous logs highlight
+  matching text; **Pretty JSON** can change how a match is displayed. By default, only matching lines appear. Select **Match context** (±3) to show up to three
+  buffered lines before and after each match without reconnecting. Overlapping
+  groups appear once; gap markers count hidden lines.
 - **Current** (play icon) selects the current container instance; it is not a pause button.
 - **History** selects the last terminated instance of that container, stops the
   old stream, clears its buffer, and automatically reads previous logs once.

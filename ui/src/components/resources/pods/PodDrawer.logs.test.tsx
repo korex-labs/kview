@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiGet } from "../../../api";
 import { ActiveContextProvider } from "../../../activeContext";
@@ -88,11 +88,11 @@ describe("Pod logs sources", () => {
     fireEvent.click(button("Pretty JSON"));
     fireEvent.click(button("Wrap"));
     expect(Socket.instances).toHaveLength(1);
-    expect(screen.getByText("match [literal]")).toBeTruthy();
+    expect(screen.getByText("[literal]", { selector: "mark" }).closest("code")?.textContent).toBe("match [literal]");
     expect(screen.queryByText("other")).toBeNull();
     follow();
     expect(first.close).toHaveBeenCalledOnce();
-    expect(screen.getByText("match [literal]")).toBeTruthy();
+    expect(screen.getByText("[literal]", { selector: "mark" }).closest("code")?.textContent).toBe("match [literal]");
     select("Lines", "1000");
     expect(Socket.instances).toHaveLength(2);
     expect(Object.fromEntries(new URL(latest().url).searchParams)).toMatchObject({ tail: "1000", follow: "0" });
@@ -110,6 +110,63 @@ describe("Pod logs sources", () => {
     expect(Object.fromEntries(new URL(latest().url).searchParams)).toMatchObject({ tail: "1000", follow: "0", previous: "1" });
     fireEvent.click(button("Current"));
     expect(Object.fromEntries(new URL(latest().url).searchParams)).toMatchObject({ tail: "1000", follow: "1", previous: "0" });
+  });
+
+  it("expands filtered matches from the growing buffer without reopening the socket", async () => {
+    await act(async () => { render(<Harness />); });
+    const socket = latest();
+    const toggle = button("Match context");
+    expect(toggle.hasAttribute("disabled")).toBe(true);
+    act(() => socket.message("hidden\nbefore 1\nbefore 2\nbefore 3\nMATCH"));
+    fireEvent.change(screen.getByRole("textbox", { name: "Filter" }), { target: { value: "match" } });
+    const output = screen.getByText("MATCH").closest("pre")!;
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(toggle);
+    act(() => socket.message("after"));
+    expect(output.textContent).toBe("… 1 line hidden …\nbefore 1\nbefore 2\nbefore 3\nMATCH\nafter");
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(toggle);
+    expect(output.textContent).toBe("MATCH");
+    expect(Socket.instances).toHaveLength(1);
+    expect(socket.close).not.toHaveBeenCalled();
+  });
+
+  it("marks literal hits but not context or gap labels in live and previous logs", async () => {
+    await act(async () => { render(<Harness />); });
+    fireEvent.click(button("Pretty JSON"));
+    const input = screen.getByRole("textbox", { name: "Filter" });
+    const filter = (value: string) => fireEvent.change(input, { target: { value } });
+    const marks = () => Array.from(document.querySelectorAll("code mark"), el => el.textContent);
+    act(() => latest().message("skip\na\nb\nc\nHiDdEn HIDDEN"));
+    filter(" hidden ");
+    fireEvent.click(button("Match context"));
+    expect(document.querySelector("code")?.textContent).toContain("… 1 line hidden …");
+    expect(marks()).toEqual(["HiDdEn", "HIDDEN"]);
+    act(() => latest().message("İ <img> [a.] [A.]"));
+    filter(" [A.] ");
+    expect(marks()).toEqual(["[a.]", "[A.]"]);
+    expect(document.querySelector("code img")).toBeNull();
+    fireEvent.click(button("History"));
+    act(() => latest().message("previous [a.]"));
+    expect(marks()).toEqual(["[a.]"]);
+    filter("   ");
+    expect(marks()).toEqual([]);
+    expect(Socket.instances).toHaveLength(2);
+  });
+
+  it("projects a raw JSON match across Pretty spacing and syntax tokens", async () => {
+    await act(async () => { render(<Harness />); });
+    act(() => latest().message('{"ok":true,"other":false}'));
+    fireEvent.change(screen.getByRole("textbox", { name: "Filter" }), { target: { value: '"OK":TRUE' } });
+    await waitFor(() => expect(document.querySelectorAll("pre code mark").length).toBeGreaterThan(1));
+    const code = document.querySelector("pre code")!;
+    expect(code.textContent).toBe('{\n  "ok": true,\n  "other": false\n}');
+    const marks = Array.from(code.querySelectorAll("mark"));
+    expect(marks.map(mark => mark.textContent).join("")).toBe('"ok": true');
+    const selection = document.createRange();
+    selection.selectNodeContents(code);
+    expect(selection.toString()).toBe(code.textContent);
+    expect(Socket.instances).toHaveLength(1);
   });
 
   it("changes font size without reconnecting, clearing payload, or replacing the scroll body", async () => {
