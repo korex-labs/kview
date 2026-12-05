@@ -250,6 +250,7 @@ func (s *Server) registerSessionRoutes(api chi.Router) {
 			RemotePort int    `json:"remotePort"`
 			LocalPort  int    `json:"localPort"`
 			LocalHost  string `json:"localHost"`
+			FreePort   bool   `json:"freePort"`
 			Title      string `json:"title"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -263,6 +264,10 @@ func (s *Server) registerSessionRoutes(api chi.Router) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "namespace and one of pod/service are required"})
 			return
 		}
+		if body.LocalPort < 0 || (body.FreePort && body.LocalPort != 0) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid local port selection"})
+			return
+		}
 		if body.RemotePort <= 0 {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "remotePort must be > 0"})
 			return
@@ -274,7 +279,7 @@ func (s *Server) registerSessionRoutes(api chi.Router) {
 			targetResource = serviceName
 		}
 
-		clusterName := s.mgr.ActiveContext()
+		clusterName := s.readContextName(r)
 		title := strings.TrimSpace(body.Title)
 		if title == "" {
 			title = fmt.Sprintf("Port-forward %s/%s :%d", ns, targetResource, body.RemotePort)
@@ -334,7 +339,7 @@ func (s *Server) registerSessionRoutes(api chi.Router) {
 		localPort := 0
 		if body.LocalPort > 0 {
 			localPort = body.LocalPort
-		} else if kube.IsTCPPortAvailable(strings.TrimSpace(body.LocalHost), body.RemotePort) {
+		} else if !body.FreePort && kube.IsTCPPortAvailable(strings.TrimSpace(body.LocalHost), body.RemotePort) {
 			// Prefer same local port as remote when available.
 			localPort = body.RemotePort
 		}
@@ -359,7 +364,7 @@ func (s *Server) registerSessionRoutes(api chi.Router) {
 			effectiveLocal, stopFn, err = startForward(0)
 		}
 
-		if err != nil && targetKind == "service" {
+		if err != nil && targetKind == "service" && !(body.LocalPort > 0 && errors.Is(err, kube.ErrLocalPortInUse)) {
 			// Some clusters/kube-proxies do not support service port-forward robustly.
 			// Fallback to one backing Pod while preserving service metadata in session.
 			if podName, podErr := svcs.ResolveServiceTargetPod(ctx, clients, ns, targetResource); podErr == nil && podName != "" {
@@ -389,6 +394,11 @@ func (s *Server) registerSessionRoutes(api chi.Router) {
 			created.UpdatedAt = time.Now().UTC()
 			_ = s.sessions.Update(ctx, created)
 			_ = s.sessions.Stop(ctx, created.ID)
+			if body.LocalPort > 0 && errors.Is(err, kube.ErrLocalPortInUse) {
+				// Sessions have no owner identity. Never infer ownership from a matching endpoint.
+				writeJSON(w, http.StatusConflict, map[string]any{"error": &APIError{Code: "local_port_in_use", Message: fmt.Sprintf("Local port %d is already in use.", body.LocalPort)}})
+				return
+			}
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "failed to start port-forward"})
 			return
 		}

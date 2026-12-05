@@ -10,7 +10,7 @@ export type ContextInfo = {
 
 export type ApiError = { status?: number; message: string; details?: unknown };
 
-type ApiErrorShape = { status?: number; message: string };
+type ApiErrorShape = { status?: number; message: string; code?: string };
 
 let defaultApiContext = "";
 
@@ -86,7 +86,7 @@ async function parseErrorResponse(res: Response): Promise<ApiErrorShape> {
       try {
         const parsed = JSON.parse(raw);
         const msg = extractJsonMessage(parsed);
-        if (msg) return normalizeAccessDenied({ status, message: msg });
+        if (msg) return normalizeAccessDenied({ status, message: msg, code: typeof parsed?.error?.code === "string" ? parsed.error.code : undefined });
       } catch {
         // fall through to raw handling
       }
@@ -105,6 +105,7 @@ async function parseErrorResponse(res: Response): Promise<ApiErrorShape> {
 function toError(shape: ApiErrorShape): Error {
   const err = new Error(shape.message);
   (err as Error & { status?: number }).status = shape.status;
+  if (shape.code) Object.assign(err, { code: shape.code });
   return err;
 }
 

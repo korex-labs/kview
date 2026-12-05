@@ -38,6 +38,9 @@ guarantee that the ephemeral container has terminated.
 
 **Port forwards** shows active port-forward sessions with local endpoint,
 remote port, service, pod, and actions to open or stop the forward.
+Leave **Local port** empty to try the remote port number first, then a free port.
+If a port you entered is in use, enter another number or select **Use a free port**
+to retry. The existing listener is left running.
 
 **Logs** shows kview runtime log entries. It auto-scrolls while the user is at
 the bottom of the log table.

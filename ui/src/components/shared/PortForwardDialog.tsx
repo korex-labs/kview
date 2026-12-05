@@ -12,6 +12,8 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
+import { useActiveContext } from "../../activeContext";
+import { submitPortForward, type PortForwardRetry } from "../../sessionsApi";
 import { DialogActionButton } from "./AppActions";
 
 export type PortForwardOption = {
@@ -35,7 +37,13 @@ type Props = {
   onSubmit: () => void;
 };
 
-export default function PortForwardDialog({
+export default function PortForwardDialog(props: Props) {
+  const context = useActiveContext();
+  return <PortForwardForm key={JSON.stringify([props.open, context, props.targetLabel])} {...props} context={context} />;
+}
+
+function PortForwardForm({
+  context,
   open,
   busy,
   targetLabel,
@@ -49,7 +57,12 @@ export default function PortForwardDialog({
   onChangeLocalPort,
   onClose,
   onSubmit,
-}: Props) {
+}: Props & { context: string }) {
+  const [retry, setRetry] = React.useState<PortForwardRetry>();
+  const submit = (useFreePort: boolean) => {
+    setRetry(undefined);
+    submitPortForward({ context, retry: useFreePort ? retry : undefined, onConflict: match => setRetry(() => match) }, onSubmit);
+  };
   const options = remotePortOptions || [];
   const hasOptions = options.length > 0;
 
@@ -81,7 +94,7 @@ export default function PortForwardDialog({
                 labelId="pf-remote-port-label"
                 label="Remote port"
                 value={remotePort}
-                onChange={(e) => onChangeRemotePort(String(e.target.value))}
+                onChange={(e) => { setRetry(undefined); onChangeRemotePort(String(e.target.value)); }}
                 disabled={disabled || busy}
                 autoFocus
               >
@@ -98,7 +111,7 @@ export default function PortForwardDialog({
               type="number"
               size="small"
               value={remotePort}
-              onChange={(e) => onChangeRemotePort(e.target.value)}
+              onChange={(e) => { setRetry(undefined); onChangeRemotePort(e.target.value); }}
               helperText="Container port to forward"
               disabled={disabled || busy}
               fullWidth
@@ -110,14 +123,14 @@ export default function PortForwardDialog({
             type="number"
             size="small"
             value={localPort}
-            onChange={(e) => onChangeLocalPort(e.target.value)}
+            onChange={(e) => { setRetry(undefined); onChangeLocalPort(e.target.value); }}
             helperText="Empty = try same as remote first, then pick free port"
             disabled={disabled || busy}
             fullWidth
           />
-          {error && (
+          {(retry || error) && (
             <Typography variant="caption" color="error">
-              {error}
+              {retry ? `Local port ${localPort} is already in use. Enter another port or use a free port.` : error}
             </Typography>
           )}
         </Box>
@@ -132,7 +145,8 @@ export default function PortForwardDialog({
         >
           Cancel
         </DialogActionButton>
-        <DialogActionButton action="primary" onClick={onSubmit} disabled={busy || disabled}>
+        {retry && <DialogActionButton action="primary" onClick={() => submit(true)} disabled={busy || disabled}>Use a free port</DialogActionButton>}
+        <DialogActionButton action="primary" onClick={() => submit(false)} disabled={busy || disabled}>
           {busy ? "Starting..." : "Start"}
         </DialogActionButton>
       </DialogActions>

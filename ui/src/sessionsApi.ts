@@ -91,11 +91,41 @@ type PortForwardSessionResponse = {
   remotePort: number;
 };
 
+// Drawer callbacks validate and construct the request synchronously before awaiting it.
+// Capture the originating form for that call only; never broadcast conflict details.
+export type PortForwardRetry = (req: PortForwardSessionRequest, token: string, context: string) => boolean;
+type ForwardSubmission = {
+  context: string;
+  onConflict: (retry: PortForwardRetry) => void;
+  retry?: PortForwardRetry;
+};
+let submittingForward: ForwardSubmission | undefined;
+export function submitPortForward(form: ForwardSubmission, submit: () => void) {
+  const previous = submittingForward;
+  submittingForward = form;
+  try { submit(); } finally { submittingForward = previous; }
+}
+
 export async function createPortForwardSession(
   req: PortForwardSessionRequest,
   token: string
 ): Promise<PortForwardSessionResponse> {
-  return apiPost<PortForwardSessionResponse>("/api/sessions/portforward", token, req);
+  const form = submittingForward;
+  const path = "/api/sessions/portforward";
+  const context = form?.context || "";
+  if (form?.retry && !form.retry(req, token, context)) throw new Error("Port-forward target changed");
+  const body = form?.retry ? { ...req, localPort: undefined, freePort: true } : req;
+  try {
+    return await apiPost<PortForwardSessionResponse>(path, token, body, context ? { headers: { "X-Kview-Context": context } } : undefined);
+  } catch (error) {
+    const failure = error as { status?: number; code?: string } | null;
+    if (form && !form.retry && req.localPort && failure?.status === 409 && failure.code === "local_port_in_use") {
+      form.onConflict((next, nextToken, nextContext) => token === nextToken && context === nextContext &&
+        req.namespace === next.namespace && req.pod === next.pod && req.service === next.service &&
+        req.localHost === next.localHost && req.localPort === next.localPort && req.remotePort === next.remotePort);
+    }
+    throw error;
+  }
 }
 
 export type RunContainerCommandRequest = {

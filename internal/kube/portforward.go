@@ -3,18 +3,30 @@ package kube
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
+	"syscall"
 
 	"k8s.io/client-go/tools/portforward"
 	"k8s.io/client-go/transport/spdy"
 
 	"github.com/korex-labs/kview/v5/internal/cluster"
 )
+
+// ErrLocalPortInUse identifies a failure of the local listener, not of the upstream dial.
+var ErrLocalPortInUse = errors.New("local port is already in use")
+
+// client-go flattens listen errors into errOut; the returned error alone loses errno.
+func localPortConflict(err error, diagnostic string, port int) bool {
+	return port > 0 && err != nil && strings.HasPrefix(err.Error(), "unable to listen on any of the requested ports:") &&
+		strings.HasPrefix(diagnostic, fmt.Sprintf("Unable to listen on port %d: Listeners failed to create with the following errors: [", port)) &&
+		strings.Contains(diagnostic, ": bind: "+syscall.EADDRINUSE.Error())
+}
 
 // StartPodPortForward starts a Kubernetes port-forward to a Pod and returns the
 // effective local port and a stop function. If localPort is 0, a free local
@@ -113,6 +125,9 @@ func startPortForward(
 	case err := <-forwardErrCh:
 		close(stopChan)
 		msg := strings.TrimSpace(errBuf.String())
+		if localPortConflict(err, msg, localPort) {
+			return 0, nil, ErrLocalPortInUse
+		}
 		if msg == "" {
 			msg = strings.TrimSpace(outBuf.String())
 		}
