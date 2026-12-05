@@ -1112,6 +1112,12 @@ export default function SettingsView({
     <Box sx={settingsStackSx}>
       <SettingSection title="Appearance" icon={<SettingsIcon name="appearance" />}>
         <SettingRow
+          label="Seasonal logos"
+          hint="Decorate the header logo in the weeks leading up to holidays, using your local date."
+          checked={settings.appearance.seasonalLogosEnabled}
+          onChange={(v) => setSettings((prev) => updateAppearance(prev, { seasonalLogosEnabled: v }))}
+        />
+        <SettingRow
           label="Check for kview updates"
           checked={settings.appearance.releaseChecksEnabled}
           onChange={(v) => setSettings((prev) => updateAppearance(prev, { releaseChecksEnabled: v }))}

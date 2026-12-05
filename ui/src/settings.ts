@@ -258,6 +258,7 @@ export type KviewUserSettingsV1 = {
     dashboardRefreshSec: number;
     smartFiltersEnabled: boolean;
     activityPanelInitiallyOpen: boolean;
+    seasonalLogosEnabled: boolean;
     releaseChecksEnabled: boolean;
     resourceDrawerWidthPx: number;
     yamlSmartCollapse: boolean;
@@ -598,6 +599,7 @@ function defaultUserSettingsV1(): KviewUserSettingsV1 {
       dashboardRefreshSec: 10,
       smartFiltersEnabled: true,
       activityPanelInitiallyOpen: true,
+      seasonalLogosEnabled: true,
       releaseChecksEnabled: false,
       resourceDrawerWidthPx: 820,
       yamlSmartCollapse: true,
@@ -2319,6 +2321,8 @@ function validateUserSettingsV1(input: unknown): KviewUserSettingsV1 | null {
         typeof rawAppearance.activityPanelInitiallyOpen === "boolean"
           ? rawAppearance.activityPanelInitiallyOpen
           : defaults.appearance.activityPanelInitiallyOpen,
+      seasonalLogosEnabled: typeof rawAppearance.seasonalLogosEnabled === "boolean"
+        ? rawAppearance.seasonalLogosEnabled : defaults.appearance.seasonalLogosEnabled,
       releaseChecksEnabled:
         typeof rawAppearance.releaseChecksEnabled === "boolean"
           ? rawAppearance.releaseChecksEnabled

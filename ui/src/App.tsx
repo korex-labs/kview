@@ -8,7 +8,7 @@ import DarkModeIcon from "@mui/icons-material/DarkMode";
 import BrightnessAutoIcon from "@mui/icons-material/BrightnessAuto";
 import ConstructionIcon from "@mui/icons-material/Construction";
 import HelpOutlineIcon from "@mui/icons-material/HelpOutlineOutlined";
-import logoUrl from "./assets/logo.svg";
+import HeaderLogo from "./components/HeaderLogo";
 import Sidebar from "./components/Sidebar";
 import { apiGet, apiGetWithContext, apiPost, setApiDefaultContext } from "./api";
 import type { ApiContextsResponse, ApiNamespacesListResponse, ApiViewResourcesResponse, InvestigationSnapshot } from "./types/api";
@@ -485,13 +485,7 @@ function AppInner() {
           />
           <AppBar position="fixed" sx={{ zIndex: 1201 }}>
             <Toolbar sx={{ position: "relative" }}>
-              <Box
-                component="img"
-                src={logoUrl}
-                alt=""
-                aria-hidden="true"
-                sx={{ width: 42, height: 42, mr: 1.25, flex: "0 0 auto" }}
-              />
+              <HeaderLogo seasonal={settings.appearance.seasonalLogosEnabled} />
               <Typography variant="h6" noWrap component="div">
                 {settingsOpen ? "kview — Settings" : helpOpen ? "kview — Help" : `kview — ${activeContext || "no context"}`}
               </Typography>

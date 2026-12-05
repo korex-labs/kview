@@ -31,6 +31,13 @@ logs and graph controls keep their existing scrolling behavior and styling.
 
 Appearance settings currently include:
 
+- **Seasonal logos**: on by default. Hover over the decorated logo or focus it with the keyboard to see the occasion. On February 13, a birthday cake celebrates kview v1.0.0 (2026), taking precedence over the Valentine’s Day heart for that day. Turn seasonal logos off to keep the original header logo year-round without a holiday tooltip.
+  Dates follow your browser’s local calendar. The header shows a heart February 8–14, a mimosa
+  March 5–8, and eggs from two weeks before Western Easter through Easter Sunday. A witch hat
+  appears October 15–31, a Christmas cap December 15–26, and a New Year firework December 27–January 1.
+  One-day overlays take priority: a birthday candle for Kubernetes on June 6, `>_` for Sysadmin Day
+  on the last Friday in July, and `{}` for Programmer’s Day on day 256 (September 12 in leap years,
+  September 13 otherwise).
 - **Check for kview updates**: optional and off by default. When enabled, kview
   asks the local backend for the latest release while the app is open and shows
   an update notice in the sidebar when the running version is older. Metadata

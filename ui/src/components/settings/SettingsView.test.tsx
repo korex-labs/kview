@@ -432,6 +432,14 @@ describe("SettingsView transfer lifecycle", () => {
     expect(setAppState).not.toHaveBeenCalled();
   });
 
+  it("saves the seasonal logo opt-out through Appearance", () => {
+    renderTransferSettings();
+    const toggle = screen.getByLabelText("Seasonal logos");
+    expect((toggle as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(toggle);
+    expect(loadUserSettings().appearance.seasonalLogosEnabled).toBe(false);
+  });
+
   it("uses the current local settings and publisher when a pending import completes", async () => {
     const pending = deferred<object>();
     vi.mocked(apiPost).mockReturnValueOnce(pending.promise);
