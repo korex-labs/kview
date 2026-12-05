@@ -30,6 +30,9 @@ ui/yarn-debug.log*
 ui/yarn-error.log*
 ui/pnpm-debug.log*
 
+# Private development notes and review drafts (not product documentation)
+/.local-notes/
+
 # --- Build/CI artifacts ---
 .artifacts/
 
