@@ -89,6 +89,19 @@ EOF
 # Honor Codex's configured/default model unless explicitly overridden. Model
 # availability depends on the account/provider; do not pin a global fallback.
 set -- exec -C "$repo_root" -s workspace-write
+if [ -n "${CODEX_MODEL_CATALOG:-}" ]; then
+	case "$CODEX_MODEL_CATALOG" in
+		/*) ;;
+		*) printf '%s\n' 'CODEX_MODEL_CATALOG must be an absolute path' >&2; exit 2 ;;
+	esac
+	if [ ! -f "$CODEX_MODEL_CATALOG" ] || [ ! -r "$CODEX_MODEL_CATALOG" ]; then
+		printf '%s\n' 'CODEX_MODEL_CATALOG must name a readable file' >&2
+		exit 2
+	fi
+	# Pass one TOML string, including any spaces, quotes or backslashes in the path.
+	catalog_value=$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1], ensure_ascii=False))' "$CODEX_MODEL_CATALOG")
+	set -- "$@" -c "model_catalog_json=$catalog_value"
+fi
 if [ -n "$codex_model" ]; then
 	set -- "$@" -m "$codex_model"
 fi

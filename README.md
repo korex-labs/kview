@@ -108,6 +108,21 @@ Release notes live in [CHANGELOG.md](CHANGELOG.md). `make release-tag` validates
 
 The release-note helper uses Codex's configured/default model. To select another model supported by your account/provider, set `CODEX_MODEL` (for example, `CODEX_MODEL=<supported-model> make release-tag TAG=vX.Y.Z`). An unset or empty override leaves model selection to Codex. If the provider rejects the selected model, choose an available model in Codex or supply the override; the helper stops before committing notes or creating the tag. Run `python3 scripts/test-release-notes.py` to check model forwarding and failure handling without calling Codex or tagging this repository.
 
+If Codex reports `failed to refresh available models: request timed out`, check the command's final status and inspect `git status`, HEAD and the target tag before taking any action. The catalog diagnostic alone does not mean generation failed. Do not retry a release that already completed.
+
+For a planned release on Codex CLI 0.172.0, you can bypass remote catalog discovery for just the notes invocation (requires Python 3). Export the installed binary's bundled catalog to a private temporary file, outside the checkout:
+
+```sh
+(
+  catalog=$(mktemp) || exit 1
+  trap 'rm -f "$catalog"' EXIT
+  codex debug models --bundled > "$catalog" &&
+    CODEX_MODEL_CATALOG="$catalog" make release-tag TAG=vX.Y.Z
+)
+```
+
+Use the same Codex binary for export and generation. An unset or empty `CODEX_MODEL_CATALOG` preserves normal discovery. A static catalog can differ from your account's live defaults and available models; it grants no access and generation still needs a working provider connection. Only use a trusted catalog.
+
 To prepare and commit release notes without tagging yet:
 
 ```bash
