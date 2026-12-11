@@ -175,16 +175,19 @@ export default function SignalTrendsChart({ group, onNavigate, title, lines, fro
   })), [plotted, kind]);
   const barSeries = useMemo(() => kind !== "stacked-bar" ? [] : visible.flatMap((line, i) => {
     const buckets = deltaBuckets(line, hours);
+    const token = seriesToken(line.key);
     const channels = ["added", "firstSeen", "removed", "undirected", "reclassified"] as const;
     return channels.filter(channel => channel !== "undirected" && channel !== "reclassified" || buckets.some(b => b[channel] > 0)).map(channel => ({
-      id: `${i}:${channel}`, label: line.label, color: plotted[i].color,
+      id: `${token}:${channel}`, lineKey: line.key, channel, magnitude: channel === "undirected" || channel === "reclassified",
+      label: line.label, color: plotted[i].color,
       stack: "signals", stackOrder: "none" as const, stackOffset: "diverging" as const,
       data: buckets.map(b => (channel === "removed" ? -b.removed : b[channel]) || null),
       // One axis-tooltip row per identity, including when only outlined segments are populated.
       valueFormatter: (_value: number | null, { dataIndex }: { dataIndex: number }) => channel === "added" ? deltaTooltip(buckets[dataIndex]) : null,
     }));
   }), [visible, plotted, hours, kind]);
-  const hasMagnitude = barSeries.some(series => series.id.endsWith(":undirected") || series.id.endsWith(":reclassified"));
+  const barsById = useMemo(() => new Map(barSeries.map(bar => [bar.id, bar])), [barSeries]);
+  const hasMagnitude = barSeries.some(bar => bar.magnitude);
   const hasObservations = (kind === "stacked-bar" ? barSeries : series).some(line => line.data.some(value => value !== null));
   const common: Pick<LineChartProps, "height" | "title" | "desc" | "yAxis" | "margin" | "grid" | "skipAnimation" | "hideLegend" | "sx"> = {
     height: 240,
@@ -202,15 +205,16 @@ export default function SignalTrendsChart({ group, onNavigate, title, lines, fro
     {kind === "stacked-bar" && !hasObservations && emptyText ? <Box sx={{ height: 240, px: 2, display: "grid", placeItems: "center", textAlign: "center" }}>
       <Typography variant="body2" color="text.secondary">{emptyText}</Typography>
     </Box> : kind === "stacked-bar" ? <BarChart {...common} series={barSeries} onHighlightChange={item => {
-      const line = item && visible[Number(String(item.seriesId).split(":")[0])];
-      setChartHighlight(line ? { seriesId: line.key } : null);
+      const bar = item && barsById.get(item.seriesId);
+      if (!item || bar) setChartHighlight(bar ? { seriesId: bar.lineKey } : null);
     }}
       xAxis={[{ ...timeAxis, scaleType: "band", categoryGapRatio: 0.2, tickLabelInterval: (_value, index) => index % Math.max(1, Math.ceil(timestamps.length / 4)) === 0 }]}
       axisHighlight={{ x: "band", y: "none" }} slotProps={{ tooltip, bar: ({ seriesId }) => {
-        const [index, channel] = String(seriesId).split(":");
-        const faded = highlightedKey !== null && visible[Number(index)].key !== highlightedKey;
-        const magnitude = channel === "undirected" || channel === "reclassified";
-        return { style: { ...(magnitude ? { stroke: plotted[Number(index)].color, strokeWidth: 1, fillOpacity: 0.2 } : {}), opacity: faded ? 0.15 : channel === "firstSeen" ? 0.5 : 1 } };
+        // MUI can resolve a previous period's bar slot while reconciling new series.
+        const bar = barsById.get(seriesId);
+        if (!bar) return { style: { opacity: 0, pointerEvents: "none" } };
+        const faded = highlightedKey !== null && bar.lineKey !== highlightedKey;
+        return { style: { ...(bar.magnitude ? { stroke: bar.color, strokeWidth: 1, fillOpacity: 0.2 } : {}), opacity: faded ? 0.15 : bar.channel === "firstSeen" ? 0.5 : 1 } };
       } }}
     ><ChartsReferenceLine y={0} lineStyle={{ stroke: theme.palette.text.secondary }} /></BarChart> : <LineChart {...common} highlightedItem={highlightedItem} onHighlightChange={setChartHighlight}
       series={series.map(series => ({ ...series, area: kind === "stacked-area", curve: "linear", connectNulls: false, showMark: false }))}

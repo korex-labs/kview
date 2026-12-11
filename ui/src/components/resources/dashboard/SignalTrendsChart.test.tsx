@@ -457,6 +457,41 @@ it.each(["severity", "rules", "nodes", "namespaces"] as const)("keeps both signe
   fireEvent.keyDown(chart, { key: "ArrowRight" });
   expect(tooltip.textContent).toContain("|4|");
 });
+it("reconciles stacked delta bars across period changes in both directions", () => {
+  const survivor = 'node:["a/b","uid:1"]';
+  const sample = (hours: number, key: string, count: number) => changes([count, ...Array<number | null>(hours - 1).fill(null)], key);
+  const legacy = sample(24, "legacy", 4);
+  delete legacy.points[0].directionalDelta;
+  const day = [sample(24, "old", 2), sample(24, survivor, 3), legacy];
+  const week = [sample(168, survivor, 5), sample(168, "new", 7)];
+  const chart = (lines: ChartLine[], hours: number) => <SignalTrendsChart title="Changes" kind="stacked-bar" lines={lines} from={from}
+    to={new Date(Date.parse(from) + lines[0].points.length * trendHour).toISOString()} hours={hours} />;
+  const view = render(chart(day, 1));
+  const bars = () => [...view.container.querySelectorAll<SVGRectElement>(".MuiBarChart-element")];
+  const keys = () => [...view.container.querySelectorAll<HTMLElement>("[data-legend-series]")].map(row => row.dataset.legendSeries);
+  const surface = view.container.querySelector(".MuiChartsSurface-root");
+  const kept = bars()[1];
+  const color = kept.getAttribute("fill");
+  expect(color).toBeTruthy();
+  expect(bars()[2].style.stroke).toBeTruthy();
+
+  view.rerender(chart(week, 6));
+  expect(keys()).toEqual([survivor, "new"]);
+  expect(bars()).toHaveLength(2);
+  expect(bars()[0]).toBe(kept);
+  expect(kept.getAttribute("fill")).toBe(color);
+  expect(legendCells(`Series ${survivor}`)[3]).toBe("5");
+  fireEvent.mouseEnter(screen.getByRole("row", { name: `Series ${survivor}` }));
+  expect(bars().map(bar => bar.style.opacity)).toEqual(["1", "0.15"]);
+
+  view.rerender(chart(day, 1));
+  expect(view.container.querySelector(".MuiChartsSurface-root")).toBe(surface);
+  expect(keys()).toEqual(["old", survivor, "legacy"]);
+  expect(bars()[1]).toBe(kept);
+  expect(kept.getAttribute("fill")).toBe(color);
+  expect(bars().map(bar => bar.style.opacity)).toEqual(["0.15", "1", "0.15"]);
+  expect(bars()[2].style.stroke).toBeTruthy();
+});
 it("separates known legacy discoveries from undirected activity without assigning a sign", () => {
   const data = changes([4, null], "legacy");
   delete data.points[0].directionalDelta;
