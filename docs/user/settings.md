@@ -2,8 +2,10 @@
 
 kview settings are stored in the browser profile through localStorage. Settings
 are auto-saved as soon as a control changes. There is no separate **Save**
-button. Settings can be exported and imported as JSON. Imports are the exception
-to autosave: uploading or pasting opens a section-by-section preview with
+button. Settings can be exported and imported as JSON. New commands and actions are saved only when you choose **Add**;
+**Cancel** or Escape discards the draft. Adding an exclusion rule or condition
+updates the exclusions editor; choose **Save exclusions** to apply the rules.
+Imports also require confirmation: uploading or pasting opens a section-by-section preview with
 expandable differences and **Apply** / **Cancel**, not a native confirmation.
 Only selected sections are applied. Preview may read remote records, but writes
 start only on Apply; cancellation cannot undo remote writes already completed.
@@ -18,6 +20,11 @@ unless exported and imported elsewhere.
 
 Settings tab groups scroll when space is limited, with overflow arrows available
 on narrow/mobile screens. Tab labels and keyboard navigation remain available.
+
+To reorder cards, drag a card by its title and drop it on another card in the same list.
+You can also activate the title with a click, Enter, or Space and choose a numbered
+position. In the Signals tab, the positions follow the visible filter results and
+changes apply to the selected settings scope.
 
 ## Appearance And Workflow
 

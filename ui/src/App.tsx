@@ -160,6 +160,13 @@ function AppInner() {
   const [section, setSection] = useState<Section>("pods");
   const [customResourcesFilterIntent, setCustomResourcesFilterIntent] = useState<{ value: string; nonce: number } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsWorkspace = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const opener = document.activeElement;
+    settingsWorkspace.current?.focus();
+    return () => { if (opener instanceof HTMLElement && opener.isConnected) opener.focus(); };
+  }, [settingsOpen]);
   const [helpOpen, setHelpOpen] = useState(false);
   const [searchMapContext, setSearchMapContext] = useState("");
   const [searchDrawerDestination, setSearchDrawerDestination] = useState<ResourceDrawerDestination>("details");
@@ -426,7 +433,7 @@ function AppInner() {
       : bootstrapPhase === "error"
         ? bootstrapError || "Startup did not complete."
         : "Preparing the active cluster view. Cached data may appear first while live snapshots refresh.";
-  const resourcesOpen = !settingsOpen && !helpOpen;
+  const resourcesOpen = !helpOpen;
 
   return (
     <ActiveContextProvider value={activeContext}>
@@ -456,10 +463,7 @@ function AppInner() {
             setSearchFocusRequest((prev) => ({ nonce: prev.nonce + 1, query }));
           }}
           onSelectSection={onSelectSection}
-          onOpenSettings={() => {
-            setHelpOpen(false);
-            setSettingsOpen(true);
-          }}
+          onOpenSettings={() => setSettingsOpen(true)}
         >
           <DataplaneSettingsSync token={token} />
           <Box
@@ -474,9 +478,9 @@ function AppInner() {
           }}
         >
           <CssBaseline />
-          <OutreachDialog ready={outreachReady && resourcesOpen} />
+          <OutreachDialog ready={outreachReady && resourcesOpen && !settingsOpen} />
           <StartupDialog
-            open={resourcesOpen && bootstrapPhase !== "ready"}
+            open={resourcesOpen && !settingsOpen && bootstrapPhase !== "ready"}
             mode={startupMode}
             message={startupMessage}
             steps={startupSteps(bootstrapPhase, bootstrapDetail)}
@@ -487,9 +491,9 @@ function AppInner() {
             <Toolbar sx={{ position: "relative" }}>
               <HeaderLogo seasonal={settings.appearance.seasonalLogosEnabled} />
               <Typography variant="h6" noWrap component="div">
-                {settingsOpen ? "kview — Settings" : helpOpen ? "kview — Help" : `kview — ${activeContext || "no context"}`}
+                {helpOpen ? "kview — Help" : `kview — ${activeContext || "no context"}`}
               </Typography>
-              {resourcesOpen ? (
+              {resourcesOpen && !settingsOpen ? (
                 <Box
                   sx={{
                     position: "absolute",
@@ -520,10 +524,7 @@ function AppInner() {
                       setSearchDrawerDestination("resource-map");
                       setSearchDrawerItem(item);
                     }}
-                    onOpenSettings={() => {
-                      setHelpOpen(false);
-                      setSettingsOpen(true);
-                    }}
+                    onOpenSettings={() => setSettingsOpen(true)}
                   />
                 </Box>
               ) : null}
@@ -535,17 +536,14 @@ function AppInner() {
                   setHelpOpen((v) => !v);
                 }}
               />
-              <SettingsSelector
-                open={settingsOpen}
-                onToggle={() => {
-                  setHelpOpen(false);
-                  setSettingsOpen((v) => !v);
-                }}
-              />
+              <AppIconButton tooltip="Settings" label="Settings" aria-expanded={settingsOpen} data-testid="settings-toggle" color="inherit" onClick={() => setSettingsOpen(true)}>
+                <ConstructionIcon fontSize="small" />
+              </AppIconButton>
               <ThemeSelector />
             </Toolbar>
           </AppBar>
 
+          <Box sx={{ display: settingsOpen ? "none" : "contents" }}>
           {resourcesOpen ? (
             <Sidebar
               key={viewDescriptorRevision}
@@ -582,8 +580,8 @@ function AppInner() {
               minWidth: 0,
               minHeight: 0,
               position: "relative",
-              zIndex: settingsOpen || helpOpen ? 1300 : "auto",
-              pb: settingsOpen || helpOpen ? 0 : "var(--bottom-panel-offset, 32px)",
+              zIndex: helpOpen ? 1300 : "auto",
+              pb: helpOpen ? 0 : "var(--bottom-panel-offset, 32px)",
               backgroundColor: "var(--bg-primary)",
               color: "var(--text-primary)",
               display: "flex",
@@ -609,27 +607,6 @@ function AppInner() {
               {helpOpen ? (
                 <React.Suspense fallback={<Box sx={{ flex: 1, minHeight: 0 }} />}>
                   <HelpView onClose={() => setHelpOpen(false)} />
-                </React.Suspense>
-              ) : null}
-              {settingsOpen ? (
-                <React.Suspense fallback={<Box sx={{ flex: 1, minHeight: 0 }} />}>
-                  <SettingsView
-                    token={token}
-                    contexts={contexts}
-                    namespaces={namespaces}
-                    activeContext={activeContext}
-                    activeNamespace={namespace}
-                    appState={appState}
-                    setAppState={setAppState}
-                    onImportAppState={(state) => {
-                      cancelPendingViewNavigation();
-                      setAppState({ ...state, activeSection: state.activeSection || section });
-                      // Reuse startup's authenticated context/namespace validation and
-                      // routing, not just persistence while the mounted shell stays stale.
-                      setBootstrapNonce((value) => value + 1);
-                    }}
-                    onClose={() => setSettingsOpen(false)}
-                  />
                 </React.Suspense>
               ) : null}
               {resourcesOpen ? (
@@ -737,6 +714,30 @@ function AppInner() {
               ) : null}
             </Box>
           </Box>
+          </Box>
+          {settingsOpen && (
+            <Box component="main" aria-label="Settings" tabIndex={-1} ref={settingsWorkspace} sx={{ display: "flex", flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}>
+              <React.Suspense fallback={<Box sx={{ flex: 1, minHeight: 0 }} />}>
+                <SettingsView
+                  token={token}
+                  contexts={contexts}
+                  namespaces={namespaces}
+                  activeContext={activeContext}
+                  activeNamespace={namespace}
+                  appState={appState}
+                  setAppState={setAppState}
+                  onImportAppState={(state) => {
+                    cancelPendingViewNavigation();
+                    setAppState({ ...state, activeSection: state.activeSection || section });
+                    // Reuse startup's authenticated context/namespace validation and
+                    // routing, not just persistence while the mounted shell stays stale.
+                    setBootstrapNonce((value) => value + 1);
+                  }}
+                  onClose={() => setSettingsOpen(false)}
+                />
+              </React.Suspense>
+            </Box>
+          )}
           <Snackbar
             open={recoveryOpen}
             autoHideDuration={3000}
@@ -747,14 +748,16 @@ function AppInner() {
               Connection restored
             </Alert>
           </Snackbar>
+          <Box sx={{ display: settingsOpen ? "none" : "contents" }}>
           <ActivityPanel
             token={token}
-            covered={settingsOpen || helpOpen}
+            covered={helpOpen}
             initialOpen={appState.activityPanelOpen ?? true}
             initialHeight={appState.activityPanelHeightPx}
             onOpenChange={handleActivityPanelOpenChange}
             onHeightChange={handleActivityPanelHeightChange}
           />
+          </Box>
           <DataplaneSearchDrawer
             token={token}
             item={searchDrawerDestination === "resource-map" && searchMapContext !== activeContext ? null : searchDrawerItem}
@@ -855,14 +858,6 @@ export function DataplaneSettingsSync({ token }: { token: string }) {
     };
   }, [activeContext, dataplaneBundle, effectiveDataplane, token]);
   return null;
-}
-
-function SettingsSelector({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  return (
-    <AppIconButton tooltip={open ? "Return to resources" : "Settings"} label={open ? "Return to resources" : "Settings"} data-testid="settings-toggle" color="inherit" onClick={onToggle}>
-      <ConstructionIcon fontSize="small" />
-    </AppIconButton>
-  );
 }
 
 function HelpSelector({ open, onToggle }: { open: boolean; onToggle: () => void }) {

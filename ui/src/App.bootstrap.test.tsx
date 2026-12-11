@@ -149,6 +149,29 @@ afterEach(() => {
 });
 
 describe("App view navigation", () => {
+  it("keeps the mounted resource and restores focus after Settings Escape", async () => {
+    await import("./components/settings/SettingsView");
+    render(<App />);
+    await waitForStartupClose();
+    const resource = await screen.findByTestId("pods-screen");
+    const trigger = screen.getByRole("button", { name: "Settings" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const overlay = await screen.findByRole("main", { name: "Settings" });
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(screen.getByTestId("settings-view")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Settings" })).toBe(trigger);
+    expect(within(overlay).getByRole("button", { name: /close settings/i })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(resource.isConnected).toBe(true);
+    expect(overlay.contains(document.activeElement)).toBe(true);
+    expect(screen.queryByRole("button", { name: "Browse deployments" })).toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitForStartupClose();
+    expect(screen.getByTestId("pods-screen")).toBe(resource);
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it.each(["pods", undefined] as const)("applies reviewed full-profile navigation to the mounted App only after Apply (section %s)", async (importedSection) => {
     apiMocks.getWithContext.mockResolvedValue(namespaceResponse(["default", "imported-namespace"]));
     render(<App />);
@@ -162,16 +185,22 @@ describe("App view navigation", () => {
     } });
     fireEvent.change(screen.getByLabelText("Paste JSON"), { target: { value: text } });
     fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+    const firstReview = screen.getByRole("dialog", { name: "Import Full Profile" });
+    fireEvent.keyDown(within(firstReview).getByRole("button", { name: "Apply" }), { key: "Escape" });
+    await waitFor(() => expect(firstReview.isConnected).toBe(false));
+    const overlay = screen.getByRole("main", { name: "Settings" });
+    fireEvent.click(within(overlay).getByRole("button", { name: "Import JSON" }));
     const dialog = screen.getByRole("dialog", { name: "Import Full Profile" });
     expect(contextSelectCalls()).toHaveLength(1);
     expect(sidebarMode.snapshots[sidebarMode.snapshots.length - 1]).toMatchObject({ context: "backend-context", section: "deployments" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Deselect all" }));
     fireEvent.click(within(dialog).getByLabelText("Navigation, favourites and layout"));
     fireEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
-    await waitForStartupClose();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Import Full Profile" })).toBeNull());
     expect(contextSelectCalls()).toHaveLength(2);
     expect(contextSelectCalls()[1][2]).toEqual({ name: "saved-context" });
-    fireEvent.click(screen.getByTestId("settings-toggle"));
+    fireEvent.click(screen.getByRole("button", { name: "Close Settings" }));
+    await waitForStartupClose();
     expect(screen.getByTestId("bootstrap-sidebar").textContent).toContain(`saved-context|imported-namespace|${importedSection || "deployments"}`);
     expect(await screen.findByTestId(importedSection ? "pods-screen" : "deployments-screen")).toHaveProperty("textContent", `${importedSection ? "Pods" : "Deployments"} in imported-namespace`);
   });

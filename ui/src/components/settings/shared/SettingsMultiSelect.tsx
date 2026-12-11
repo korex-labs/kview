@@ -1,6 +1,7 @@
 import {
   Checkbox,
   FormControl,
+  FormHelperText,
   InputLabel,
   ListItemText,
   MenuItem,
@@ -21,6 +22,7 @@ export default function SettingsMultiSelect<T extends string>({
   value,
   options,
   onChange,
+  error,
   emptyLabel = "None",
 }: {
   id: string;
@@ -28,6 +30,7 @@ export default function SettingsMultiSelect<T extends string>({
   value: T[];
   options: Array<SettingsMultiSelectOption<T>>;
   onChange: (value: T[]) => void;
+  error?: string;
   emptyLabel?: string;
 }) {
   const labelByValue = new Map(options.map((option) => [
@@ -35,11 +38,12 @@ export default function SettingsMultiSelect<T extends string>({
     option.renderValueLabel ?? (typeof option.label === "string" ? option.label : option.value),
   ]));
   return (
-    <FormControl size="small" fullWidth>
+    <FormControl error={Boolean(error)} size="small" fullWidth>
       <InputLabel id={`${id}-label`} shrink>
         {label}
       </InputLabel>
       <Select<T[]>
+        aria-describedby={error ? `${id}-helper` : undefined}
         labelId={`${id}-label`}
         label={typeof label === "string" ? label : undefined}
         multiple
@@ -60,6 +64,7 @@ export default function SettingsMultiSelect<T extends string>({
           </MenuItem>
         ))}
       </Select>
+      {error && <FormHelperText id={`${id}-helper`}>{error}</FormHelperText>}
     </FormControl>
   );
 }

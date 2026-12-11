@@ -10,10 +10,6 @@ import {
   Box,
   Button,
   Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   Divider,
   IconButton,
   MenuItem,
@@ -37,7 +33,8 @@ import { canonicalizeKeyChord, eventToBinding } from "../../keyboard/keyboardUti
 import type { KeyboardSettings } from "../../settings";
 import SettingsIcon, { type SettingsIconName } from "./SettingsIcon";
 import { settingsTabsSx } from "./settingsTabs";
-import { DialogActionButton } from "../shared/AppActions";
+import SettingsItemHeader from "./shared/SettingsItemHeader";
+import SettingsAddDialog from "./shared/SettingsAddDialog";
 
 export type KeyboardShortcutsEditorProps = {
   settings: KeyboardSettings;
@@ -169,6 +166,9 @@ export default function KeyboardShortcutsEditor({
     setRecordedSequence([]);
     setRecorderError("");
   };
+
+  const sequenceError = recorderError || (recordedSequence.length ? "" : "Required");
+  const sequenceErrorId = React.useId();
 
   const closeRecorder = () => {
     setRecordingActionId(null);
@@ -360,7 +360,7 @@ export default function KeyboardShortcutsEditor({
                   sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: "minmax(220px, 0.8fr) minmax(260px, 1.2fr) auto" }, gap: 1.25, py: 1 }}
                 >
                   <Box sx={{ minWidth: 0 }}>
-                    <Typography variant="subtitle2">{action.label}</Typography>
+                    <SettingsItemHeader title={action.label} />
                     <Typography variant="caption" color="text.secondary" sx={{ display: "block", fontFamily: "monospace" }}>
                       {action.id}
                     </Typography>
@@ -429,9 +429,8 @@ export default function KeyboardShortcutsEditor({
         </Box>
       )}
 
-      <Dialog open={recordingActionId !== null} onClose={closeRecorder} maxWidth="sm" fullWidth>
-        <DialogTitle>Record shortcut binding</DialogTitle>
-        <DialogContent>
+      {recordingActionId !== null && (
+        <SettingsAddDialog title="Record shortcut binding" onCancel={closeRecorder} onAdd={saveRecordedBinding} disabled={!recordedSequence.length}>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
             Press 1–4 key chords. Backspace removes the last chord, Enter saves, and Escape cancels.
           </Typography>
@@ -440,21 +439,20 @@ export default function KeyboardShortcutsEditor({
             tabIndex={0}
             autoFocus
             aria-label="Record shortcut sequence"
+            aria-required="true"
+            aria-invalid={Boolean(sequenceError)}
+            aria-describedby={sequenceError ? sequenceErrorId : undefined}
             data-kview-ignore-shortcuts="true"
             onKeyDown={handleRecorderKeyDown}
-            sx={{ minHeight: 88, p: 2, border: 1, borderColor: "divider", borderRadius: 1, outlineOffset: 2, display: "flex", alignItems: "center", justifyContent: "center" }}
+            sx={{ minHeight: 88, p: 2, border: 1, borderColor: sequenceError ? "error.main" : "divider", borderRadius: 1, outlineOffset: 2, display: "flex", alignItems: "center", justifyContent: "center" }}
           >
             <Typography sx={{ fontFamily: "monospace", fontWeight: 700 }}>
               {recordedSequence.length > 0 ? sequenceLabel(recordedSequence) : "Press a key chord…"}
             </Typography>
           </Box>
-          {recorderError && <Alert severity="error" sx={{ mt: 1.5 }}>{recorderError}</Alert>}
-        </DialogContent>
-        <DialogActions>
-          <DialogActionButton action="cancel" size="medium" onClick={closeRecorder}>Cancel</DialogActionButton>
-          <DialogActionButton action="primary" size="medium" onClick={saveRecordedBinding} disabled={recordedSequence.length === 0}>Save binding</DialogActionButton>
-        </DialogActions>
-      </Dialog>
+          {sequenceError && <Typography id={sequenceErrorId} variant="caption" color="error">{sequenceError}</Typography>}
+        </SettingsAddDialog>
+      )}
     </Stack>
   );
 }

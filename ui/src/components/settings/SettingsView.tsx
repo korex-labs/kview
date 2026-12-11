@@ -1,6 +1,8 @@
 import DenseSelectField from "../shared/DenseSelectField";
 import { useStatisticsConsent, setStatisticsConsent } from "../../installationStatistics";
 import { overflowOnlyTabsProps } from "../../theme/tabTokens";
+import SettingsAddDialog from "./shared/SettingsAddDialog";
+import CloseIcon from "@mui/icons-material/Close";
 import HistorySettings from "./HistorySettings";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -30,7 +32,6 @@ import {
 } from "@mui/material";
 import type { SelectChangeEvent } from "@mui/material/Select";
 import type { Theme } from "@mui/material/styles";
-import CloseIcon from "@mui/icons-material/Close";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlineOutlined";
 import PaletteOutlinedIcon from "@mui/icons-material/PaletteOutlined";
@@ -88,12 +89,12 @@ import {
   SettingGrid,
   SettingRow,
   SettingSection,
-  ReorderButtons,
   SettingsMultiSelect,
   type SettingsMultiSelectOption,
   ScopeTag,
 } from "./shared";
-import { moveItem } from "./shared/reorder";
+import { moveItemById } from "./shared/reorder";
+import SettingsItemHeader, { SettingsSortCard, SettingsSortList } from "./shared/SettingsItemHeader";
 import {
   deepMerge,
   isPlainObject,
@@ -119,6 +120,125 @@ import { dynamicKeyboardActionDefinitions } from "../../keyboard/dynamicActions"
 import { settingsTabsSx } from "./settingsTabs";
 import PodToolsSettingsSection from "./sections/PodToolsSettingsSection";
 import CustomActionsSettingsSection from "./sections/CustomActionsSettingsSection";
+
+// Catalog order is persisted as bounded integer priorities, not as an array.
+// Keep unaffected priorities when possible, including alphabetically ordered ties.
+function moveSignalInScope(prev: KviewUserSettingsV2, catalog: DataplaneSignalCatalogItem[],
+  scope: "global" | "context", context: string, from: string, to: string) {
+  const contextName = context.trim();
+  if (scope === "context" && !contextName) return prev;
+  const signals = prev.dataplane.global.signals;
+  const current = prev.dataplane.contextOverrides[contextName];
+  const overrides = { ...(scope === "global" ? signals.overrides : current?.signals?.overrides) };
+  const inherited = (item: DataplaneSignalCatalogItem) =>
+    (scope === "context" ? signals.overrides[item.type]?.priority : undefined) ?? item.defaultPriority;
+  const priority = (item: DataplaneSignalCatalogItem) => overrides[item.type]?.priority ?? inherited(item);
+  const ordered = catalog.map(item => ({ id: item.type, item })).sort((a, b) =>
+    priority(a.item) - priority(b.item) || a.item.label.localeCompare(b.item.label));
+  const next = moveItemById(ordered, from, to);
+  if (next === ordered) return prev;
+  const dest = next.findIndex(entry => entry.id === from);
+  const desired = next.map(({ item }) => priority(item));
+  desired[dest] = priority(ordered[dest].item) + (ordered.findIndex(entry => entry.id === from) < dest ? 1 : -1);
+  // Reserve enough room below 100 for any later pair that cannot share a priority.
+  const step = next.map(({ item }, i) => Number(i > 0 && next[i - 1].item.label.localeCompare(item.label) >= 0));
+  const ceiling = next.map(() => 100);
+  for (let i = next.length - 2; i >= 0; i--) ceiling[i] = ceiling[i + 1] - step[i + 1];
+  if (ceiling[0] < 0) return prev;
+  let previous = 0;
+  next.forEach(({ item }, i) => {
+    previous = Math.max(previous + step[i], Math.min(ceiling[i], desired[i]));
+    if (previous === priority(item)) return;
+    const override = compactSignalOverrideForScope({ ...overrides[item.type], priority: previous }, { priority: inherited(item) }, scope);
+    if (override) overrides[item.type] = override;
+    else delete overrides[item.type];
+  });
+  if (scope === "global") return updateDataplane(prev, { signals: { ...signals, overrides } });
+  const contexts = { ...prev.dataplane.contextOverrides };
+  const cleaned = stripUndefinedDeep({ ...current, signals: { ...current?.signals, overrides } });
+  if (cleaned) contexts[contextName] = cleaned;
+  else delete contexts[contextName];
+  return { ...prev, dataplane: { ...prev.dataplane, contextOverrides: contexts } };
+}
+
+type EditableHeaderProps = {
+  title: string;
+  listId: string;
+  itemId: string;
+  items: { id: string }[];
+  onMove: (from: string, to: string) => void;
+  onRemove: () => void;
+};
+
+function EditableHeader({ title, items, onRemove, ...order }: EditableHeaderProps) {
+  return <SettingsItemHeader title={title} itemIds={items.map(item => item.id)} {...order}>
+    <AppIconButton tooltip={`Remove ${title}`} label={`Remove ${title}`} intent="destructive" onClick={onRemove}>
+      <DeleteOutlineIcon fontSize="inherit" />
+    </AppIconButton>
+  </SettingsItemHeader>;
+}
+
+type CreateEntry = "smartRule" | "tag" | "tagRule" | "macro" | "extractor" | "link" | "profile";
+
+type FieldErrors<T> = Partial<Record<keyof T, string | undefined>>;
+
+type EntryFormProps<T> = {
+  title: string;
+  initial: () => T;
+  fields: (draft: T, change: (patch: Partial<T>) => void, errors: FieldErrors<T>) => React.ReactNode;
+  validate: (draft: T) => FieldErrors<T>;
+  commit: (draft: T) => void;
+  cancel: () => void;
+};
+
+function EntryForm<T>({ title, initial, fields, validate, commit, cancel }: EntryFormProps<T>) {
+  const [draft, setDraft] = useState(initial);
+  const errors = validate(draft);
+  const invalid = Object.values(errors).some(Boolean);
+  return (
+    <SettingsAddDialog title={title} onCancel={cancel} disabled={invalid} onAdd={() => {
+      if (invalid) return;
+      commit(draft);
+      cancel();
+    }}>
+      <Box sx={{ display: "grid", gap: 1.5 }}>
+        {fields(draft, (patch) => setDraft((prev) => ({ ...prev, ...patch })), errors)}
+      </Box>
+    </SettingsAddDialog>
+  );
+}
+
+function requiredError(value: string) {
+  return value.trim() ? undefined : "Required";
+}
+
+function macroNameError(name: string) {
+  if (!name.trim()) return "Required";
+  return /^[A-Z][A-Z0-9_]{0,63}$/.test(name) ? undefined : "Enter a macro name starting with a letter, using up to 64 letters, numbers or underscores.";
+}
+
+function linkTemplateError(template: string) {
+  const text = template.trim();
+  if (!text) return "Required";
+  // A leading macro may itself supply the protocol and host.
+  const refs = /\$(?:\{[A-Z][A-Z0-9_]*\}|[A-Z][A-Z0-9_]*)/g;
+  const sample = text.replace(refs, (_ref, offset: number) => offset === 0 ? "https://example.test" : "example");
+  try {
+    if (["https:", "http:"].includes(new URL(sample).protocol)) return undefined;
+  } catch { /* incomplete URL */ }
+  return "Use an HTTP(S) URL or a macro-based URL template.";
+}
+
+function creationPatternError(rule: { pattern: string; flags: string }) {
+  return requiredError(rule.pattern) ?? rulePatternError(rule) ?? undefined;
+}
+
+function sourceErrors(rule: ResourceAutoTagRuleDefinition | ResourceMacroExtractorDefinition) {
+  return {
+    key: rule.source !== "name" ? requiredError(rule.key) : undefined,
+    pattern: creationPatternError(rule),
+  };
+}
 
 type SettingsSection = "appearance" | "profiles" | "keyboard" | "smartFilters" | "resourceTags" | "linksMacros" | "commands" | "actions" | "dataplane" | "importExport";
 type DataplaneTab = "overview" | "enrichment" | "metrics" | "signals" | "history" | "cache";
@@ -340,16 +460,16 @@ function suggestedResourceTagColor(usedColors: readonly string[]): string {
 function newResourceTagDefinition(usedColors: readonly string[]): ResourceTagDefinition {
   return {
     id: `tag-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    name: "New tag",
+    name: "",
     color: suggestedResourceTagColor(usedColors),
   };
 }
 
-function newResourceAutoTagRule(tagIds: string[]): ResourceAutoTagRuleDefinition {
+function newResourceAutoTagRule(): ResourceAutoTagRuleDefinition {
   return {
     id: `auto-tag-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     enabled: true,
-    tagIds: tagIds.slice(0, 1),
+    tagIds: [],
     context: "",
     resources: [],
     source: "name",
@@ -511,8 +631,8 @@ function newResourceMacroDefinition(): ResourceMacroDefinition {
   return {
     id: `macro-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     enabled: true,
-    macroName: "JIRA_URL",
-    value: "https://jira.example.com",
+    macroName: "",
+    value: "",
     scope: { scope: "global", context: "", namespace: "", node: "", resource: "", name: "" },
   };
 }
@@ -521,11 +641,11 @@ function newResourceMacroExtractor(): ResourceMacroExtractorDefinition {
   return {
     id: `extractor-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     enabled: true,
-    macroName: "JIRA_ISSUE",
+    macroName: "",
     resources: [],
     source: "name",
     key: "",
-    pattern: "([A-Z]+-[0-9]+)",
+    pattern: "",
     flags: "",
     valueTemplate: "$1",
     transform: "none",
@@ -536,8 +656,8 @@ function newDynamicLinkDefinition(): DynamicLinkDefinition {
   return {
     id: `link-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     enabled: true,
-    label: "External link",
-    urlTemplate: "$JIRA_URL/browse/$JIRA_ISSUE",
+    label: "",
+    urlTemplate: "",
   };
 }
 
@@ -552,7 +672,7 @@ function selectValues(primary: string, values: readonly string[]): string[] {
   return Array.from(new Set([primary, ...values].map((value) => value.trim()).filter(Boolean)));
 }
 
-function rulePatternError(rule: SmartFilterRule): string | null {
+function rulePatternError(rule: { pattern: string; flags: string }): string | null {
   if (!rule.pattern.trim()) return "Pattern is required.";
   try {
     new RegExp(rule.pattern, rule.flags);
@@ -775,8 +895,7 @@ export default function SettingsView({
   const [dataplaneTab, setDataplaneTab] = useState<DataplaneTab>("overview");
   const [linksMacrosTab, setLinksMacrosTab] = useState<LinksMacrosTab>("manual");
   const [resourceTagsTab, setResourceTagsTab] = useState<ResourceTagsTab>("manual");
-  const [profileName, setProfileName] = useState("");
-  const [profileDescription, setProfileDescription] = useState("");
+  const [creating, setCreating] = useState<CreateEntry | null>(null);
   const [importText, setImportText] = useState("");
   const [importMessage, setImportMessage] = useState<{ severity: "success" | "error"; text: string } | null>(null);
   const [transferSections, setTransferSections] = useState<SettingsTransferSection[]>(["resourceTags", "favourites"]);
@@ -814,8 +933,8 @@ export default function SettingsView({
     kind: "settings",
     suppressGlobalShortcuts: true,
     suppressContextShortcuts: true,
-    onEscape: onClose,
-  }), [onClose]));
+    onEscape: creating ? () => setCreating(null) : onClose,
+  }), [creating, onClose]));
 
   useEffect(() => {
     if (section !== "dataplane" || dataplaneTab !== "signals") return;
@@ -1110,7 +1229,7 @@ export default function SettingsView({
 
   const renderAppearance = () => (
     <Box sx={settingsStackSx}>
-      <SettingSection title="Appearance" icon={<SettingsIcon name="appearance" />}>
+      <SettingSection title="Display" icon={<SettingsIcon name="appearance" />}>
         <SettingRow
           label="Seasonal logos"
           hint="Decorate the header logo in the weeks leading up to holidays, using your local date."
@@ -1118,45 +1237,19 @@ export default function SettingsView({
           onChange={(v) => setSettings((prev) => updateAppearance(prev, { seasonalLogosEnabled: v }))}
         />
         <SettingRow
-          label="Check for kview updates"
-          checked={settings.appearance.releaseChecksEnabled}
-          onChange={(v) => setSettings((prev) => updateAppearance(prev, { releaseChecksEnabled: v }))}
-        />
-        <SettingRow
-          label="Share anonymous installation statistics"
-          hint="Optional, off by default. While this tab is visible, sends the kview version and a random installation ID; Cloudflare infers country from the backend connection. No cluster data. Raw daily activity expires after 90 days; the pseudonymous ID registry and aggregate counts are retained indefinitely. Independent of update checks; consent stays in this browser and is not imported or exported. See Help → Settings for details."
-          checked={statisticsEnabled}
-          onChange={setStatisticsConsent}
-        />
-        <SettingRow
           label="Smart YAML collapse"
           hint="Auto-collapses noisy sections (e.g. managedFields) in resource YAML panels and enables per-block fold toggles"
           checked={settings.appearance.yamlSmartCollapse}
           onChange={(v) => setSettings((prev) => updateAppearance(prev, { yamlSmartCollapse: v }))}
         />
+      </SettingSection>
+
+      <SettingSection title="Navigation">
         <SettingRow
           label="Smart namespace sorting"
           hint="Prioritizes recently used favourites, then other favourites, recent namespaces, and the remaining namespaces."
           checked={settings.appearance.smartNamespaceSorting}
           onChange={(v) => setSettings((prev) => updateAppearance(prev, { smartNamespaceSorting: v }))}
-        />
-        <SettingRow
-          label="Combined dashboard signal filters"
-          hint="Allows multiple cluster dashboard signal chips to be selected at once and narrows the remaining chip choices to matching signals."
-          checked={settings.appearance.dashboardCombinedSignalFilters}
-          onChange={(v) => setSettings((prev) => updateAppearance(prev, { dashboardCombinedSignalFilters: v }))}
-        />
-        <SettingRow
-          label="Dashboard favourite namespace filters"
-          hint="Shows cluster dashboard signal filter chips for favourited namespaces in the active context."
-          checked={settings.appearance.dashboardFavouriteNamespaceFilters}
-          onChange={(v) => setSettings((prev) => updateAppearance(prev, { dashboardFavouriteNamespaceFilters: v }))}
-        />
-        <SettingRow
-          label="Dashboard recent namespace filters"
-          hint="Shows cluster dashboard signal filter chips for recently visited namespaces in the active context."
-          checked={settings.appearance.dashboardRecentNamespaceFilters}
-          onChange={(v) => setSettings((prev) => updateAppearance(prev, { dashboardRecentNamespaceFilters: v }))}
         />
         <SettingRow
           label="Recent menu"
@@ -1177,6 +1270,41 @@ export default function SettingsView({
             }
           />
         </SettingGrid>
+      </SettingSection>
+
+      <SettingSection title="Dashboard filters">
+        <SettingRow
+          label="Combined dashboard signal filters"
+          hint="Allows multiple cluster dashboard signal chips to be selected at once and narrows the remaining chip choices to matching signals."
+          checked={settings.appearance.dashboardCombinedSignalFilters}
+          onChange={(v) => setSettings((prev) => updateAppearance(prev, { dashboardCombinedSignalFilters: v }))}
+        />
+        <SettingRow
+          label="Dashboard favourite namespace filters"
+          hint="Shows cluster dashboard signal filter chips for favourited namespaces in the active context."
+          checked={settings.appearance.dashboardFavouriteNamespaceFilters}
+          onChange={(v) => setSettings((prev) => updateAppearance(prev, { dashboardFavouriteNamespaceFilters: v }))}
+        />
+        <SettingRow
+          label="Dashboard recent namespace filters"
+          hint="Shows cluster dashboard signal filter chips for recently visited namespaces in the active context."
+          checked={settings.appearance.dashboardRecentNamespaceFilters}
+          onChange={(v) => setSettings((prev) => updateAppearance(prev, { dashboardRecentNamespaceFilters: v }))}
+        />
+      </SettingSection>
+
+      <SettingSection title="Updates and privacy">
+        <SettingRow
+          label="Check for kview updates"
+          checked={settings.appearance.releaseChecksEnabled}
+          onChange={(v) => setSettings((prev) => updateAppearance(prev, { releaseChecksEnabled: v }))}
+        />
+        <SettingRow
+          label="Share anonymous installation statistics"
+          hint="Optional, off by default. While this tab is visible, sends the kview version and a random installation ID; Cloudflare infers country from the backend connection. No cluster data. Raw daily activity expires after 90 days; the pseudonymous ID registry and aggregate counts are retained indefinitely. Independent of update checks; consent stays in this browser and is not imported or exported. See Help → Settings for details."
+          checked={statisticsEnabled}
+          onChange={setStatisticsConsent}
+        />
       </SettingSection>
 
       <SettingSection
@@ -1229,7 +1357,7 @@ export default function SettingsView({
         <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1, justifyContent: "space-between" }}>
           <Box sx={{ minWidth: 0 }}>
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, flexWrap: "wrap" }}>
-              <Typography variant="subtitle2">{profile.name}</Typography>
+              <SettingsItemHeader title={profile.name.trim() || profile.description.trim() || "Operator profile"} />
               {isActive ? <Chip size="small" label="Active" color="primary" variant="outlined" /> : null}
             </Box>
             {profile.description ? (
@@ -1271,7 +1399,6 @@ export default function SettingsView({
   };
 
   const renderProfiles = () => {
-    const canCreateProfile = profileName.trim().length > 0;
     return (
       <Box sx={settingsStackSx}>
         <SettingSection
@@ -1279,33 +1406,9 @@ export default function SettingsView({
           icon={<SettingsIcon name="profile" />}
           hint="Local operator profiles capture settings sections as named snapshots. Applying a profile is explicit and reversible by applying or updating another profile."
         >
-          <SettingGrid>
-            <TextField
-              label="Profile name"
-              size="small"
-              value={profileName}
-              onChange={(event) => setProfileName(event.target.value)}
-            />
-            <TextField
-              label="Description"
-              size="small"
-              value={profileDescription}
-              onChange={(event) => setProfileDescription(event.target.value)}
-            />
-          </SettingGrid>
-          <Box sx={actionRowSx}>
-            <AppButton
-              intent="primary"
-              disabled={!canCreateProfile}
-              onClick={() => {
-                setSettings((prev) => addOperatorProfile(prev, { name: profileName, description: profileDescription }));
-                setProfileName("");
-                setProfileDescription("");
-              }}
-            >
-              Create profile from current settings
-            </AppButton>
-          </Box>
+          <AppButton intent="primary" sx={{ alignSelf: "flex-start" }} onClick={() => setCreating("profile")}>
+            Create profile from current settings
+          </AppButton>
           {settings.operatorProfiles.definitions.length > 0 ? (
             <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
               {settings.operatorProfiles.definitions.map(renderProfileCard)}
@@ -1335,39 +1438,22 @@ export default function SettingsView({
     </SettingSection>
   );
 
-  const renderRule = (rule: SmartFilterRule, index: number) => {
-    const error = rulePatternError(rule);
+  const renderRuleFields = (rule: SmartFilterRule, change: (patch: Partial<SmartFilterRule>) => void, errors?: FieldErrors<SmartFilterRule>) => {
+    const error = errors ? errors.pattern : rulePatternError(rule);
     const resourceOptions = smartFilterResourceKeysForScope(rule.scope);
     return (
-      <Box key={rule.id} sx={settingsItemCardSx}>
-        <Box sx={headerRowSx}>
-          <Typography variant="subtitle2" sx={{ flexGrow: 1 }}>
-            Rule {index + 1}
-          </Typography>
-          <ReorderButtons
-            label={`rule ${index + 1}`}
-            index={index}
-            lastIndex={settings.smartFilters.rules.length - 1}
-            onUp={() => setSettings((prev) => updateSmartFilters(prev, { rules: moveItem(prev.smartFilters.rules, index, -1) }))}
-            onDown={() => setSettings((prev) => updateSmartFilters(prev, { rules: moveItem(prev.smartFilters.rules, index, 1) }))}
-            onRemove={() =>
-              setSettings((prev) =>
-                updateSmartFilters(prev, { rules: prev.smartFilters.rules.filter((_, i) => i !== index) }),
-              )
-            }
-          />
-        </Box>
+      <>
         <SettingRow
           label="Enabled"
           checked={rule.enabled}
-          onChange={(v) => setRule(index, { enabled: v })}
+          onChange={(v) => change({ enabled: v })}
         />
         <SettingGrid variant="auto">
           <SettingField label="Context scope">
             <DenseSelectField
               fullWidth
               value={rule.context || "__all"}
-              onChange={(e) => setRule(index, { context: e.target.value === "__all" ? "" : e.target.value })}
+              onChange={(e) => change({ context: e.target.value === "__all" ? "" : e.target.value })}
             >
               <MenuItem value="__all">All contexts</MenuItem>
               {contextOptions.map((ctx) => (
@@ -1384,7 +1470,7 @@ export default function SettingsView({
               onChange={(e) => {
                 const scope = e.target.value as SettingsScopeMode;
                 const allowed = new Set(smartFilterResourceKeysForScope(scope));
-                setRule(index, {
+                change({
                   scope,
                   resources: rule.resources.filter((key) => allowed.has(key)),
                 });
@@ -1402,7 +1488,7 @@ export default function SettingsView({
             <DenseSelectField
               fullWidth
               value={rule.namespace || "__any"}
-              onChange={(e) => setRule(index, { namespace: e.target.value === "__any" ? "" : e.target.value })}
+              onChange={(e) => change({ namespace: e.target.value === "__any" ? "" : e.target.value })}
               disabled={rule.scope !== "namespace"}
             >
               <MenuItem value="__any">Any namespace</MenuItem>
@@ -1417,7 +1503,7 @@ export default function SettingsView({
             <DenseSelectField
               fullWidth
               value={rule.resourceScope}
-              onChange={(e) => setRule(index, { resourceScope: e.target.value as SettingsResourceScopeMode })}
+              onChange={(e) => change({ resourceScope: e.target.value as SettingsResourceScopeMode })}
             >
               <MenuItem value="any">Any resource</MenuItem>
               <MenuItem value="selected">Selected resources</MenuItem>
@@ -1428,6 +1514,7 @@ export default function SettingsView({
           <Box sx={{ display: "flex", flexDirection: "column", gap: 0.25 }}>
             <SettingsMultiSelect<ListResourceKey>
               id={`resources-${rule.id}`}
+              error={errors?.resources}
               label={(
                 <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}>
                   Resources
@@ -1436,34 +1523,210 @@ export default function SettingsView({
               )}
               value={rule.resources}
               options={resourceMultiSelectOptions(resourceOptions)}
-              onChange={(resources) => setRule(index, { resources })}
+              onChange={(resources) => change({ resources })}
               emptyLabel="No resources selected"
             />
           </Box>
         ) : null}
-        <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: "minmax(260px, 2fr) minmax(120px, 0.6fr) minmax(180px, 1fr)" }}>
+        <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: { xs: "1fr", md: "minmax(260px, 2fr) minmax(120px, 0.6fr) minmax(180px, 1fr)" } }}>
           <SettingField
             label="Regex match pattern"
             required
             value={rule.pattern}
-            onChange={(v) => setRule(index, { pattern: v })}
+            onChange={(v) => change({ pattern: v })}
             error={error ?? undefined}
             hint="Matched against the row name."
           />
           <SettingField
             label="Flags"
             value={rule.flags}
-            onChange={(v) => setRule(index, { flags: sanitizeRegexFlags(v) })}
+            onChange={(v) => change({ flags: sanitizeRegexFlags(v) })}
             hint="Allowed: d g i m s u v y"
           />
           <SettingField
             label="Display template"
             value={rule.display}
-            onChange={(v) => setRule(index, { display: v })}
+            onChange={(v) => change({ display: v })}
             hint="JavaScript replacement syntax, e.g. $1."
           />
         </Box>
-      </Box>
+      </>
+    );
+  };
+
+  const renderResourceAutoTagRuleFields = (rule: ResourceAutoTagRuleDefinition, change: (patch: Partial<ResourceAutoTagRuleDefinition>) => void, errors?: FieldErrors<ResourceAutoTagRuleDefinition>) => {
+    return (
+      <>
+        <SettingRow
+          label="Enabled"
+          checked={rule.enabled}
+          onChange={(value) => change({ enabled: value })}
+        />
+        <SettingGrid variant="auto">
+          <SettingField label="Tags">
+            <SettingsMultiSelect<string>
+              id={`auto-tag-tags-${rule.id}`}
+              error={errors?.tagIds}
+              label="Tags"
+              value={rule.tagIds}
+              options={settings.resourceTags.definitions.map((tag) => ({ value: tag.id, label: tag.name }))}
+              onChange={(tagIds) => change({ tagIds })}
+              emptyLabel="No tags selected"
+            />
+          </SettingField>
+          <SettingField label="Context">
+            <DenseSelectField
+              value={rule.context || "__any"}
+              onChange={(event) => change({ context: event.target.value === "__any" ? "" : event.target.value })}
+              fullWidth
+            >
+              <MenuItem value="__any">Any context</MenuItem>
+              {contextOptions.map((contextName) => <MenuItem key={contextName} value={contextName}>{contextName}</MenuItem>)}
+            </DenseSelectField>
+          </SettingField>
+          <SettingField label="Resources">
+            <SettingsMultiSelect<ListResourceKey>
+              id={`auto-tag-resources-${rule.id}`}
+              label="Resources"
+              value={rule.resources}
+              options={resourceMultiSelectOptions(resourceOptions)}
+              onChange={(resources) => change({ resources })}
+              emptyLabel="Any resource"
+            />
+          </SettingField>
+          <SettingField label="Source">
+            <DenseSelectField
+              value={rule.source}
+              onChange={(event) => change({
+                source: event.target.value as ResourceAutoTagRuleDefinition["source"],
+                key: event.target.value === "name" ? "" : rule.key,
+              })}
+              fullWidth
+            >
+              <MenuItem value="name">name</MenuItem>
+              <MenuItem value="label">label</MenuItem>
+              <MenuItem value="annotation">annotation</MenuItem>
+            </DenseSelectField>
+          </SettingField>
+          <SettingField label="Key" error={errors?.key} value={rule.key} onChange={(value) => change({ key: value })} disabled={rule.source === "name"} />
+          <SettingField label="Pattern" error={errors?.pattern} value={rule.pattern} onChange={(value) => change({ pattern: value })} />
+          <SettingField label="Flags" value={rule.flags} onChange={(value) => change({ flags: sanitizeRegexFlags(value) })} />
+        </SettingGrid>
+      </>
+    );
+  };
+
+  const renderMacroDefinitionFields = (definition: ResourceMacroDefinition, change: (patch: Partial<ResourceMacroDefinition>) => void, errors?: FieldErrors<ResourceMacroDefinition>) => {
+    return (
+      <>
+        <SettingRow
+          label="Enabled"
+          checked={definition.enabled}
+          onChange={(v) => change({ enabled: v })}
+        />
+        <SettingGrid variant="auto">
+          <SettingField label="Macro" error={errors?.macroName} value={definition.macroName} onChange={(value) => change({ macroName: value.replace(/^\$/, "").toUpperCase() })} />
+          <SettingField label="Value" error={errors?.value} value={definition.value} onChange={(value) => change({ value })} />
+          <SettingField label="Scope">
+            <DenseSelectField value={definition.scope.scope} onChange={(event) => change({ scope: { ...definition.scope, scope: event.target.value as ResourceMacroDefinition["scope"]["scope"] } })} fullWidth>
+              {["global", "context", "namespace", "node", "resource"].map((scope) => <MenuItem key={scope} value={scope}>{scope}</MenuItem>)}
+            </DenseSelectField>
+          </SettingField>
+          {definition.scope.scope !== "global" ? (
+            <SettingField label="Context">
+              <DenseSelectField value={definition.scope.context} onChange={(event) => change({ scope: { ...definition.scope, context: event.target.value } })} fullWidth>
+                <MenuItem value="">Any context</MenuItem>
+                {macroContextOptions.map((contextName) => <MenuItem key={contextName} value={contextName}>{contextName}</MenuItem>)}
+              </DenseSelectField>
+            </SettingField>
+          ) : null}
+          {definition.scope.scope === "namespace" || definition.scope.scope === "resource" ? (
+            <SettingField label="Namespace">
+              <DenseSelectField value={definition.scope.namespace} onChange={(event) => change({ scope: { ...definition.scope, namespace: event.target.value } })} fullWidth>
+                <MenuItem value="">Any namespace</MenuItem>
+                {macroNamespaceOptions.map((namespaceName) => <MenuItem key={namespaceName} value={namespaceName}>{namespaceName}</MenuItem>)}
+              </DenseSelectField>
+            </SettingField>
+          ) : null}
+          {definition.scope.scope === "node" ? (
+            <SettingField label="Node" value={definition.scope.node} onChange={(value) => change({ scope: { ...definition.scope, node: value } })} placeholder="Any node" />
+          ) : null}
+          {definition.scope.scope === "resource" ? (
+            <>
+              <SettingField label="Resource">
+                <DenseSelectField value={definition.scope.resource} onChange={(event) => change({ scope: { ...definition.scope, resource: event.target.value as ListResourceKey | "" } })} fullWidth>
+                  <MenuItem value="">Any resource type</MenuItem>
+                  {resourceOptions.map((resource) => <MenuItem key={resource} value={resource}>{getResourceLabel(resource)}</MenuItem>)}
+                </DenseSelectField>
+              </SettingField>
+              <SettingField label="Name" value={definition.scope.name} onChange={(value) => change({ scope: { ...definition.scope, name: value } })} placeholder="Any resource name" />
+            </>
+          ) : null}
+        </SettingGrid>
+      </>
+    );
+  };
+
+  const renderMacroExtractorFields = (extractor: ResourceMacroExtractorDefinition, change: (patch: Partial<ResourceMacroExtractorDefinition>) => void, errors?: FieldErrors<ResourceMacroExtractorDefinition>) => {
+    return (
+      <>
+        <SettingRow label="Enabled" checked={extractor.enabled} onChange={(v) => change({ enabled: v })} />
+        <SettingGrid variant="auto">
+          <SettingField label="Macro" error={errors?.macroName} value={extractor.macroName} onChange={(value) => change({ macroName: value.replace(/^\$/, "").toUpperCase() })} />
+          <SettingField label="Resources">
+            <SettingsMultiSelect<ListResourceKey>
+              id={`macro-extractor-resources-${extractor.id}`}
+              label="Resources"
+              value={extractor.resources}
+              options={resourceMultiSelectOptions(resourceOptions)}
+              onChange={(resources) => change({ resources })}
+              emptyLabel="Any resource"
+            />
+          </SettingField>
+          <SettingField label="Source">
+            <DenseSelectField value={extractor.source} onChange={(event) => change({ source: event.target.value as ResourceMacroExtractorDefinition["source"] })} fullWidth>
+              {["name", "label", "annotation"].map((source) => <MenuItem key={source} value={source}>{source}</MenuItem>)}
+            </DenseSelectField>
+          </SettingField>
+          <SettingField label="Key" error={errors?.key} value={extractor.key} onChange={(value) => change({ key: value })} disabled={extractor.source === "name"} />
+          <SettingField label="Pattern" error={errors?.pattern} value={extractor.pattern} onChange={(value) => change({ pattern: value })} />
+          <SettingField label="Flags" value={extractor.flags} onChange={(value) => change({ flags: sanitizeRegexFlags(value) })} />
+          <SettingField label="Value template" error={errors?.valueTemplate} value={extractor.valueTemplate} onChange={(value) => change({ valueTemplate: value })} />
+          <SettingField label="Transform">
+            <DenseSelectField value={extractor.transform} onChange={(event) => change({ transform: event.target.value as ResourceMacroExtractorDefinition["transform"] })} fullWidth>
+              <MenuItem value="none">None</MenuItem>
+              <MenuItem value="uppercase">Uppercase</MenuItem>
+              <MenuItem value="lowercase">Lowercase</MenuItem>
+              <MenuItem value="ucfirst">Uppercase first letter</MenuItem>
+            </DenseSelectField>
+          </SettingField>
+        </SettingGrid>
+      </>
+    );
+  };
+
+  const renderDynamicLinkFields = (link: DynamicLinkDefinition, change: (patch: Partial<DynamicLinkDefinition>) => void, errors?: FieldErrors<DynamicLinkDefinition>) => {
+    return (
+      <>
+        <SettingRow label="Enabled" checked={link.enabled} onChange={(v) => change({ enabled: v })} />
+        <SettingGrid variant="auto">
+          <SettingField label="Label" error={errors?.label} value={link.label} onChange={(value) => change({ label: value })} />
+          <SettingField label="URL template" error={errors?.urlTemplate} value={link.urlTemplate} onChange={(value) => change({ urlTemplate: value })} />
+        </SettingGrid>
+      </>
+    );
+  };
+
+  const renderRule = (rule: SmartFilterRule, index: number) => {
+    return (
+      <SettingsSortCard key={rule.id} listId="smartFilters.rules" itemId={rule.id} sx={settingsItemCardSx}>
+        <EditableHeader title={[rule.pattern, rule.display].filter(Boolean).join(" → ") || `${rule.scope} resources`}
+          listId="smartFilters.rules" itemId={rule.id} items={settings.smartFilters.rules}
+          onMove={(from, to) => setSettings(prev => updateSmartFilters(prev, { rules: moveItemById(prev.smartFilters.rules, from, to) }))}
+          onRemove={() => setSettings(prev => updateSmartFilters(prev, { rules: prev.smartFilters.rules.filter(item => item.id !== rule.id) }))}
+        />
+        {renderRuleFields(rule, (patch) => setRule(index, patch))}
+      </SettingsSortCard>
     );
   };
 
@@ -1475,11 +1738,7 @@ export default function SettingsView({
       actions={
         <AppButton
           intent="primary"
-          onClick={() =>
-            setSettings((prev) =>
-              updateSmartFilters(prev, { rules: [...prev.smartFilters.rules, newSmartFilterRule()] }),
-            )
-          }
+          onClick={() => setCreating("smartRule")}
         >
           Add rule
         </AppButton>
@@ -1507,7 +1766,9 @@ export default function SettingsView({
           max={50}
         />
       </Box>
-      {settings.smartFilters.rules.map(renderRule)}
+      <SettingsSortList>
+        {settings.smartFilters.rules.map(renderRule)}
+      </SettingsSortList>
     </SettingSection>
   );
 
@@ -1529,11 +1790,11 @@ export default function SettingsView({
     });
   };
 
-  const removeResourceTag = (index: number) => {
+  const removeResourceTag = (id: string) => {
     setSettings((prev) => {
-      const removed = prev.resourceTags.definitions[index];
+      const removed = prev.resourceTags.definitions.find(tag => tag.id === id);
       if (!removed) return prev;
-      const definitions = prev.resourceTags.definitions.filter((_, i) => i !== index);
+      const definitions = prev.resourceTags.definitions.filter(tag => tag.id !== id);
       const assignments = Object.fromEntries(
         Object.entries(prev.resourceTags.assignments)
           .map(([key, tagIds]) => [key, tagIds.filter((id) => id !== removed.id)] as const)
@@ -1552,26 +1813,6 @@ export default function SettingsView({
   const resourceTagAssignmentCount = (tagId: string): number =>
     Object.values(settings.resourceTags.assignments).filter((tagIds) => tagIds.includes(tagId)).length;
 
-  const addResourceTag = () =>
-    setSettings((prev) =>
-      updateResourceTags(prev, {
-        definitions: [
-          ...prev.resourceTags.definitions,
-          newResourceTagDefinition(prev.resourceTags.definitions.map((tag) => tag.color)),
-        ],
-      }),
-    );
-
-  const addResourceAutoTagRule = () =>
-    setSettings((prev) =>
-      updateResourceTags(prev, {
-        autoTagRules: [
-          ...prev.resourceTags.autoTagRules,
-          newResourceAutoTagRule(prev.resourceTags.definitions.map((tag) => tag.id)),
-        ],
-      }),
-    );
-
   const renderResourceTags = () => (
     <SettingSection
       title="Resource Tags"
@@ -1580,7 +1821,7 @@ export default function SettingsView({
       actions={
         <AppButton
           intent="primary"
-          onClick={resourceTagsTab === "auto" ? addResourceAutoTagRule : addResourceTag}
+          onClick={() => setCreating(resourceTagsTab === "auto" ? "tagRule" : "tag")}
           disabled={resourceTagsTab === "auto" && settings.resourceTags.definitions.length === 0}
         >
           {resourceTagsTab === "auto" ? "Add rule" : "Add tag"}
@@ -1634,45 +1875,44 @@ export default function SettingsView({
           Define at least one tag to start tagging resources.
         </Alert>
       ) : null}
-      {settings.resourceTags.definitions.map((tag, index) => (
-        <Box key={tag.id} sx={{ ...settingsItemCardSx, p: 1, gap: 0.5 }}>
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: "auto minmax(160px, 1fr) auto",
-              alignItems: "center",
-              gap: 0.75,
-            }}
-          >
-            <ResourceTagColorPicker
-              color={tag.color}
-              definitions={settings.resourceTags.definitions}
-              index={index}
-              onChange={(color) => setResourceTag(index, { color })}
-              compact
+      <SettingsSortList>
+        {settings.resourceTags.definitions.map((tag, index) => (
+          <SettingsSortCard key={tag.id} listId="resourceTags.definitions" itemId={tag.id} sx={{ ...settingsItemCardSx, p: 1, gap: 0.5 }}>
+            <EditableHeader title={tag.name.trim() || `Tag · ${tag.color}`}
+              listId="resourceTags.definitions" itemId={tag.id} items={settings.resourceTags.definitions}
+              onMove={(from, to) => setSettings(prev => updateResourceTags(prev, { definitions: moveItemById(prev.resourceTags.definitions, from, to) }))}
+              onRemove={() => removeResourceTag(tag.id)}
             />
-            <TextField
-              size="small"
-              value={tag.name}
-              onChange={(event) => setResourceTag(index, { name: event.target.value.slice(0, 32) })}
-              placeholder="Tag name"
-              fullWidth
-              slotProps={{ htmlInput: { "aria-label": `Tag ${index + 1} name` } }}
-            />
-            <ReorderButtons
-              label={`tag ${index + 1}`}
-              index={index}
-              lastIndex={settings.resourceTags.definitions.length - 1}
-              onUp={() => setSettings((prev) => updateResourceTags(prev, { definitions: moveItem(prev.resourceTags.definitions, index, -1) }))}
-              onDown={() => setSettings((prev) => updateResourceTags(prev, { definitions: moveItem(prev.resourceTags.definitions, index, 1) }))}
-              onRemove={() => removeResourceTag(index)}
-            />
-          </Box>
-          <Typography variant="caption" color="text.secondary" sx={{ pl: 5 }}>
-            {resourceTagAssignmentCount(tag.id)} direct resource assignment{resourceTagAssignmentCount(tag.id) === 1 ? "" : "s"}
-          </Typography>
-        </Box>
-      ))}
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: "auto minmax(160px, 1fr)",
+                alignItems: "center",
+                gap: 0.75,
+              }}
+            >
+              <ResourceTagColorPicker
+                color={tag.color}
+                definitions={settings.resourceTags.definitions}
+                index={index}
+                onChange={(color) => setResourceTag(index, { color })}
+                compact
+              />
+              <TextField
+                size="small"
+                value={tag.name}
+                onChange={(event) => setResourceTag(index, { name: event.target.value.slice(0, 32) })}
+                placeholder="Tag name"
+                fullWidth
+                slotProps={{ htmlInput: { "aria-label": `Tag ${index + 1} name` } }}
+              />
+            </Box>
+            <Typography variant="caption" color="text.secondary" sx={{ pl: 5 }}>
+              {resourceTagAssignmentCount(tag.id)} direct resource assignment{resourceTagAssignmentCount(tag.id) === 1 ? "" : "s"}
+            </Typography>
+          </SettingsSortCard>
+        ))}
+      </SettingsSortList>
         </>
       ) : null}
       {resourceTagsTab === "auto" ? (
@@ -1687,83 +1927,18 @@ export default function SettingsView({
               Add rules to assign existing tags from resource names, labels, or annotations.
             </Alert>
           ) : null}
-          {settings.resourceTags.autoTagRules.map((rule, index) => (
-            <Box key={rule.id} sx={settingsItemCardSx}>
-              <Box sx={headerRowSx}>
-                <Chip
-                  size="small"
-                  label={rule.tagIds
-                    .map((tagId) => settings.resourceTags.definitions.find((tag) => tag.id === tagId)?.name || tagId)
-                    .join(", ") || "No tags"}
+          <SettingsSortList>
+            {settings.resourceTags.autoTagRules.map((rule, index) => (
+              <SettingsSortCard key={rule.id} listId="resourceTags.autoTagRules" itemId={rule.id} sx={settingsItemCardSx}>
+                <EditableHeader title={[rule.tagIds.map(id => settings.resourceTags.definitions.find(tag => tag.id === id)?.name || id).join(", "), [rule.source, rule.key].filter(Boolean).join(":"), rule.pattern].filter(Boolean).join(" · ")}
+                  listId="resourceTags.autoTagRules" itemId={rule.id} items={settings.resourceTags.autoTagRules}
+                  onMove={(from, to) => setSettings(prev => updateResourceTags(prev, { autoTagRules: moveItemById(prev.resourceTags.autoTagRules, from, to) }))}
+                  onRemove={() => setSettings(prev => updateResourceTags(prev, { autoTagRules: prev.resourceTags.autoTagRules.filter(item => item.id !== rule.id) }))}
                 />
-                <Typography variant="caption" color="text.secondary" sx={{ flexGrow: 1 }}>
-                  {rule.source}{rule.key ? `:${rule.key}` : ""} / {rule.pattern || "no pattern"}
-                </Typography>
-                <ReorderButtons
-                  label={`auto-tag rule ${index + 1}`}
-                  index={index}
-                  lastIndex={settings.resourceTags.autoTagRules.length - 1}
-                  onUp={() => setSettings((prev) => updateResourceTags(prev, { autoTagRules: moveItem(prev.resourceTags.autoTagRules, index, -1) }))}
-                  onDown={() => setSettings((prev) => updateResourceTags(prev, { autoTagRules: moveItem(prev.resourceTags.autoTagRules, index, 1) }))}
-                  onRemove={() => setSettings((prev) => updateResourceTags(prev, { autoTagRules: prev.resourceTags.autoTagRules.filter((_, i) => i !== index) }))}
-                />
-              </Box>
-              <SettingRow
-                label="Enabled"
-                checked={rule.enabled}
-                onChange={(value) => setResourceAutoTagRule(index, { enabled: value })}
-              />
-              <SettingGrid variant="auto">
-                <SettingField label="Tags">
-                  <SettingsMultiSelect<string>
-                    id={`auto-tag-tags-${rule.id}`}
-                    label="Tags"
-                    value={rule.tagIds}
-                    options={settings.resourceTags.definitions.map((tag) => ({ value: tag.id, label: tag.name }))}
-                    onChange={(tagIds) => setResourceAutoTagRule(index, { tagIds })}
-                    emptyLabel="No tags selected"
-                  />
-                </SettingField>
-                <SettingField label="Context">
-                  <DenseSelectField
-                    value={rule.context || "__any"}
-                    onChange={(event) => setResourceAutoTagRule(index, { context: event.target.value === "__any" ? "" : event.target.value })}
-                    fullWidth
-                  >
-                    <MenuItem value="__any">Any context</MenuItem>
-                    {contextOptions.map((contextName) => <MenuItem key={contextName} value={contextName}>{contextName}</MenuItem>)}
-                  </DenseSelectField>
-                </SettingField>
-                <SettingField label="Resources">
-                  <SettingsMultiSelect<ListResourceKey>
-                    id={`auto-tag-resources-${rule.id}`}
-                    label="Resources"
-                    value={rule.resources}
-                    options={resourceMultiSelectOptions(resourceOptions)}
-                    onChange={(resources) => setResourceAutoTagRule(index, { resources })}
-                    emptyLabel="Any resource"
-                  />
-                </SettingField>
-                <SettingField label="Source">
-                  <DenseSelectField
-                    value={rule.source}
-                    onChange={(event) => setResourceAutoTagRule(index, {
-                      source: event.target.value as ResourceAutoTagRuleDefinition["source"],
-                      key: event.target.value === "name" ? "" : rule.key,
-                    })}
-                    fullWidth
-                  >
-                    <MenuItem value="name">name</MenuItem>
-                    <MenuItem value="label">label</MenuItem>
-                    <MenuItem value="annotation">annotation</MenuItem>
-                  </DenseSelectField>
-                </SettingField>
-                <SettingField label="Key" value={rule.key} onChange={(value) => setResourceAutoTagRule(index, { key: value })} disabled={rule.source === "name"} />
-                <SettingField label="Pattern" value={rule.pattern} onChange={(value) => setResourceAutoTagRule(index, { pattern: value })} />
-                <SettingField label="Flags" value={rule.flags} onChange={(value) => setResourceAutoTagRule(index, { flags: sanitizeRegexFlags(value) })} />
-              </SettingGrid>
-            </Box>
-          ))}
+                {renderResourceAutoTagRuleFields(rule, (patch) => setResourceAutoTagRule(index, patch))}
+              </SettingsSortCard>
+            ))}
+          </SettingsSortList>
         </>
       ) : null}
     </SettingSection>
@@ -1836,173 +2011,119 @@ export default function SettingsView({
       {linksMacrosTab === "manual" ? (
         <>
           <Box sx={{ ...settingsSubsectionHeaderSx, justifyContent: "flex-end" }}>
-            <AppButton intent="primary" onClick={() => setSettings((prev) => updateResourceMacros(prev, { definitions: [...prev.resourceMacros.definitions, newResourceMacroDefinition()] }))}>
+            <AppButton intent="primary" onClick={() => setCreating("macro")}>
               Add macro
             </AppButton>
           </Box>
         {settings.resourceMacros.definitions.length === 0 ? (
           <Alert severity="info" variant="outlined">Define shared values such as JIRA_URL or GITLAB_URL.</Alert>
         ) : null}
-        {settings.resourceMacros.definitions.map((definition, index) => (
-          <Box key={definition.id} sx={settingsItemCardSx}>
-            <Box sx={headerRowSx}>
-              <Chip size="small" label={`$${definition.macroName}`} />
-              <Typography variant="caption" color="text.secondary" sx={{ flexGrow: 1 }}>
-                {definition.scope.scope}
-              </Typography>
-              <ReorderButtons
-                label={`macro ${index + 1}`}
-                index={index}
-                lastIndex={settings.resourceMacros.definitions.length - 1}
-                onUp={() => setSettings((prev) => updateResourceMacros(prev, { definitions: moveItem(prev.resourceMacros.definitions, index, -1) }))}
-                onDown={() => setSettings((prev) => updateResourceMacros(prev, { definitions: moveItem(prev.resourceMacros.definitions, index, 1) }))}
-                onRemove={() => setSettings((prev) => updateResourceMacros(prev, { definitions: prev.resourceMacros.definitions.filter((_, i) => i !== index) }))}
+        <SettingsSortList>
+          {settings.resourceMacros.definitions.map((definition, index) => (
+            <SettingsSortCard key={definition.id} listId="resourceMacros.definitions" itemId={definition.id} sx={settingsItemCardSx}>
+              <EditableHeader title={definition.macroName.trim() ? `$${definition.macroName}` : `${definition.scope.scope} macro`}
+                listId="resourceMacros.definitions" itemId={definition.id} items={settings.resourceMacros.definitions}
+                onMove={(from, to) => setSettings(prev => updateResourceMacros(prev, { definitions: moveItemById(prev.resourceMacros.definitions, from, to) }))}
+                onRemove={() => setSettings(prev => updateResourceMacros(prev, { definitions: prev.resourceMacros.definitions.filter(item => item.id !== definition.id) }))}
               />
-            </Box>
-            <SettingRow
-              label="Enabled"
-              checked={definition.enabled}
-              onChange={(v) => setMacroDefinition(index, { enabled: v })}
-            />
-            <SettingGrid variant="auto">
-              <SettingField label="Macro" value={definition.macroName} onChange={(value) => setMacroDefinition(index, { macroName: value.replace(/^\$/, "").toUpperCase() })} />
-              <SettingField label="Value" value={definition.value} onChange={(value) => setMacroDefinition(index, { value })} />
-              <SettingField label="Scope">
-                <DenseSelectField value={definition.scope.scope} onChange={(event) => setMacroDefinition(index, { scope: { ...definition.scope, scope: event.target.value as ResourceMacroDefinition["scope"]["scope"] } })} fullWidth>
-                  {["global", "context", "namespace", "node", "resource"].map((scope) => <MenuItem key={scope} value={scope}>{scope}</MenuItem>)}
-                </DenseSelectField>
-              </SettingField>
-              {definition.scope.scope !== "global" ? (
-                <SettingField label="Context">
-                  <DenseSelectField value={definition.scope.context} onChange={(event) => setMacroDefinition(index, { scope: { ...definition.scope, context: event.target.value } })} fullWidth>
-                    <MenuItem value="">Any context</MenuItem>
-                    {macroContextOptions.map((contextName) => <MenuItem key={contextName} value={contextName}>{contextName}</MenuItem>)}
-                  </DenseSelectField>
-                </SettingField>
-              ) : null}
-              {definition.scope.scope === "namespace" || definition.scope.scope === "resource" ? (
-                <SettingField label="Namespace">
-                  <DenseSelectField value={definition.scope.namespace} onChange={(event) => setMacroDefinition(index, { scope: { ...definition.scope, namespace: event.target.value } })} fullWidth>
-                    <MenuItem value="">Any namespace</MenuItem>
-                    {macroNamespaceOptions.map((namespaceName) => <MenuItem key={namespaceName} value={namespaceName}>{namespaceName}</MenuItem>)}
-                  </DenseSelectField>
-                </SettingField>
-              ) : null}
-              {definition.scope.scope === "node" ? (
-                <SettingField label="Node" value={definition.scope.node} onChange={(value) => setMacroDefinition(index, { scope: { ...definition.scope, node: value } })} placeholder="Any node" />
-              ) : null}
-              {definition.scope.scope === "resource" ? (
-                <>
-                  <SettingField label="Resource">
-                    <DenseSelectField value={definition.scope.resource} onChange={(event) => setMacroDefinition(index, { scope: { ...definition.scope, resource: event.target.value as ListResourceKey | "" } })} fullWidth>
-                      <MenuItem value="">Any resource type</MenuItem>
-                      {resourceOptions.map((resource) => <MenuItem key={resource} value={resource}>{getResourceLabel(resource)}</MenuItem>)}
-                    </DenseSelectField>
-                  </SettingField>
-                  <SettingField label="Name" value={definition.scope.name} onChange={(value) => setMacroDefinition(index, { scope: { ...definition.scope, name: value } })} placeholder="Any resource name" />
-                </>
-              ) : null}
-            </SettingGrid>
-          </Box>
-        ))}
+              {renderMacroDefinitionFields(definition, (patch) => setMacroDefinition(index, patch))}
+            </SettingsSortCard>
+          ))}
+        </SettingsSortList>
         </>
       ) : null}
 
       {linksMacrosTab === "extractors" ? (
         <>
           <Box sx={{ ...settingsSubsectionHeaderSx, justifyContent: "flex-end" }}>
-            <AppButton intent="primary" onClick={() => setSettings((prev) => updateResourceMacros(prev, { extractors: [...prev.resourceMacros.extractors, newResourceMacroExtractor()] }))}>Add extractor</AppButton>
+            <AppButton intent="primary" onClick={() => setCreating("extractor")}>Add extractor</AppButton>
           </Box>
         {settings.resourceMacros.extractors.length === 0 ? (
           <Alert severity="info" variant="outlined">Add an extractor to derive macros from names, labels, or annotations.</Alert>
         ) : null}
-        {settings.resourceMacros.extractors.map((extractor, index) => (
-          <Box key={extractor.id} sx={settingsItemCardSx}>
-            <Box sx={headerRowSx}>
-              <Chip size="small" label={`$${extractor.macroName}`} />
-              <Typography variant="caption" color="text.secondary" sx={{ flexGrow: 1 }}>
-                {extractor.source}
-              </Typography>
-              <ReorderButtons
-                label={`extractor ${index + 1}`}
-                index={index}
-                lastIndex={settings.resourceMacros.extractors.length - 1}
-                onUp={() => setSettings((prev) => updateResourceMacros(prev, { extractors: moveItem(prev.resourceMacros.extractors, index, -1) }))}
-                onDown={() => setSettings((prev) => updateResourceMacros(prev, { extractors: moveItem(prev.resourceMacros.extractors, index, 1) }))}
-                onRemove={() => setSettings((prev) => updateResourceMacros(prev, { extractors: prev.resourceMacros.extractors.filter((_, i) => i !== index) }))}
+        <SettingsSortList>
+          {settings.resourceMacros.extractors.map((extractor, index) => (
+            <SettingsSortCard key={extractor.id} listId="resourceMacros.extractors" itemId={extractor.id} sx={settingsItemCardSx}>
+              <EditableHeader title={extractor.macroName.trim() ? `$${extractor.macroName}` : [extractor.source, extractor.key, extractor.pattern].filter(Boolean).join(" · ")}
+                listId="resourceMacros.extractors" itemId={extractor.id} items={settings.resourceMacros.extractors}
+                onMove={(from, to) => setSettings(prev => updateResourceMacros(prev, { extractors: moveItemById(prev.resourceMacros.extractors, from, to) }))}
+                onRemove={() => setSettings(prev => updateResourceMacros(prev, { extractors: prev.resourceMacros.extractors.filter(item => item.id !== extractor.id) }))}
               />
-            </Box>
-            <SettingRow label="Enabled" checked={extractor.enabled} onChange={(v) => setMacroExtractor(index, { enabled: v })} />
-            <SettingGrid variant="auto">
-              <SettingField label="Macro" value={extractor.macroName} onChange={(value) => setMacroExtractor(index, { macroName: value.replace(/^\$/, "").toUpperCase() })} />
-              <SettingField label="Resources">
-                <SettingsMultiSelect<ListResourceKey>
-                  id={`macro-extractor-resources-${extractor.id}`}
-                  label="Resources"
-                  value={extractor.resources}
-                  options={resourceMultiSelectOptions(resourceOptions)}
-                  onChange={(resources) => setMacroExtractor(index, { resources })}
-                  emptyLabel="Any resource"
-                />
-              </SettingField>
-              <SettingField label="Source">
-                <DenseSelectField value={extractor.source} onChange={(event) => setMacroExtractor(index, { source: event.target.value as ResourceMacroExtractorDefinition["source"] })} fullWidth>
-                  {["name", "label", "annotation"].map((source) => <MenuItem key={source} value={source}>{source}</MenuItem>)}
-                </DenseSelectField>
-              </SettingField>
-              <SettingField label="Key" value={extractor.key} onChange={(value) => setMacroExtractor(index, { key: value })} disabled={extractor.source === "name"} />
-              <SettingField label="Pattern" value={extractor.pattern} onChange={(value) => setMacroExtractor(index, { pattern: value })} />
-              <SettingField label="Flags" value={extractor.flags} onChange={(value) => setMacroExtractor(index, { flags: sanitizeRegexFlags(value) })} />
-              <SettingField label="Value template" value={extractor.valueTemplate} onChange={(value) => setMacroExtractor(index, { valueTemplate: value })} />
-              <SettingField label="Transform">
-                <DenseSelectField value={extractor.transform} onChange={(event) => setMacroExtractor(index, { transform: event.target.value as ResourceMacroExtractorDefinition["transform"] })} fullWidth>
-                  <MenuItem value="none">None</MenuItem>
-                  <MenuItem value="uppercase">Uppercase</MenuItem>
-                  <MenuItem value="lowercase">Lowercase</MenuItem>
-                  <MenuItem value="ucfirst">Uppercase first letter</MenuItem>
-                </DenseSelectField>
-              </SettingField>
-            </SettingGrid>
-          </Box>
-        ))}
+              {renderMacroExtractorFields(extractor, (patch) => setMacroExtractor(index, patch))}
+            </SettingsSortCard>
+          ))}
+        </SettingsSortList>
         </>
       ) : null}
 
       {linksMacrosTab === "links" ? (
         <>
           <Box sx={{ ...settingsSubsectionHeaderSx, justifyContent: "flex-end" }}>
-            <AppButton intent="primary" onClick={() => setSettings((prev) => updateDynamicLinks(prev, { definitions: [...prev.dynamicLinks.definitions, newDynamicLinkDefinition()] }))}>Add link</AppButton>
+            <AppButton intent="primary" onClick={() => setCreating("link")}>Add link</AppButton>
           </Box>
         {settings.dynamicLinks.definitions.length === 0 ? (
           <Alert severity="info" variant="outlined">Add a link template such as $GITLAB_URL/$GITLAB_PROJECT.</Alert>
         ) : null}
-        {settings.dynamicLinks.definitions.map((link, index) => (
-          <Box key={link.id} sx={settingsItemCardSx}>
-            <Box sx={headerRowSx}>
-              <Chip size="small" label={link.label || "Link"} />
-              <Typography variant="caption" color="text.secondary" sx={{ flexGrow: 1, minWidth: 0, overflowWrap: "anywhere" }}>
-                {link.urlTemplate}
-              </Typography>
-              <ReorderButtons
-                label={`dynamic link ${index + 1}`}
-                index={index}
-                lastIndex={settings.dynamicLinks.definitions.length - 1}
-                onUp={() => setSettings((prev) => updateDynamicLinks(prev, { definitions: moveItem(prev.dynamicLinks.definitions, index, -1) }))}
-                onDown={() => setSettings((prev) => updateDynamicLinks(prev, { definitions: moveItem(prev.dynamicLinks.definitions, index, 1) }))}
-                onRemove={() => setSettings((prev) => updateDynamicLinks(prev, { definitions: prev.dynamicLinks.definitions.filter((_, i) => i !== index) }))}
+        <SettingsSortList>
+          {settings.dynamicLinks.definitions.map((link, index) => (
+            <SettingsSortCard key={link.id} listId="dynamicLinks.definitions" itemId={link.id} sx={settingsItemCardSx}>
+              <EditableHeader title={link.label.trim() || link.urlTemplate.trim() || "Dynamic link"}
+                listId="dynamicLinks.definitions" itemId={link.id} items={settings.dynamicLinks.definitions}
+                onMove={(from, to) => setSettings(prev => updateDynamicLinks(prev, { definitions: moveItemById(prev.dynamicLinks.definitions, from, to) }))}
+                onRemove={() => setSettings(prev => updateDynamicLinks(prev, { definitions: prev.dynamicLinks.definitions.filter(item => item.id !== link.id) }))}
               />
-            </Box>
-            <SettingRow label="Enabled" checked={link.enabled} onChange={(v) => setDynamicLink(index, { enabled: v })} />
-            <SettingGrid variant="auto">
-              <SettingField label="Label" value={link.label} onChange={(value) => setDynamicLink(index, { label: value })} />
-              <SettingField label="URL template" value={link.urlTemplate} onChange={(value) => setDynamicLink(index, { urlTemplate: value })} />
-            </SettingGrid>
-          </Box>
-        ))}
+              {renderDynamicLinkFields(link, (patch) => setDynamicLink(index, patch))}
+            </SettingsSortCard>
+          ))}
+        </SettingsSortList>
         </>
       ) : null}
     </SettingSection>
   );
+
+  const renderCreationDialog = () => {
+    const cancel = () => setCreating(null);
+    switch (creating) {
+      case "profile":
+        return <EntryForm title="Add profile" initial={() => ({ name: "", description: "" })} cancel={cancel}
+          fields={(profile, change, errors) => <>
+            <SettingField label="Profile name" error={errors.name} value={profile.name} onChange={(name) => change({ name })} />
+            <SettingField label="Description" value={profile.description} onChange={(description) => change({ description })} />
+          </>}
+          validate={(profile) => ({ name: requiredError(profile.name) })}
+          commit={(profile) => setSettings((prev) => addOperatorProfile(prev, profile))} />;
+      case "smartRule":
+        return <EntryForm title="Add smart filter rule" initial={newSmartFilterRule} fields={renderRuleFields} cancel={cancel}
+          validate={(rule) => ({ pattern: creationPatternError(rule), resources: rule.resourceScope === "selected" && !rule.resources.length ? "Required" : undefined })}
+          commit={(rule) => setSettings((prev) => updateSmartFilters(prev, { rules: [...prev.smartFilters.rules, rule] }))} />;
+      case "tag":
+        return <EntryForm title="Add tag" initial={() => newResourceTagDefinition(settings.resourceTags.definitions.map((tag) => tag.color))} cancel={cancel}
+          fields={(tag, change, errors) => <>
+            <SettingField label="Tag name" error={errors.name} value={tag.name} onChange={(name) => change({ name: name.slice(0, 32) })} />
+            <ResourceTagColorPicker color={tag.color} definitions={settings.resourceTags.definitions} index={settings.resourceTags.definitions.length} onChange={(color) => change({ color })} />
+          </>}
+          validate={(tag) => ({ name: requiredError(tag.name) })}
+          commit={(tag) => setSettings((prev) => updateResourceTags(prev, { definitions: [...prev.resourceTags.definitions, { ...tag, name: tag.name.trim() }] }))} />;
+      case "tagRule":
+        return <EntryForm title="Add auto-tagging rule" initial={newResourceAutoTagRule} fields={renderResourceAutoTagRuleFields} cancel={cancel}
+          validate={(rule) => ({ ...sourceErrors(rule), tagIds: rule.tagIds.some((id) => settings.resourceTags.definitions.some((tag) => tag.id === id)) ? undefined : "Required" })}
+          commit={(rule) => setSettings((prev) => updateResourceTags(prev, { autoTagRules: [...prev.resourceTags.autoTagRules, rule] }))} />;
+      case "macro":
+        return <EntryForm title="Add macro" initial={newResourceMacroDefinition} fields={renderMacroDefinitionFields} cancel={cancel}
+          validate={(macro) => ({ macroName: macroNameError(macro.macroName), value: requiredError(macro.value) })}
+          commit={(macro) => setSettings((prev) => updateResourceMacros(prev, { definitions: [...prev.resourceMacros.definitions, macro] }))} />;
+      case "extractor":
+        return <EntryForm title="Add extractor" initial={newResourceMacroExtractor} fields={renderMacroExtractorFields} cancel={cancel}
+          validate={(rule) => ({ ...sourceErrors(rule), macroName: macroNameError(rule.macroName), valueTemplate: requiredError(rule.valueTemplate) })}
+          commit={(rule) => setSettings((prev) => updateResourceMacros(prev, { extractors: [...prev.resourceMacros.extractors, rule] }))} />;
+      case "link":
+        return <EntryForm title="Add link" initial={newDynamicLinkDefinition} fields={renderDynamicLinkFields} cancel={cancel}
+          validate={(link) => ({ label: requiredError(link.label), urlTemplate: linkTemplateError(link.urlTemplate) })}
+          commit={(link) => setSettings((prev) => updateDynamicLinks(prev, { definitions: [...prev.dynamicLinks.definitions, link] }))} />;
+      default:
+        return null;
+    }
+  };
 
   const currentContextOverride = settings.dataplane.contextOverrides[activeContext.trim()] || {};
   const isContextEditing = dataplaneEditScope === "context" && Boolean(activeContext.trim());
@@ -2169,35 +2290,12 @@ export default function SettingsView({
       }
       return globalOverride.priority ?? item.defaultPriority;
     };
+    const signalListId = JSON.stringify(["signal-priority", dataplaneEditScope, activeContext]);
     const orderedSignalCatalog = [...signalCatalog].sort((a, b) => {
       const priorityDelta = signalPriorityFor(a) - signalPriorityFor(b);
       if (priorityDelta !== 0) return priorityDelta;
       return a.label.localeCompare(b.label);
     });
-    const orderedSignalIndex = new Map(orderedSignalCatalog.map((item, index) => [item.type, index]));
-    const inheritedSignalPriority = (item: DataplaneSignalCatalogItem): number => {
-      if (dataplaneEditScope === "context") {
-        return settings.dataplane.global.signals.overrides[item.type]?.priority ?? item.defaultPriority;
-      }
-      return item.defaultPriority;
-    };
-    const moveSignalPriority = (signalType: string, direction: -1 | 1) => {
-      const index = orderedSignalIndex.get(signalType);
-      if (index === undefined) return;
-      const neighbor = orderedSignalCatalog[index + direction];
-      const item = orderedSignalCatalog[index];
-      if (!item || !neighbor) return;
-      const neighborPriority = signalPriorityFor(neighbor);
-      const nextPriority = direction < 0 ? neighborPriority - 1 : neighborPriority + 1;
-      const globalOverride = settings.dataplane.global.signals.overrides[item.type] || {};
-      const inheritedEnabled = dataplaneEditScope === "context" ? (globalOverride.enabled ?? item.defaultEnabled) : item.defaultEnabled;
-      const inheritedSeverity = dataplaneEditScope === "context" ? (globalOverride.severity || item.defaultSeverity || "low") : (item.defaultSeverity || "low");
-      setSignalOverride(item.type, dataplaneEditScope, { priority: nextPriority }, {
-        enabled: inheritedEnabled,
-        severity: inheritedSeverity as SignalOverride["severity"],
-        priority: inheritedSignalPriority(item),
-      });
-    };
     const filteredSignalCatalog = orderedSignalCatalog.filter((item) => {
       const q = signalCatalogQuery.trim().toLowerCase();
       if (!q) return true;
@@ -2612,6 +2710,7 @@ export default function SettingsView({
               </Typography>
             ) : (
               <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+                <SettingsSortList key={signalListId}>
                 {filteredSignalCatalog.map((item) => {
                   const globalOverride = settings.dataplane.global.signals.overrides[item.type] || {};
                   const contextOverride = activeContextSignalOverrides[item.type] || {};
@@ -2739,38 +2838,30 @@ export default function SettingsView({
                     }
                   };
                   return (
-                    <Box key={item.type} sx={[settingsItemCardSx, { gap: 1.25 }]}>
-                      <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 1, flexWrap: "wrap" }}>
-                        <Box sx={{ minWidth: 0, display: "flex", alignItems: "center", gap: 0.5, flexWrap: "wrap" }}>
-                          <Typography variant="subtitle2">{item.label}</Typography>
-                          <InfoHint title={`Signal type: ${item.type}. Reason: ${item.likelyCause || item.calculatedData || "Backend-defined dataplane signal."}`} />
-                          {changed ? <ScopeTag state="overridden" onReset={() => resetSignalCard(item.type)} tooltip={customTooltip} /> : null}
-                        </Box>
-                        <Box sx={{ display: "flex", gap: 0.75, alignItems: "center", flexWrap: "wrap" }}>
-                          <Badge
-                            badgeContent={exclusionCount}
-                            color={enabledExclusionCount > 0 ? "primary" : "default"}
-                            max={50}
-                            sx={{ "& .MuiBadge-badge": { right: -2, top: 2 } }}
+                    <SettingsSortCard key={item.type} listId={signalListId} itemId={item.type} sx={[settingsItemCardSx, { gap: 1.25 }]}>
+                      <SettingsItemHeader title={item.label.trim() || item.type}
+                        listId={signalListId} itemId={item.type}
+                        itemIds={filteredSignalCatalog.map(signal => signal.type)}
+                        onMove={(from, to) => setSettings(prev => moveSignalInScope(prev, signalCatalog, dataplaneEditScope, activeContext, from, to))}
+                      >
+                        <InfoHint title={`Signal type: ${item.type}. Reason: ${item.likelyCause || item.calculatedData || "Backend-defined dataplane signal."}`} />
+                        {changed ? <ScopeTag state="overridden" onReset={() => resetSignalCard(item.type)} tooltip={customTooltip} /> : null}
+                        <Badge
+                          badgeContent={exclusionCount}
+                          color={enabledExclusionCount > 0 ? "primary" : "default"}
+                          max={50}
+                          sx={{ "& .MuiBadge-badge": { right: -2, top: 2 } }}
+                        >
+                          <AppButton
+                            variant="outlined"
+                            size="small"
+                            aria-label={`Exclusions: ${exclusionCount} rule${exclusionCount === 1 ? "" : "s"}, ${enabledExclusionCount} enabled`}
+                            onClick={() => setSignalExclusionsEditor({ type: item.type, label: item.label })}
                           >
-                            <AppButton
-                              variant="outlined"
-                              size="small"
-                              aria-label={`Exclusions: ${exclusionCount} rule${exclusionCount === 1 ? "" : "s"}, ${enabledExclusionCount} enabled`}
-                              onClick={() => setSignalExclusionsEditor({ type: item.type, label: item.label })}
-                            >
-                              Exclusions
-                            </AppButton>
-                          </Badge>
-                          <ReorderButtons
-                            label={`${item.label} signal`}
-                            index={orderedSignalIndex.get(item.type) ?? 0}
-                            lastIndex={orderedSignalCatalog.length - 1}
-                            onUp={() => moveSignalPriority(item.type, -1)}
-                            onDown={() => moveSignalPriority(item.type, 1)}
-                          />
-                        </Box>
-                      </Box>
+                            Exclusions
+                          </AppButton>
+                        </Badge>
+                      </SettingsItemHeader>
                       <Box sx={{ pt: 0.25 }}>
                         <SettingGrid variant="auto">
                           <SettingRow
@@ -2814,9 +2905,10 @@ export default function SettingsView({
                       <Box sx={{ pt: 0.25 }}>
                         {renderSignalThresholdControls()}
                       </Box>
-                    </Box>
+                    </SettingsSortCard>
                   );
                 })}
+                </SettingsSortList>
               </Box>
             )}
           </SettingSection>
@@ -2979,9 +3071,12 @@ export default function SettingsView({
         variant="outlined"
         sx={sideRailPaperSx}
       >
-        <Typography variant="overline" color="text.secondary" sx={{ display: "block", mb: 0.25 }}>
-          Settings
-        </Typography>
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <Typography variant="overline" color="text.secondary">Settings</Typography>
+          <AppIconButton label="Close Settings" tooltip="Close Settings" onClick={onClose}>
+            <CloseIcon fontSize="small" />
+          </AppIconButton>
+        </Box>
         <List dense disablePadding>
           {sections.map((item) => (
             <ListItemButton
@@ -3004,11 +3099,6 @@ export default function SettingsView({
         </List>
       </Paper>
       <Box className="kview-native-scrollbar" sx={settingsMainSurfaceSx}>
-        <Box sx={{ display: "flex", justifyContent: "flex-end", mb: 1.25 }}>
-          <AppIconButton tooltip="Close settings" label="Close settings" onClick={onClose}>
-            <CloseIcon fontSize="small" />
-          </AppIconButton>
-        </Box>
         {section === "appearance" ? renderAppearance() : null}
         {section === "profiles" ? renderProfiles() : null}
         {section === "keyboard" ? renderKeyboard() : null}
@@ -3020,6 +3110,7 @@ export default function SettingsView({
         {section === "dataplane" ? renderDataplane() : null}
         {section === "importExport" ? renderImportExport() : null}
       </Box>
+    {renderCreationDialog()}
     {pendingImport && pendingImport.context === activeContext && pendingImport.token === token ? (
       <SettingsImportReviewDialog
         document={pendingImport.document} text={pendingImport.text}

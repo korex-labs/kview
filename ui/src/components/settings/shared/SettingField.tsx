@@ -106,7 +106,7 @@ export default function SettingField(props: SettingFieldProps) {
   ) : null;
 
   const helperNode = effectiveHelper ? (
-    <Typography variant="caption" sx={{ color: error ? "error.main" : "text.secondary" }}>
+    <Typography id={`${id}-helper`} variant="caption" sx={{ color: error ? "error.main" : "text.secondary" }}>
       {effectiveHelper}
     </Typography>
   ) : null;
@@ -149,6 +149,7 @@ export default function SettingField(props: SettingFieldProps) {
         slotProps={{
           inputLabel: { shrink: true },
           htmlInput: {
+            "aria-describedby": effectiveHelper ? `${id}-helper` : undefined,
             min: props.min,
             max: props.max,
             ...(required ? { "aria-required": true } : {}),

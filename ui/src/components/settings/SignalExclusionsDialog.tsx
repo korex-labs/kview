@@ -1,3 +1,5 @@
+import SettingsItemHeader from "./shared/SettingsItemHeader";
+import SettingsAddDialog from "./shared/SettingsAddDialog";
 import DenseSelectField from "../shared/DenseSelectField";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -54,7 +56,7 @@ function newID(): string {
 }
 
 function newCondition(): SignalExclusionCondition {
-  return { source: "name", operator: "regex", pattern: "^" };
+  return { source: "name", operator: "regex", pattern: "" };
 }
 
 function newRule(): SignalExclusionRule {
@@ -71,12 +73,17 @@ function cloneRules(rules: SignalExclusionRule[]): SignalExclusionRule[] {
   return rules.map((rule) => ({ ...rule, conditions: rule.conditions.map((condition) => ({ ...condition })) }));
 }
 
-function conditionError(condition: SignalExclusionCondition): string {
+function metadataKeyError(condition: SignalExclusionCondition): string {
   const metadata = condition.source === "label" || condition.source === "annotation";
-  if (metadata && !condition.key?.trim()) return `${condition.source} key is required`;
+  if (!metadata) return "";
+  if (!condition.key?.trim()) return "Required";
   if ((condition.key?.length || 0) > 253) return "Metadata key must be 253 characters or fewer";
+  return "";
+}
+
+function regexPatternError(condition: SignalExclusionCondition): string {
   if ((condition.operator || "regex") === "regex") {
-    if (!condition.pattern) return "Regex pattern is required";
+    if (!condition.pattern) return "Required";
     if (condition.pattern.length > 512) return "Regex pattern must be 512 characters or fewer";
     if (/\\[1-9]|\(\?(?:[=!]|<[=!]|>)/.test(condition.pattern)) {
       return "Lookarounds, backreferences, and atomic groups are not supported by RE2";
@@ -88,6 +95,144 @@ function conditionError(condition: SignalExclusionCondition): string {
     }
   }
   return "";
+}
+
+function conditionError(condition: SignalExclusionCondition): string {
+  return metadataKeyError(condition) || regexPatternError(condition);
+}
+
+function ConditionFields({ condition, onChange, onRemove }: {
+  condition: SignalExclusionCondition;
+  onChange: (condition: SignalExclusionCondition) => void;
+  onRemove?: () => void;
+}) {
+  const update = (patch: Partial<SignalExclusionCondition>) => {
+    const next = { ...condition, ...patch };
+    const metadata = next.source === "label" || next.source === "annotation";
+    if (!metadata) delete next.key;
+    if (!metadata && next.operator === "exists") next.operator = "regex";
+    if (next.operator === "exists") {
+      delete next.pattern;
+      delete next.flags;
+    }
+    onChange(next);
+  };
+  const metadata = condition.source === "label" || condition.source === "annotation";
+  const exists = condition.operator === "exists";
+  const keyError = metadataKeyError(condition);
+  const patternError = regexPatternError(condition);
+  return (
+    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "150px minmax(160px, 1fr) 120px minmax(180px, 1.5fr) auto" }, gap: 1, alignItems: "start" }}>
+      <DenseSelectField
+        label="Source"
+        value={condition.source}
+        onChange={(event) => update({ source: event.target.value as SignalExclusionCondition["source"] })}
+      >
+        <MenuItem value="name">Name</MenuItem>
+        <MenuItem value="namespace">Namespace</MenuItem>
+        <MenuItem value="label">Label</MenuItem>
+        <MenuItem value="annotation">Annotation</MenuItem>
+      </DenseSelectField>
+      <TextField
+        size="small"
+        label="Metadata key"
+        disabled={!metadata}
+        value={condition.key || ""}
+        error={!!keyError}
+        helperText={keyError}
+        onChange={(event) => update({ key: event.target.value })}
+      />
+      <DenseSelectField
+        label="Operator"
+        value={condition.operator || "regex"}
+        onChange={(event) => update({ operator: event.target.value as "regex" | "exists" })}
+      >
+        <MenuItem value="regex">Regex</MenuItem>
+        {metadata ? <MenuItem value="exists">Exists</MenuItem> : null}
+      </DenseSelectField>
+      <TextField
+        size="small"
+        label="RE2 pattern"
+        disabled={exists}
+        value={condition.pattern || ""}
+        error={!!patternError}
+        helperText={patternError || (condition.flags?.includes("i") ? "Case insensitive" : "Case sensitive")}
+        onChange={(event) => update({ pattern: event.target.value.slice(0, 512) })}
+      />
+      <Box sx={{ display: "flex", alignItems: "center" }}>
+        <FormControlLabel
+          control={<Checkbox size="small" disabled={exists} checked={condition.flags?.includes("i") || false} onChange={(event) => update({ flags: event.target.checked ? "i" : "" })} />}
+          label="Case insensitive"
+        />
+        {onRemove && (
+          <AppIconButton
+            label="Delete condition"
+            tooltip="Delete condition"
+            color="error"
+            onClick={onRemove}
+          >
+            <DeleteOutlineIcon fontSize="inherit" />
+          </AppIconButton>
+        )}
+      </Box>
+    </Box>
+  );
+}
+
+function RuleFields({ rule, onChange }: {
+  rule: SignalExclusionRule;
+  onChange: (patch: Partial<SignalExclusionRule>) => void;
+}) {
+  const [conditionDraft, setConditionDraft] = useState<SignalExclusionCondition | null>(null);
+  return (
+    <>
+      <Box sx={{ display: "flex", gap: 1, alignItems: "center", flexWrap: "wrap" }}>
+        <FormControlLabel
+          control={<Checkbox size="small" checked={rule.enabled !== false} onChange={(event) => onChange({ enabled: event.target.checked })} />}
+          label="Enabled"
+        />
+        <TextField
+          size="small"
+          label="Description"
+          value={rule.description || ""}
+          onChange={(event) => onChange({ description: event.target.value.slice(0, 200) })}
+          sx={{ flex: "1 1 260px" }}
+        />
+        <DenseSelectField
+          label="Conditions"
+          value={rule.match === "any" ? "any" : "all"}
+          onChange={(event) => onChange({ match: event.target.value as "all" | "any" })}
+          sx={{ width: 130 }}
+        >
+          <MenuItem value="all">Match all</MenuItem>
+          <MenuItem value="any">Match any</MenuItem>
+        </DenseSelectField>
+      </Box>
+      {!rule.conditions.length && <Typography color="error" variant="caption">Required</Typography>}
+      {rule.conditions.map((condition, index) => (
+        <ConditionFields key={index} condition={condition}
+          onChange={(next) => onChange({ conditions: rule.conditions.map((c, i) => i === index ? next : c) })}
+          onRemove={() => onChange({ conditions: rule.conditions.filter((_, i) => i !== index) })}
+        />
+      ))}
+      <Box>
+        <AppButton variant="text" size="small" disabled={rule.conditions.length >= 8} onClick={() => setConditionDraft(newCondition())}>
+          Add condition
+        </AppButton>
+      </Box>
+      {conditionDraft && (
+        <SettingsAddDialog title="Add condition" disabled={Boolean(conditionError(conditionDraft)) || rule.conditions.length >= 8}
+          onCancel={() => setConditionDraft(null)}
+          onAdd={() => {
+            onChange({ conditions: [...rule.conditions, conditionDraft] });
+            setConditionDraft(null);
+          }}
+        >
+          <ConditionFields condition={conditionDraft} onChange={setConditionDraft} />
+        </SettingsAddDialog>
+      )}
+    </>
+  );
 }
 
 export default function SignalExclusionsDialog({
@@ -105,6 +250,7 @@ export default function SignalExclusionsDialog({
   showUseInherited = true,
 }: SignalExclusionsDialogProps) {
   const inherited = scope === "context" && exclusions === undefined;
+  const [ruleDraft, setRuleDraft] = useState<SignalExclusionRule | null>(null);
   const [rules, setRules] = useState<SignalExclusionRule[]>([]);
   const [preview, setPreview] = useState<SignalExclusionPreview | null>(null);
   const [previewError, setPreviewError] = useState("");
@@ -113,6 +259,7 @@ export default function SignalExclusionsDialog({
   const scopeDirty = !!onScopeChange && JSON.stringify(rules) !== JSON.stringify(exclusions?.rules ?? inheritedRules);
 
   useEffect(() => {
+    setRuleDraft(null);
     if (!open) return;
     setRules(cloneRules(exclusions?.rules ?? inheritedRules));
     setPreview(null);
@@ -152,27 +299,6 @@ export default function SignalExclusionsDialog({
 
   const patchRule = (index: number, patch: Partial<SignalExclusionRule>) => {
     setRules((current) => current.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)));
-  };
-
-  const patchCondition = (ruleIndex: number, conditionIndex: number, patch: Partial<SignalExclusionCondition>) => {
-    setRules((current) => current.map((rule, i) => {
-      if (i !== ruleIndex) return rule;
-      return {
-        ...rule,
-        conditions: rule.conditions.map((condition, j) => {
-          if (j !== conditionIndex) return condition;
-          const next = { ...condition, ...patch };
-          const metadata = next.source === "label" || next.source === "annotation";
-          if (!metadata) delete next.key;
-          if (!metadata && next.operator === "exists") next.operator = "regex";
-          if (next.operator === "exists") {
-            delete next.pattern;
-            delete next.flags;
-          }
-          return next;
-        }),
-      };
-    }));
   };
 
   const runPreview = async (saveAfterValidation: boolean) => {
@@ -259,32 +385,12 @@ export default function SignalExclusionsDialog({
             <Typography variant="body2" color="text.secondary">No resources are excluded from this signal.</Typography>
           ) : rules.map((rule, ruleIndex) => (
             <Box key={rule.id} sx={{ border: 1, borderColor: "divider", borderRadius: 1.5, p: 1.5, display: "flex", flexDirection: "column", gap: 1 }}>
-              <Box sx={{ display: "flex", gap: 1, alignItems: "center", flexWrap: "wrap" }}>
-                <FormControlLabel
-                  control={<Checkbox size="small" checked={rule.enabled !== false} onChange={(event) => patchRule(ruleIndex, { enabled: event.target.checked })} />}
-                  label="Enabled"
-                />
-                <TextField
-                  size="small"
-                  label="Description"
-                  value={rule.description || ""}
-                  onChange={(event) => patchRule(ruleIndex, { description: event.target.value.slice(0, 200) })}
-                  sx={{ flex: "1 1 260px" }}
-                />
-                <DenseSelectField
-                  label="Conditions"
-                  value={rule.match === "any" ? "any" : "all"}
-                  onChange={(event) => patchRule(ruleIndex, { match: event.target.value as "all" | "any" })}
-                  sx={{ width: 130 }}
-                >
-                  <MenuItem value="all">Match all</MenuItem>
-                  <MenuItem value="any">Match any</MenuItem>
-                </DenseSelectField>
+              <SettingsItemHeader title={rule.description?.trim() || `Exclusion rule ${ruleIndex + 1}`}>
                 <AppIconButton
                   label="Duplicate exclusion rule"
                   tooltip="Duplicate rule"
                   disabled={!canAddSignalExclusionRule(rules.length)}
-                  onClick={() => setRules((current) => [...current, { ...rule, id: newID(), conditions: cloneRules([rule])[0].conditions }])}
+                  onClick={() => setRuleDraft({ ...cloneRules([rule])[0], id: newID() })}
                 >
                   <ContentCopyIcon fontSize="inherit" />
                 </AppIconButton>
@@ -296,82 +402,28 @@ export default function SignalExclusionsDialog({
                 >
                   <DeleteOutlineIcon fontSize="inherit" />
                 </AppIconButton>
-              </Box>
-
-              {rule.conditions.map((condition, conditionIndex) => {
-                const metadata = condition.source === "label" || condition.source === "annotation";
-                const exists = condition.operator === "exists";
-                const error = conditionError(condition);
-                const keyError = error.toLowerCase().includes("key") ? error : "";
-                const patternError = keyError ? "" : error;
-                return (
-                  <Box key={`${rule.id}-${conditionIndex}`} sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "150px minmax(160px, 1fr) 120px minmax(180px, 1.5fr) auto" }, gap: 1, alignItems: "start" }}>
-                    <DenseSelectField
-                      label="Source"
-                      value={condition.source}
-                      onChange={(event) => patchCondition(ruleIndex, conditionIndex, { source: event.target.value as SignalExclusionCondition["source"] })}
-                    >
-                      <MenuItem value="name">Name</MenuItem>
-                      <MenuItem value="namespace">Namespace</MenuItem>
-                      <MenuItem value="label">Label</MenuItem>
-                      <MenuItem value="annotation">Annotation</MenuItem>
-                    </DenseSelectField>
-                    <TextField
-                      size="small"
-                      label={metadata ? "Metadata key" : "Metadata key"}
-                      disabled={!metadata}
-                      value={condition.key || ""}
-                      error={!!keyError}
-                      helperText={keyError}
-                      onChange={(event) => patchCondition(ruleIndex, conditionIndex, { key: event.target.value })}
-                    />
-                    <DenseSelectField
-                      label="Operator"
-                      value={condition.operator || "regex"}
-                      onChange={(event) => patchCondition(ruleIndex, conditionIndex, { operator: event.target.value as "regex" | "exists" })}
-                    >
-                      <MenuItem value="regex">Regex</MenuItem>
-                      {metadata ? <MenuItem value="exists">Exists</MenuItem> : null}
-                    </DenseSelectField>
-                    <TextField
-                      size="small"
-                      label="RE2 pattern"
-                      disabled={exists}
-                      value={condition.pattern || ""}
-                      error={!!patternError}
-                      helperText={patternError || (condition.flags?.includes("i") ? "Case insensitive" : "Case sensitive")}
-                      onChange={(event) => patchCondition(ruleIndex, conditionIndex, { pattern: event.target.value.slice(0, 512) })}
-                    />
-                    <Box sx={{ display: "flex", alignItems: "center" }}>
-                      <FormControlLabel
-                        control={<Checkbox size="small" disabled={exists} checked={condition.flags?.includes("i") || false} onChange={(event) => patchCondition(ruleIndex, conditionIndex, { flags: event.target.checked ? "i" : "" })} />}
-                        label="Case insensitive"
-                      />
-                      <AppIconButton
-                        label="Delete condition"
-                        tooltip="Delete condition"
-                        color="error"
-                        onClick={() => patchRule(ruleIndex, { conditions: rule.conditions.filter((_, i) => i !== conditionIndex) })}
-                      >
-                        <DeleteOutlineIcon fontSize="inherit" />
-                      </AppIconButton>
-                    </Box>
-                  </Box>
-                );
-              })}
-              <Box>
-                <AppButton variant="text" size="small" disabled={rule.conditions.length >= 8} onClick={() => patchRule(ruleIndex, { conditions: [...rule.conditions, newCondition()] })}>
-                  Add condition
-                </AppButton>
-              </Box>
+              </SettingsItemHeader>
+              <RuleFields rule={rule} onChange={(patch) => patchRule(ruleIndex, patch)} />
             </Box>
           ))}
 
           <Box>
-            <AppButton variant="outlined" disabled={!canAddSignalExclusionRule(rules.length)} onClick={() => setRules((current) => [...current, newRule()])}>
+            <AppButton variant="outlined" disabled={!canAddSignalExclusionRule(rules.length)} onClick={() => setRuleDraft(newRule())}>
               Add exclusion rule
             </AppButton>
           </Box>
+          {open && ruleDraft && (
+            <SettingsAddDialog title="Add exclusion rule"
+              disabled={!canAddSignalExclusionRule(rules.length) || !ruleDraft.conditions.length || ruleDraft.conditions.some(conditionError)}
+              onCancel={() => setRuleDraft(null)}
+              onAdd={() => {
+                setRules((current) => [...current, ruleDraft]);
+                setRuleDraft(null);
+              }}
+            >
+              <RuleFields rule={ruleDraft} onChange={(patch) => setRuleDraft({ ...ruleDraft, ...patch })} />
+            </SettingsAddDialog>
+          )}
         </Box>
       </DialogContent>
       <DialogActions>

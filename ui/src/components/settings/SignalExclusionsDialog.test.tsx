@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import SignalExclusionsDialog, { canAddSignalExclusionRule } from "./SignalExclusionsDialog";
 
@@ -23,8 +23,45 @@ describe("SignalExclusionsDialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Add exclusion rule" }));
     const pattern = screen.getByLabelText("RE2 pattern");
+    expect((pattern as HTMLInputElement).value).toBe("");
+    expect(pattern.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText("Required")).toBeTruthy();
+    expect(screen.getByLabelText("Description").getAttribute("aria-invalid")).toBe("false");
     fireEvent.change(pattern, { target: { value: "^canary-" } });
+    expect(pattern.getAttribute("aria-invalid")).toBe("false");
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Expected canary" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add condition" }));
+    const condition = within(screen.getByRole("dialog", { name: "Add condition" }));
+    fireEvent.mouseDown(condition.getByRole("combobox", { name: "Source" }));
+    fireEvent.click(screen.getByRole("option", { name: "Label" }));
+    expect(condition.getAllByText("Required")).toHaveLength(2);
+    const key = condition.getByLabelText("Metadata key");
+    fireEvent.change(key, { target: { value: "tier" } });
+    expect(key.getAttribute("aria-invalid")).toBe("false");
+    fireEvent.change(key, { target: { value: "" } });
+    expect(key.getAttribute("aria-invalid")).toBe("true");
+    const regex = condition.getByLabelText("RE2 pattern");
+    fireEvent.change(regex, { target: { value: "api" } });
+    expect(regex.getAttribute("aria-invalid")).toBe("false");
+    fireEvent.change(regex, { target: { value: "" } });
+    expect(condition.getAllByText("Required")).toHaveLength(2);
+    fireEvent.change(regex, { target: { value: "[" } });
+    expect(condition.getByText(/Invalid regular expression/i)).toBeTruthy();
+    fireEvent.mouseDown(condition.getByRole("combobox", { name: "Operator" }));
+    fireEvent.click(screen.getByRole("option", { name: "Exists" }));
+    expect(regex.getAttribute("aria-invalid")).toBe("false");
+    expect((regex as HTMLInputElement).disabled).toBe(true);
+    expect(condition.getByText("Required")).toBeTruthy();
+    expect((condition.getByRole("button", { name: "Add" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(key, { key: "Escape" });
+    const rule = within(screen.getByRole("dialog", { name: "Add exclusion rule" }));
+    expect(rule.getAllByLabelText("RE2 pattern")).toHaveLength(1);
+    fireEvent.click(rule.getByRole("button", { name: "Add condition" }));
+    const next = within(screen.getByRole("dialog", { name: "Add condition" }));
+    fireEvent.change(next.getByLabelText("RE2 pattern"), { target: { value: "-test$" } });
+    fireEvent.click(next.getByRole("button", { name: "Add" }));
+    fireEvent.click(rule.getByRole("button", { name: "Add" }));
+    expect(onSave).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Save exclusions" }));
 
     expect(onSave).toHaveBeenCalledTimes(1);
@@ -33,7 +70,7 @@ describe("SignalExclusionsDialog", () => {
       enabled: true,
       description: "Expected canary",
       match: "all",
-      conditions: [{ source: "name", operator: "regex", pattern: "^canary-" }],
+      conditions: [{ source: "name", operator: "regex", pattern: "^canary-" }, { source: "name", operator: "regex", pattern: "-test$" }],
     });
   });
 

@@ -1,3 +1,4 @@
+import SettingsAddDialog from "../shared/SettingsAddDialog";
 import DenseSelectField from "../../shared/DenseSelectField";
 import React from "react";
 import { Box, MenuItem, Typography } from "@mui/material";
@@ -8,17 +9,18 @@ import {
   type CustomCommandSafety,
   type KviewUserSettingsV2,
 } from "../../../settings";
-import { AppButton } from "../../shared/AppActions";
+import { AppButton, AppIconButton } from "../../shared/AppActions";
 import SettingsIcon from "../SettingsIcon";
-import { FieldGroup, ReorderButtons, SettingField, SettingGrid, SettingRow, SettingSection } from "../shared";
-import { moveItem } from "../shared/reorder";
+import { FieldGroup, SettingField, SettingGrid, SettingRow, SettingSection } from "../shared";
+import SettingsItemHeader, { SettingsSortCard, SettingsSortList } from "../shared/SettingsItemHeader";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlineOutlined";
+import { moveItemById } from "../shared/reorder";
 
 type Props = {
   settings: KviewUserSettingsV2;
   setSettings: React.Dispatch<React.SetStateAction<KviewUserSettingsV2>>;
 };
 
-const headerRowSx = { display: "flex", alignItems: "center", gap: 0.75, flexWrap: "wrap" } as const;
 const settingsItemCardSx = {
   border: "1px solid var(--panel-border)",
   borderRadius: 2,
@@ -53,7 +55,98 @@ function commandPatternError(command: CustomCommandDefinition): string | null {
   }
 }
 
+function CommandFields({ command, onChange }: { command: CustomCommandDefinition; onChange: (patch: Partial<CustomCommandDefinition>) => void }) {
+  const patternError = commandPatternError(command);
+  return (
+    <>
+      <SettingRow label="Enabled" checked={command.enabled} onChange={(v) => onChange({ enabled: v })} />
+      <SettingGrid variant="auto">
+        <SettingField
+          label="Name"
+          value={command.name}
+          onChange={(v) => onChange({ name: v })}
+          hint="Shown in the container command menu."
+        />
+        <SettingField
+          label="Container pattern"
+          value={command.containerPattern}
+          onChange={(v) => onChange({ containerPattern: v })}
+          error={patternError ?? undefined}
+          hint="Optional regex matched against the container name."
+        />
+        <SettingField
+          label="Workdir"
+          value={command.workdir}
+          onChange={(v) => onChange({ workdir: v })}
+          hint="Optional. Leave blank to use the container default."
+        />
+      </SettingGrid>
+      <SettingField
+        label="Command"
+        required
+        value={command.command}
+        onChange={(v) => onChange({ command: v })}
+        error={!command.command.trim() ? "Required" : undefined}
+        hint="Executed with /bin/sh -lc inside the selected container."
+      />
+      <SettingGrid variant="auto">
+        <SettingField label="Output type">
+          <DenseSelectField
+            fullWidth
+            value={command.outputType}
+            onChange={(e) => onChange({ outputType: e.target.value as CustomCommandOutputType })}
+          >
+            <MenuItem value="text">Free text</MenuItem>
+            <MenuItem value="keyValue">Key-value</MenuItem>
+            <MenuItem value="csv">CSV / delimited table</MenuItem>
+            <MenuItem value="code">Code / JSON / YAML</MenuItem>
+            <MenuItem value="file">File download</MenuItem>
+          </DenseSelectField>
+        </SettingField>
+        <SettingField label="Safety" hint="Dangerous commands require typed confirmation before execution.">
+          <DenseSelectField
+            fullWidth
+            value={command.safety}
+            onChange={(e) => onChange({ safety: e.target.value as CustomCommandSafety })}
+          >
+            <MenuItem value="safe">Safe: simple confirmation</MenuItem>
+            <MenuItem value="dangerous">Dangerous: typed confirmation</MenuItem>
+          </DenseSelectField>
+        </SettingField>
+      </SettingGrid>
+      {command.outputType === "code" && (
+        <FieldGroup label="Code settings">
+          <SettingField
+            label="Code language"
+            value={command.codeLanguage}
+            onChange={(v) => onChange({ codeLanguage: v })}
+            hint="Examples: json, yaml, php, shell. Leave blank to auto-detect."
+          />
+        </FieldGroup>
+      )}
+      {command.outputType === "file" && (
+        <FieldGroup label="File settings">
+          <SettingField
+            label="File name"
+            value={command.fileName}
+            onChange={(v) => onChange({ fileName: v })}
+            hint="Used for the downloaded output."
+          />
+          <SettingRow
+            label="Compress with gzip"
+            checked={command.compress}
+            onChange={(v) => onChange({ compress: v })}
+          />
+        </FieldGroup>
+      )}
+    </>
+  );
+}
+
 export default function PodToolsSettingsSection({ settings, setSettings }: Props) {
+  const listId = React.useId();
+  const itemIds = settings.customCommands.commands.map((item) => item.id);
+  const [draft, setDraft] = React.useState<CustomCommandDefinition | null>(null);
   const setCommand = (index: number, patch: Partial<CustomCommandDefinition>) => {
     setSettings((prev) => {
       const commands = prev.customCommands.commands.map((command, i) =>
@@ -64,109 +157,21 @@ export default function PodToolsSettingsSection({ settings, setSettings }: Props
   };
 
   const renderCommand = (command: CustomCommandDefinition, index: number) => {
-    const patternError = commandPatternError(command);
     return (
-      <Box key={command.id} sx={settingsItemCardSx}>
-        <Box sx={headerRowSx}>
-          <Typography variant="subtitle2" sx={{ flexGrow: 1 }}>
-            Command {index + 1}
-          </Typography>
-          <ReorderButtons
-            label={`command ${index + 1}`}
-            index={index}
-            lastIndex={settings.customCommands.commands.length - 1}
-            onUp={() => setSettings((prev) => updateCustomCommands(prev, {
-              commands: moveItem(prev.customCommands.commands, index, -1),
-            }))}
-            onDown={() => setSettings((prev) => updateCustomCommands(prev, {
-              commands: moveItem(prev.customCommands.commands, index, 1),
-            }))}
-            onRemove={() => setSettings((prev) => updateCustomCommands(prev, {
-              commands: prev.customCommands.commands.filter((_, i) => i !== index),
-            }))}
-          />
-        </Box>
-        <SettingRow label="Enabled" checked={command.enabled} onChange={(v) => setCommand(index, { enabled: v })} />
-        <SettingGrid variant="auto">
-          <SettingField
-            label="Name"
-            value={command.name}
-            onChange={(v) => setCommand(index, { name: v })}
-            hint="Shown in the container command menu."
-          />
-          <SettingField
-            label="Container pattern"
-            value={command.containerPattern}
-            onChange={(v) => setCommand(index, { containerPattern: v })}
-            error={patternError ?? undefined}
-            hint="Optional regex matched against the container name."
-          />
-          <SettingField
-            label="Workdir"
-            value={command.workdir}
-            onChange={(v) => setCommand(index, { workdir: v })}
-            hint="Optional. Leave blank to use the container default."
-          />
-        </SettingGrid>
-        <SettingField
-          label="Command"
-          required
-          value={command.command}
-          onChange={(v) => setCommand(index, { command: v })}
-          error={!command.command.trim() ? "Required." : undefined}
-          hint="Executed with /bin/sh -lc inside the selected container."
-        />
-        <SettingGrid variant="auto">
-          <SettingField label="Output type">
-            <DenseSelectField
-              fullWidth
-              value={command.outputType}
-              onChange={(e) => setCommand(index, { outputType: e.target.value as CustomCommandOutputType })}
-            >
-              <MenuItem value="text">Free text</MenuItem>
-              <MenuItem value="keyValue">Key-value</MenuItem>
-              <MenuItem value="csv">CSV / delimited table</MenuItem>
-              <MenuItem value="code">Code / JSON / YAML</MenuItem>
-              <MenuItem value="file">File download</MenuItem>
-            </DenseSelectField>
-          </SettingField>
-          <SettingField label="Safety" hint="Dangerous commands require typed confirmation before execution.">
-            <DenseSelectField
-              fullWidth
-              value={command.safety}
-              onChange={(e) => setCommand(index, { safety: e.target.value as CustomCommandSafety })}
-            >
-              <MenuItem value="safe">Safe: simple confirmation</MenuItem>
-              <MenuItem value="dangerous">Dangerous: typed confirmation</MenuItem>
-            </DenseSelectField>
-          </SettingField>
-        </SettingGrid>
-        {command.outputType === "code" && (
-          <FieldGroup label="Code settings">
-            <SettingField
-              label="Code language"
-              value={command.codeLanguage}
-              onChange={(v) => setCommand(index, { codeLanguage: v })}
-              hint="Examples: json, yaml, php, shell. Leave blank to auto-detect."
-            />
-          </FieldGroup>
-        )}
-        {command.outputType === "file" && (
-          <FieldGroup label="File settings">
-            <SettingField
-              label="File name"
-              value={command.fileName}
-              onChange={(v) => setCommand(index, { fileName: v })}
-              hint="Used for the downloaded output."
-            />
-            <SettingRow
-              label="Compress with gzip"
-              checked={command.compress}
-              onChange={(v) => setCommand(index, { compress: v })}
-            />
-          </FieldGroup>
-        )}
-      </Box>
+      <SettingsSortCard key={command.id} listId={listId} itemId={command.id} sx={settingsItemCardSx}>
+        <SettingsItemHeader title={command.name.trim() || command.command.trim().split("\n")[0] || "Custom command"} listId={listId} itemId={command.id} itemIds={itemIds}
+          onMove={(from, to) => setSettings((prev) => updateCustomCommands(prev, {
+            commands: moveItemById(prev.customCommands.commands, from, to),
+          }))}>
+          <AppIconButton label={`Remove command ${index + 1}`} tooltip={`Remove command ${index + 1}`} intent="destructive"
+            onClick={() => setSettings((prev) => updateCustomCommands(prev, {
+              commands: prev.customCommands.commands.filter((entry) => entry.id !== command.id),
+            }))}>
+            <DeleteOutlineIcon fontSize="inherit" />
+          </AppIconButton>
+        </SettingsItemHeader>
+        <CommandFields command={command} onChange={(patch) => setCommand(index, patch)} />
+      </SettingsSortCard>
     );
   };
 
@@ -204,17 +209,28 @@ export default function PodToolsSettingsSection({ settings, setSettings }: Props
         actions={
           <AppButton
             intent="primary"
-            onClick={() => setSettings((prev) => updateCustomCommands(prev, {
-              commands: [...prev.customCommands.commands, newCustomCommandDefinition()],
-            }))}
+            onClick={() => setDraft({ ...newCustomCommandDefinition(), name: "" })}
           >
             Add command
           </AppButton>
         }
       >
+        {draft && (
+          <SettingsAddDialog
+            title="Add command"
+            disabled={!draft.command.trim() || Boolean(commandPatternError(draft))}
+            onCancel={() => setDraft(null)}
+            onAdd={() => {
+              setSettings((prev) => updateCustomCommands(prev, { commands: [...prev.customCommands.commands, draft] }));
+              setDraft(null);
+            }}
+          >
+            <CommandFields command={draft} onChange={(patch) => setDraft({ ...draft, ...patch })} />
+          </SettingsAddDialog>
+        )}
         {settings.customCommands.commands.length === 0 ? (
           <Typography variant="body2" color="text.secondary">No custom commands are defined.</Typography>
-        ) : settings.customCommands.commands.map(renderCommand)}
+        ) : <SettingsSortList>{settings.customCommands.commands.map(renderCommand)}</SettingsSortList>}
       </SettingSection>
     </Box>
   );
