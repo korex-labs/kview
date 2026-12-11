@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Box, Tooltip, Typography } from "@mui/material";
 import StarIcon from "@mui/icons-material/Star";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
@@ -26,7 +26,7 @@ import { namespaceSmartSortKey } from "../../../state";
 type Namespace = NonNullable<ApiNamespacesListResponse["items"]>[number];
 type NamespaceProjectionUpdate = ApiNamespacesEnrichmentPoll["updates"][number];
 
-type Row = Namespace & { id: string; isFavourite: boolean; smartNamespaceSortKey: string };
+type Row = Namespace & { id: string; isFavourite?: boolean; smartNamespaceSortKey?: string };
 const getBulkTarget = (row: Row) => ({ name: row.name, uid: row.uid ?? "" });
 
 function titleCase(value: string): string {
@@ -287,25 +287,26 @@ export default function NamespacesTable({
     enrichSequenceRef.current = 0;
   }, [activeContext]);
 
+  // Enrichment hints affect the next real request, not the list identity.
+  const requestPath = useRef(listApiPath);
+  useLayoutEffect(() => { requestPath.current = listApiPath; }, [listApiPath]);
   const fetchRows = useCallback(async (contextName?: string) => {
     // Do not clear enrichRows/enrichPoll here: clearing before the request completes drops merged
     // cells during loading and on every auto-refresh. mapRows only applies poll data when its
     // revision matches rowProjection.revision (after this fetch returns).
     const res = contextName
-      ? await apiGetWithContext<ApiNamespacesListResponse>(listApiPath, token, contextName)
-      : await apiGet<ApiNamespacesListResponse>(listApiPath, token);
+      ? await apiGetWithContext<ApiNamespacesListResponse>(requestPath.current, token, contextName)
+      : await apiGet<ApiNamespacesListResponse>(requestPath.current, token);
     setRowProjection(res.rowProjection ?? null);
     const items = res.items || [];
     return {
       rows: items.map((n) => ({
         ...n,
         id: n.name,
-        isFavourite: favouriteSet.has(n.name),
-        smartNamespaceSortKey: rowSortKey(n.name),
       })),
       dataplaneMeta: dataplaneListMetaFromResponse({ meta: res.meta, observed: res.observed }),
     };
-  }, [token, listApiPath, favouriteSet, rowSortKey]);
+  }, [token]);
 
   const mapRows = useCallback(
     (rows: Row[]) => {

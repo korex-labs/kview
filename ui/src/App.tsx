@@ -177,7 +177,6 @@ function AppInner() {
   const [searchFocusRequest, setSearchFocusRequest] = useState<GlobalSearchFocusRequest>({ nonce: 0, query: "" });
   const [viewDescriptorRevision, setViewDescriptorRevision] = useState(0);
 
-  const [favourites, setFavourites] = useState<string[]>([]);
 
   // load from localStorage once
   const [appState, setAppState] = useState(() => loadState());
@@ -242,9 +241,8 @@ function AppInner() {
     saveState(appState);
   }, [appState]);
 
-  useEffect(() => {
-    setFavourites((appState.favouriteNamespacesByContext[activeContext] || []).slice());
-  }, [activeContext, appState.favouriteNamespacesByContext]);
+  const favourites = useMemo(() => appState.favouriteNamespacesByContext[activeContext] || [],
+    [activeContext, appState.favouriteNamespacesByContext]);
 
   const handleActivityPanelOpenChange = useCallback((activityPanelOpen: boolean) => {
     setAppState((s) => (s.activityPanelOpen === activityPanelOpen ? s : { ...s, activityPanelOpen }));
@@ -381,11 +379,7 @@ function AppInner() {
 
   function onToggleFavourite(ns: string) {
     if (!activeContext) return;
-    setAppState((s) => {
-      const next = toggleFavouriteNamespace(s, activeContext, ns);
-      setFavourites(next.favouriteNamespacesByContext[activeContext] || []);
-      return next;
-    });
+    setAppState((s) => toggleFavouriteNamespace(s, activeContext, ns));
   }
 
   function onSelectSection(sec: Section) {

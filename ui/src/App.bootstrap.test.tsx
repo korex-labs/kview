@@ -172,6 +172,32 @@ describe("App view navigation", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
+  it("reorders the mounted Namespaces grid on favourite changes without fetching a list", async () => {
+    await import("./components/resources/namespaces/NamespacesTable");
+    const settings = defaultUserSettings();
+    settings.appearance.smartNamespaceSorting = true;
+    localStorage.setItem("kview:userSettings:v1", JSON.stringify(settings));
+    localStorage.setItem("kview.state.v1", JSON.stringify({ v: 1, activeSection: "namespaces", favouriteNamespacesByContext: {} }));
+    apiMocks.getWithContext.mockResolvedValue(namespaceResponse(["alpha", "zeta"]));
+    render(<App />);
+    await waitForStartupClose();
+    await waitFor(() => expect(document.querySelector("main")?.textContent).toContain("zeta"));
+    const star = await screen.findByRole("button", { name: "Add zeta to favourites" });
+    const order = () => Array.from(document.querySelectorAll('[role="row"][data-id]'), row => row.getAttribute("data-id"));
+    expect(order()).toEqual(["alpha", "zeta"]);
+    const count = namespaceCalls().length;
+    fireEvent.click(star);
+    const remove = await screen.findByRole("button", { name: "Remove zeta from favourites" });
+    expect(order()).toEqual(["zeta", "alpha"]);
+    expect(namespaceCalls()).toHaveLength(count);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(namespaceCalls()).toHaveLength(count + 1));
+    expect(namespaceCalls()[count][0]).toContain("enrichFav=zeta");
+    fireEvent.click(remove);
+    await flushBootstrap();
+    expect(order()).toEqual(["alpha", "zeta"]);
+    expect(namespaceCalls()).toHaveLength(count + 1);
+  });
   it.each(["pods", undefined] as const)("applies reviewed full-profile navigation to the mounted App only after Apply (section %s)", async (importedSection) => {
     apiMocks.getWithContext.mockResolvedValue(namespaceResponse(["default", "imported-namespace"]));
     render(<App />);
@@ -391,6 +417,10 @@ describe("App bootstrap", () => {
     expect(namespaceCalls()[1][2]).toBe("test-context");
     expect(screen.getByTestId("bootstrap-header").textContent).toBe("test-context|default,new-team-namespace");
     expect(screen.getByTestId("pods-screen").textContent).toBe("Pods in default");
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add new-team-namespace to favourites" }));
+    expect(screen.getByRole("button", { name: "Remove new-team-namespace from favourites" })).toBeTruthy();
+    expect(namespaceCalls()).toHaveLength(2);
     fireEvent.change(input, { target: { value: "new-team-namespace" } });
     const option = await screen.findByRole("option", { name: /new-team-namespace/ });
     fireEvent.click(option);
