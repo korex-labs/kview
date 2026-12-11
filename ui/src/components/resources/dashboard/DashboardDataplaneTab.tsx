@@ -18,6 +18,7 @@ import DataplaneExplanationAction from "../../shared/DataplaneExplanationAction"
 import { buildDashboardExplanationSurface } from "../../shared/dataplaneExplanationModel";
 import { formatCPUMilli, formatMemoryBytes } from "../../metrics/format";
 
+import { useDashboardCaptureCopy } from "./dashboardCaptureCopy";
 import { hasResourceScope, type DataplaneObservations } from "./dataplaneObservations";
 
 type Props = {
@@ -79,6 +80,7 @@ export function DataplanePlaceholder() {
 }
 
 export default function DashboardDataplaneTab({ item, observations, metricsUsable, refreshSec, token, activeContext }: Props) {
+  const captureCopy = useDashboardCaptureCopy();
   const { plane, visibility } = item;
   const { stats: dataplane, usage, scope, nodes: observedNodes, namespaces: observedNamespaces } = observations;
   const resources = observations.resources?.resources ?? item.resources;
@@ -117,7 +119,7 @@ export default function DashboardDataplaneTab({ item, observations, metricsUsabl
         />
       </Box>
 
-      <Paper variant="outlined" sx={{ p: 2 }}>
+      <Paper data-capture-section={captureCopy ? "resources" : undefined} variant="outlined" sx={{ p: 2 }}>
         <PanelTitle
           title="Known Resources"
           hint="Resource counts are not inferred cluster totals; they are summed from cached namespace list snapshots."
@@ -162,7 +164,7 @@ export default function DashboardDataplaneTab({ item, observations, metricsUsabl
       </Paper>
 
       {metricsUsable && usage ? (
-        <Paper variant="outlined" sx={{ p: 2 }}>
+        <Paper data-capture-section={captureCopy ? "usage" : undefined} variant="outlined" sx={{ p: 2 }}>
           <PanelTitle
             title="Cluster usage"
             hint="Cluster-wide CPU and memory rolled up from cached metrics.k8s.io snapshots. Pod totals sum across known namespaces; node totals sum across sampled nodes."
@@ -198,7 +200,7 @@ export default function DashboardDataplaneTab({ item, observations, metricsUsabl
       ) : null}
 
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", xl: "1fr 1fr" }, gap: 2 }}>
-        <Paper variant="outlined" sx={{ p: 2 }}>
+        <Paper data-capture-section={captureCopy ? "scope" : undefined} variant="outlined" sx={{ p: 2 }}>
           <PanelTitle title="Scope And Freshness" hint="Observation metadata moved here so the attention panel stays focused." />
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mb: 1 }}>
             <ScopedCountChip size="small" variant="outlined" label="Profile" count={plane.profile} />
@@ -219,7 +221,7 @@ export default function DashboardDataplaneTab({ item, observations, metricsUsabl
           </Table>
         </Paper>
 
-        <Paper variant="outlined" sx={{ p: 2 }}>
+        <Paper data-capture-section={captureCopy ? "coverage" : undefined} variant="outlined" sx={{ p: 2 }}>
           <PanelTitle title="Coverage" hint="Row projection coverage comes from cached pod/deployment snapshots and active enrichment sessions." />
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mb: 1 }}>
             <ScopedCountChip size="small" variant="outlined" label="Known lists" count={knownScope} />
@@ -241,7 +243,7 @@ export default function DashboardDataplaneTab({ item, observations, metricsUsabl
         </Paper>
       </Box>
 
-      <Paper variant="outlined" sx={{ p: 2 }}>
+      <Paper data-capture-section={captureCopy ? "stats" : undefined} variant="outlined" sx={{ p: 2 }}>
         <PanelTitle
           title="Dataplane Stats"
           hint="Session-lifetime dataplane metrics since app startup. This tracks dataplane snapshot traffic and cache state only, not direct kube reads outside dataplane."
@@ -258,8 +260,8 @@ export default function DashboardDataplaneTab({ item, observations, metricsUsabl
               label="Requests"
               hint="All dataplane snapshot requests since app startup. Green is served from fresh cache; yellow needed a fetch."
               bar={<StackedMetricBar segments={[
-                { label: "Fresh Hit", value: dataplane.requests.freshHits, color: GAUGE_COLOR_HEALTHY },
-                { label: "Miss", value: dataplane.requests.misses, color: GAUGE_COLOR_WARNING },
+                { label: captureCopy ? "Served from cache" : "Fresh Hit", value: dataplane.requests.freshHits, color: GAUGE_COLOR_HEALTHY },
+                { label: captureCopy ? "Fetch required" : "Miss", value: dataplane.requests.misses, color: GAUGE_COLOR_WARNING },
               ]} />}
               summary={`${fmtPercent(dataplane.requests.hitRatio)} hit · ${dataplane.requests.freshHits}/${dataplane.requests.total} req`}
             />
@@ -267,8 +269,8 @@ export default function DashboardDataplaneTab({ item, observations, metricsUsabl
               label="Traffic Mix"
               hint="Payload bytes handled by dataplane. Green is restored from hydrated cache; yellow is newly fetched live payload."
               bar={<StackedMetricBar segments={[
-                { label: "Hydrated Bytes", value: dataplane.traffic.hydratedBytes, color: GAUGE_COLOR_HEALTHY },
-                { label: "Live Bytes", value: dataplane.traffic.liveBytes, color: GAUGE_COLOR_WARNING },
+                { label: captureCopy ? "Restored payload" : "Hydrated Bytes", value: dataplane.traffic.hydratedBytes, color: GAUGE_COLOR_HEALTHY },
+                { label: captureCopy ? "Fetched payload" : "Live Bytes", value: dataplane.traffic.liveBytes, color: GAUGE_COLOR_WARNING },
               ]} />}
               summary={`${fmtBytes(dataplane.traffic.liveBytes)} live · ${fmtBytes(dataplane.traffic.hydratedBytes)} restored`}
             />
@@ -276,8 +278,8 @@ export default function DashboardDataplaneTab({ item, observations, metricsUsabl
               label="Cache Footprint"
               hint="Current cached snapshot bytes compared with session live payload volume. Green is retained cache bytes; yellow is live bytes fetched this session."
               bar={<StackedMetricBar segments={[
-                { label: "Cache Bytes", value: dataplane.cache.currentBytes, color: GAUGE_COLOR_HEALTHY },
-                { label: "Session Live Bytes", value: dataplane.traffic.liveBytes, color: GAUGE_COLOR_WARNING },
+                { label: captureCopy ? "Stored payload" : "Cache Bytes", value: dataplane.cache.currentBytes, color: GAUGE_COLOR_HEALTHY },
+                { label: captureCopy ? "Payload fetched this session" : "Session Live Bytes", value: dataplane.traffic.liveBytes, color: GAUGE_COLOR_WARNING },
               ]} />}
               summary={`${dataplane.cache.snapshotsStored} snapshots · ${fmtBytes(dataplane.cache.avgBytesPerSnapshot)} avg`}
             />
@@ -285,8 +287,8 @@ export default function DashboardDataplaneTab({ item, observations, metricsUsabl
               label="Execution"
               hint="Scheduler run-time spread. Green is average run duration; yellow is the remaining distance up to the slowest observed run."
               bar={<StackedMetricBar segments={[
-                { label: "Average Run", value: dataplane.execution.avgRunMs, color: GAUGE_COLOR_HEALTHY },
-                { label: "Headroom To Max", value: Math.max(0, dataplane.execution.maxRunMs - dataplane.execution.avgRunMs), color: GAUGE_COLOR_WARNING },
+                { label: captureCopy ? "Mean duration" : "Average Run", value: dataplane.execution.avgRunMs, color: GAUGE_COLOR_HEALTHY },
+                { label: captureCopy ? "Gap to slowest run" : "Headroom To Max", value: Math.max(0, dataplane.execution.maxRunMs - dataplane.execution.avgRunMs), color: GAUGE_COLOR_WARNING },
               ]} />}
               summary={`${dataplane.execution.avgRunMs}ms avg · ${dataplane.execution.maxRunMs}ms max · ${dataplane.execution.preemptions} preempt`}
             />
@@ -296,9 +298,9 @@ export default function DashboardDataplaneTab({ item, observations, metricsUsabl
                 label={`${source.source.charAt(0).toUpperCase()}${source.source.slice(1)} Hit/Miss`}
                 hint={`Dataplane requests attributed to ${source.source}. Green is requests satisfied without a new fetch; yellow needed a fetch; red ended in error.`}
                 bar={<StackedMetricBar segments={[
-                  { label: `${source.source} Hit`, value: Math.max(0, source.requests - source.fetches), color: GAUGE_COLOR_HEALTHY },
-                  { label: `${source.source} Fetch`, value: source.fetches, color: GAUGE_COLOR_WARNING },
-                  { label: `${source.source} Error`, value: source.errors, color: GAUGE_COLOR_ERROR },
+                  { label: `${source.source} ${captureCopy ? "served from cache" : "Hit"}`, value: Math.max(0, source.requests - source.fetches), color: GAUGE_COLOR_HEALTHY },
+                  { label: `${source.source} ${captureCopy ? "retrieved" : "Fetch"}`, value: source.fetches, color: GAUGE_COLOR_WARNING },
+                  { label: `${source.source} ${captureCopy ? "failed" : "Error"}`, value: source.errors, color: GAUGE_COLOR_ERROR },
                 ]} />}
                 summary={`${fmtPercent(source.requests > 0 ? ((source.requests - source.fetches) * 100) / source.requests : 0)} hit · ${Math.max(0, source.requests - source.fetches)}/${source.requests} req`}
               />

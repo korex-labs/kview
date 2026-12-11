@@ -1,6 +1,7 @@
 import { Box } from "@mui/material";
 import type { ApiDashboardSignalsResponse } from "../../../types/api";
 import MetricCard from "../../shared/MetricCard";
+import { useDashboardCaptureCopy } from "./dashboardCaptureCopy";
 import DashboardSignalsPanel from "./DashboardSignalsPanel";
 import type { InspectTarget } from "./dashboardTypes";
 
@@ -47,6 +48,7 @@ export default function DashboardSignalsTab({
   facetsStale,
   loading,
 }: Props) {
+  const captureCopy = useDashboardCaptureCopy();
   const signalPanel = item.signals;
 
   return (
@@ -62,7 +64,9 @@ export default function DashboardSignalsTab({
           label="Pod failure signals"
           value={signalPanel?.podRestartSignals ?? 0}
           color={(signalPanel?.podRestartSignals || 0) > 0 ? "warning" : "success"}
-          hint={`Pod restart, CrashLoopBackOff, image pull, and unschedulable signals in cached scope; restart threshold is ${podRestartThreshold}.`}
+          hint={captureCopy
+            ? `Pod restarts, crash loops, image pull failures, and scheduling failures in cached data. Restart threshold: ${podRestartThreshold}.`
+            : `Pod restart, CrashLoopBackOff, image pull, and unschedulable signals in cached scope; restart threshold is ${podRestartThreshold}.`}
         />
         <MetricCard
           label="Workload warnings"
@@ -82,7 +86,9 @@ export default function DashboardSignalsTab({
               label="Container near limit"
               value={signalPanel?.containerNearLimit ?? 0}
               color={(signalPanel?.containerNearLimit || 0) > 0 ? "warning" : "success"}
-              hint="Containers using a high percentage of CPU or memory limit, sourced from metrics.k8s.io."
+              hint={captureCopy
+                ? "Containers using a high percentage of their CPU or memory limit, based on resource measurements."
+                : "Containers using a high percentage of CPU or memory limit, sourced from metrics.k8s.io."}
             />
             <MetricCard
               label="Node resource pressure"

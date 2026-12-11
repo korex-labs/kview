@@ -9,6 +9,7 @@ import { closestHistoryHours, historyPeriod, historyPeriods, effectiveHistoryNam
 import { useHistoryRetention } from "./useHistoryRetention";
 import InfoHint from "../../shared/InfoHint";
 import { historyError, historyStorage } from "./historyPresentation";
+import { useDashboardCaptureCopy } from "./dashboardCaptureCopy";
 import SignalTrendsChart from "./SignalTrendsChart";
 import { taggedNodeKeys, namespaceSelection, parseSignalTrends, sampleLabel, trendLines, trendURL, trendWindow, trendDetail, type NamespaceInventory, type SignalTrends, type TrendMode, type TrendQuery, type TrendSeries } from "./signalTrends";
 
@@ -274,11 +275,16 @@ const HistoryGraph = React.memo(function HistoryGraph({ onNavigate, title, group
 function Diagnostics({ data }: { data: SignalTrends }) {
   const d = data.diagnostics;
   const storage = historyStorage(d);
+  const captureCopy = useDashboardCaptureCopy();
+  const scopesLabel = captureCopy ? "Areas checked" : "Scopes";
+  const scopesTitle = captureCopy
+    ? "Checked / eligible areas in the last stored observation, not a live cluster reading"
+    : "Evaluated / eligible scopes in the last stored observation, not live cluster coverage";
   return <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }} aria-label="History diagnostics">
     <Chip size="small" label={`Last observation ${sampleLabel(d.lastSample)}`} title={`Source ${sampleLabel(d.sourceAt)}; age ${d.sourceAgeSeconds === null ? "unknown" : `${d.sourceAgeSeconds}s`}`} />
     {d.coalesced !== undefined && <Chip size="small" label={`Coalesced ${d.coalesced}`} color={d.coalesced ? "warning" : "default"} />}
     {d.overflow !== undefined && <Chip size="small" label={`Queue overflow ${d.overflow}`} color={d.overflow ? "warning" : "default"} />}
-    <Chip size="small" label={`Scopes ${d.evaluatedScopes}/${d.eligibleScopes}`} color={d.evaluatedScopes < d.eligibleScopes ? "warning" : "default"} title="Evaluated / eligible scopes in the last stored observation, not live cluster coverage" />
+    <Chip size="small" label={`${scopesLabel} ${d.evaluatedScopes}/${d.eligibleScopes}`} color={d.evaluatedScopes < d.eligibleScopes ? "warning" : "default"} title={scopesTitle} />
     {d.capLosses > 0 && <Chip size="small" label={`Cap losses ${d.capLosses}`} color="warning" title="History limits omitted data from the last stored observation" />}
     <Chip size="small" label={storage.label} title={storage.title} />
   </Box>;

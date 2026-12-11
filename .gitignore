@@ -24,6 +24,7 @@
 # --- UI (Vite/Node) ---
 ui/node_modules/
 ui/dist/
+ui/.capture-panels-dist/
 ui/.vite/
 ui/npm-debug.log*
 ui/yarn-debug.log*

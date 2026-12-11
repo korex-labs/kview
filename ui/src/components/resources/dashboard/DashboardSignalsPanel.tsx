@@ -1,3 +1,4 @@
+import { useDashboardCaptureCopy } from "./dashboardCaptureCopy";
 import React, { useMemo, useState } from "react";
 import {
   Box,
@@ -317,6 +318,7 @@ export default function DashboardSignalsPanel({
   loading = false,
 }: Props) {
   const activeContext = useActiveContext();
+  const captureCopy = useDashboardCaptureCopy();
   const [investigationSignal, setInvestigationSignal] = useState<DashboardSignalItem | null>(null);
   const [showSuppressed, setShowSuppressed] = useState(false);
   const topSignals = useMemo(() => signalPanel?.top || [], [signalPanel?.top]);
@@ -443,7 +445,9 @@ export default function DashboardSignalsPanel({
         <InfoHint
           title={
             signalPanel?.note ||
-            "Choose a filter to narrow the list. Top priority is capped; category counts reflect matching cached-scope signals."
+            (captureCopy
+              ? "Filter the list by category. Top priority shows a limited set; category totals count matching findings in cached data."
+              : "Choose a filter to narrow the list. Top priority is capped; category counts reflect matching cached-scope signals.")
           }
         />
         {suppressedTotal > 0 ? (

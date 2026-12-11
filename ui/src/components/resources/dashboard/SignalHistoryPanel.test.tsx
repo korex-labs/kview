@@ -4,6 +4,7 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import DashboardHistoryTab from "./DashboardHistoryTab";
+import { DashboardCaptureCopyProvider } from "./dashboardCaptureCopy";
 
 import { carriedTrendFixture, queryFromTrendURL, trendFixture } from "./signalTrends.testFixtures";
 import { UserSettingsProvider } from "../../../settingsContext";
@@ -18,6 +19,23 @@ function lastQuery() { const [path, init] = trendCalls()[trendCalls().length - 1
 async function loaded() { await screen.findByLabelText("History diagnostics"); }
 beforeEach(() => { localStorage.clear(); fetchMock.mockReset(); fetchMock.mockImplementation(reply); vi.stubGlobal("fetch", fetchMock); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+it.each([
+  [false, "Scopes", "Evaluated / eligible scopes in the last stored observation, not live cluster coverage"],
+  [true, "Areas checked", "Checked / eligible areas in the last stored observation, not a live cluster reading"],
+] as const)("presents only static diagnostic copy (capture=%s)", async (capture, label, title) => {
+
+  fetchMock.mockImplementation((path: string, init: RequestInit) => {
+    if (!path.startsWith("/api/history/signal-trends?")) return reply(path, init);
+    const data = trendFixture(queryFromTrendURL(path, props.context));
+    data.namespaces[0].label = "Scope And Freshness";
+    return json(data);
+  });
+  const tab = <DashboardHistoryTab {...props} />;
+  await act(async () => { render(capture ? <DashboardCaptureCopyProvider value>{tab}</DashboardCaptureCopyProvider> : tab); });
+  const chip = within(screen.getByLabelText("History diagnostics")).getByTitle(title);
+  expect(chip.textContent).toBe(`${label} 3/5`);
+  expect(within(screen.getByLabelText("Namespaces legend")).getByText("Scope And Freshness")).toBeTruthy();
+});
 it.each([{ token: "" }, { context: "" }, { active: false }])("does not fetch without prerequisites: %o", override => {
   render(<DashboardHistoryTab {...props} {...override} />); expect(fetchMock).not.toHaveBeenCalled();
 });
