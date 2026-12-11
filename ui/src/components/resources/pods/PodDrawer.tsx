@@ -1,10 +1,12 @@
-import { selectPodLogLines } from "./selectPodLogLines";
+import { liveContainerLimit, usePodLogStreams } from "./usePodLogStreams";
+import { selectPodLogEntries } from "./selectPodLogLines";
 import PodBudgets from "../poddisruptionbudgets/PodBudgets";
 import ClassReference from "../inspection/ClassReference";
 import StorageLink from "../storage/StorageLink";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
+  Checkbox,
   Typography,
   Tabs,
   Tab,
@@ -233,37 +235,12 @@ type PodNetworkingIngress = {
   addresses?: string[];
 };
 
-type LogStreamNotice = {
-  severity: "info" | "warning" | "error";
-  message: string;
-};
-
-type LogStreamControlMessage = {
-  __kviewLogStream?: boolean;
-  type?: string;
-  message?: string;
-};
-
-// WebSocket URLs use query token: browser WebSocket API cannot set Authorization header.
-function wsURL(path: string, token: string) {
-  const u = new URL(window.location.href);
-  const proto = u.protocol === "https:" ? "wss:" : "ws:";
-  const sep = path.includes("?") ? "&" : "?";
-  return `${proto}//${u.host}${path}${sep}token=${encodeURIComponent(token)}`;
-}
-
-function parseLogStreamControlMessage(raw: string): LogStreamControlMessage | null {
-  const s = raw.trim();
-  if (!s.startsWith("{")) return null;
-  try {
-    const parsed = JSON.parse(s) as LogStreamControlMessage;
-    if (parsed && parsed.__kviewLogStream === true && typeof parsed.type === "string") {
-      return parsed;
-    }
-  } catch {
-    return null;
-  }
-  return null;
+function podLogSources(item: PodDetails | null) {
+  return [
+    ...(item?.containers || []).map(c => ({ name: c.name, kind: "regular" })),
+    ...(item?.initContainerNames || []).map(name => ({ name, kind: "init" })),
+    ...(item?.ephemeralContainers || []).map(c => ({ name: c.name, kind: "ephemeral" })),
+  ].filter((s): s is { name: string; kind: string } => Boolean(s.name));
 }
 
 function tryPrettyJSONLine(line: string): string | null {
@@ -481,7 +458,20 @@ function PodDrawerContent(props: PodDrawerProps) {
   const [drawerNamespace, setDrawerNamespace] = useState<string | null>(null);
 
   // Logs UI state
-  const [container, setContainer] = useState<string>("");
+  const [{ selected, sourceSlots }, setSources] = useState(() => ({ selected: [] as string[], sourceSlots: new Map<string, number>() }));
+  const setSelected = useCallback((names: string[]) => setSources(old => {
+    const slots = new Map([...old.sourceSlots].filter(([name]) => names.includes(name)));
+    const used = new Set(slots.values());
+    for (const name of names) {
+      if (slots.has(name)) continue;
+      let slot = 0;
+      while (used.has(slot)) slot++;
+      slots.set(name, slot);
+      used.add(slot);
+    }
+    return { selected: names, sourceSlots: slots };
+  }), []);
+  const logSources = useMemo(() => podLogSources(details), [details]);
   const [previousLogs, setPreviousLogs] = useState(false);
   const [logsFilter, setLogsFilter] = useState<string>("");
   const [showLogContext, setShowLogContext] = useState(false);
@@ -492,13 +482,6 @@ function PodDrawerContent(props: PodDrawerProps) {
   const [following, setFollowing] = useState(true);
   const followPreferenceRef = useRef(true);
 
-  const [logStreamNotice, setLogStreamNotice] = useState<LogStreamNotice | null>(null);
-
-  // Store log entries as array for filtering + pretty formatting
-  const [logLines, setLogLines] = useState<string[]>([]);
-  const wsRef = useRef<WebSocket | null>(null);
-  const logStopRequestedRef = useRef(false);
-  const logStreamHadErrorRef = useRef(false);
   const logScrollRef = useRef<HTMLDivElement | null>(null);
   const containerRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
@@ -574,114 +557,18 @@ function PodDrawerContent(props: PodDrawerProps) {
     setCommandTargetChooserRequest(null);
   }, [activeContext, name, ns]);
 
-  const stopLogs = useCallback(() => {
-    logStopRequestedRef.current = true;
-    const socket = wsRef.current;
-    wsRef.current = null;
-    if (socket) {
-      try {
-        socket.close();
-      } catch {
-        // ignore
-      }
-      wsRef.current = null;
-    }
-  }, []);
-
-  const startLogsFollow = useCallback(() => {
-    if (!props.open || tab !== 5 || !name || !activeContext || !details?.summary.uid || !container || offline) return;
-
-    stopLogs();
-    setLogLines([]);
-    setLogStreamNotice(null);
-    logStopRequestedRef.current = false;
-    logStreamHadErrorRef.current = false;
-
-    const qs = new URLSearchParams();
-    if (activeContext) qs.set("context", activeContext);
-    if (container) qs.set("container", container);
-    qs.set("follow", !previousLogs && followPreferenceRef.current ? "1" : "0");
-    qs.set("previous", previousLogs ? "1" : "0");
-    qs.set("uid", details.summary.uid);
-    if (lineLimit > 0) {
-      qs.set("tail", String(Math.min(lineLimit, 5000)));
-    }
-
-    const ws = new WebSocket(wsURL(`${logWsBase}?${qs.toString()}`, props.token));
-    wsRef.current = ws;
-
-    ws.onmessage = (ev) => {
-      if (wsRef.current !== ws) return;
-      const chunk = String(ev.data ?? "");
-      const control = parseLogStreamControlMessage(chunk);
-      if (control) {
-        if (control.type === "error") {
-          const message = control.message || "Log stream failed.";
-          logStreamHadErrorRef.current = true;
-          setLogStreamNotice({
-            severity: "error",
-            message: `Log stream failed: ${message}`,
-          });
-          stopLogs();
-        }
-        return;
-      }
-      // logs stream usually already ends with \n, but keep safe
-      const parts = chunk.split("\n");
-      setLogLines((prev) => {
-        const next = [...prev];
-        for (const p of parts) {
-          if (p.length) next.push(p);
-        }
-        // avoid unbounded growth in MVP
-        if (next.length > 5000) return next.slice(next.length - 5000);
-        return next;
-      });
-    };
-
-    ws.onerror = () => {
-      if (wsRef.current !== ws) return;
-      logStreamHadErrorRef.current = true;
-      setLogStreamNotice({
-        severity: "error",
-        message: "Log stream connection failed. The browser could not keep the WebSocket open.",
-      });
-      stopLogs();
-    };
-
-    ws.onclose = (ev) => {
-      if (wsRef.current !== ws) return;
-      wsRef.current = null;
-      if (logStopRequestedRef.current) {
-        logStopRequestedRef.current = false;
-        return;
-      }
-      if (logStreamHadErrorRef.current) return;
-      if (!ev.wasClean) {
-        setLogStreamNotice({
-          severity: "warning",
-          message: "Log stream closed unexpectedly. Retry to reconnect.",
-        });
-        return;
-      }
-      setLogStreamNotice({
-        severity: "info",
-        message: previousLogs ? "Previous container logs loaded." : "Log stream ended.",
-      });
-    };
-  }, [activeContext, container, details?.summary.uid, lineLimit, logWsBase, name, offline, previousLogs, props.open, props.token, stopLogs, tab]);
+  const requestKey = JSON.stringify([activeContext, props.token, ns, name]);
+  const [loadedKey, setLoadedKey] = useState("");
+  const logUID = props.open && tab === 5 && !offline && props.token && activeContext && loadedKey === requestKey
+    && activeContext === detailContext && details?.summary.name === name && details?.summary.namespace === ns
+    ? details?.summary.uid || "" : "";
+  const { lines: logLines, notices, restart, stop: stopLogs } = usePodLogStreams(logWsBase, activeContext || "",
+    logUID, props.token, selected, previousLogs, lineLimit, followPreferenceRef);
 
   const resetLogFollow = (previous: boolean) => {
     followPreferenceRef.current = !previous;
     setFollowing(!previous);
   };
-
-  // Only request identity/options or visibility start a read. Formatting, filtering,
-  // EOF and errors never reconnect. Cleanup invalidates even late socket callbacks.
-  useEffect(() => {
-    startLogsFollow();
-    return stopLogs;
-  }, [startLogsFollow, stopLogs]);
 
   const openTerminalForContainer = async (containerName: string) => {
     const target = (details?.containers || []).find((ctn) => ctn.name === containerName);
@@ -826,13 +713,13 @@ function PodDrawerContent(props: PodDrawerProps) {
 
     setTab(props.initialTab === "logs" ? 5 : 0);
     setPreviousLogs(false);
-    setLogStreamNotice(null);
+    setLoadedKey("");
     const controller = new AbortController();
     let cancelled = false;
     setErr("");
     setDetails(null);
     setDetailSignals([]);
-    setLogLines([]);
+    setSelected([]);
     setLogsFilter("");
     setShowLogContext(false);
     setFollowing(true);
@@ -883,7 +770,8 @@ function PodDrawerContent(props: PodDrawerProps) {
         .filter(isContainerActionAvailable)
         .map((c) => c.name)
         .filter((n): n is string => !!n);
-      setContainer(containerNames[0] || "");
+      setSelected(podLogSources(item).slice(0, 1).map(source => source.name));
+      setLoadedKey(requestKey);
       setTerminalContainer(actionableContainerNames[0] || "");
       setExpandedContainers(() => {
         const next: Record<string, boolean> = {};
@@ -907,7 +795,7 @@ function PodDrawerContent(props: PodDrawerProps) {
       .catch((e) => { if (!cancelled) setErr(String(e)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; controller.abort(); };
-  }, [activeContext, props.initialTab, props.open, name, ns, props.token, retryNonce, detailRefreshNonce, offline, stopLogs]);
+  }, [activeContext, props.initialTab, props.open, name, ns, props.token, retryNonce, detailRefreshNonce, offline, stopLogs, requestKey]);
 
   // Snapshot-level per-resource signals from the dataplane cache
   // (pod_restarts, pod_oomkilled, etc.). Detail-level signals
@@ -1027,22 +915,25 @@ function PodDrawerContent(props: PodDrawerProps) {
   ]);
 
   const renderedLogs = useMemo(() => {
-    const rows = selectPodLogLines(logLines, logsFilter, lineLimit, showLogContext);
+    const rows = selectPodLogEntries(logLines, logsFilter, lineLimit, showLogContext);
     const query = logsFilter.trim().toLowerCase();
     const ranges: TextRange[] = [];
     let offset = 0;
     const text = rows.map(row => {
       const shown = (pretty && tryPrettyJSONLine(row.text)) || row.text;
+      const prefix = selected.length > 1 && row.container ? `[${row.container}] ` : "";
+      if (prefix) ranges.push({ start: offset, end: offset + prefix.length, color: `var(--log-source-${sourceSlots.get(row.container!)})` });
+      offset += prefix.length;
       if (row.match) {
         for (const { start, end } of podLogMatchRanges(row.text, shown, query)) {
           ranges.push({ start: offset + start, end: offset + end });
         }
       }
       offset += shown.length + 1;
-      return shown;
+      return prefix + shown;
     }).join("\n");
     return { text, ranges };
-  }, [logLines, logsFilter, pretty, lineLimit, showLogContext]);
+  }, [logLines, logsFilter, pretty, lineLimit, showLogContext, selected.length, sourceSlots]);
 
   useEffect(() => {
     if (!following) return;
@@ -2018,20 +1909,25 @@ function PodDrawerContent(props: PodDrawerProps) {
                       <Select
                         labelId="container-label"
                         label="Container"
-                        value={container}
-                        onChange={(e) => { resetLogFollow(previousLogs); setContainer(String(e.target.value)); }}
+                        multiple value={selected}
+                        renderValue={names => names.join(", ")}
+                        onChange={e => {
+                          const values = typeof e.target.value === "string" ? e.target.value.split(",") : e.target.value;
+                          const next = values.includes("@all")
+                            ? selected.length === logSources.length ? [] : logSources.map(s => s.name)
+                            : values;
+                          if (next.length <= liveContainerLimit) setSelected(next);
+                        }}
                       >
-                        {(details?.containers || [])
-                          .map((c) => c.name)
-                          .filter((n): n is string => !!n)
-                          .map((name) => (
-                            <MenuItem key={name} value={name}>
-                              {name}
-                            </MenuItem>
-                          ))}
-                        {(!details?.containers || details.containers.length === 0) && (
-                          <MenuItem value="">(no containers)</MenuItem>
-                        )}
+                        <MenuItem value="@all" disabled={!logSources.length || logSources.length > liveContainerLimit}>
+                          Select all{logSources.length > liveContainerLimit ? ` (limit ${liveContainerLimit})` : ""}
+                        </MenuItem>
+                        {logSources.map(({ name, kind }) => (
+                          <MenuItem key={name} value={name} disabled={!selected.includes(name) && selected.length >= liveContainerLimit}>
+                            <Checkbox checked={selected.includes(name)} tabIndex={-1} disableRipple />
+                            <span style={selected.length > 1 && sourceSlots.has(name) ? { color: `var(--log-source-${sourceSlots.get(name)})` } : undefined}>{name}</span>{kind !== "regular" && ` (${kind})`}
+                          </MenuItem>
+                        ))}
                       </Select>
                     </FormControl>
 
@@ -2080,11 +1976,11 @@ function PodDrawerContent(props: PodDrawerProps) {
                         </AppIconButton>
                       </Box>
                       <AppIconButton label="Follow" tooltip={previousLogs ? "Follow is unavailable for previous logs" : "Follow current logs"}
-                        aria-pressed={following} disabled={previousLogs || !container || !details?.summary.uid || !activeContext || offline}
+                        aria-pressed={following} disabled={previousLogs || !selected.length || !logUID}
                         onClick={() => {
                           followPreferenceRef.current = !following;
                           setFollowing(!following);
-                          if (following) stopLogs(); else startLogsFollow();
+                          if (following) stopLogs(); else restart(selected);
                         }}>
                         <VerticalAlignBottomIcon fontSize="small" />
                       </AppIconButton>
@@ -2098,21 +1994,17 @@ function PodDrawerContent(props: PodDrawerProps) {
                         disabled={!props.open || offline || !props.token || !activeContext || activeContext !== detailContext ||
                           summary?.name !== name || summary?.namespace !== ns || !summary?.uid}
                         token={props.token} context={activeContext || ""} namespace={ns} pod={name || ""} uid={summary?.uid || ""}
-                        sources={[
-                          ...(details?.containers || []).map(c => ({ name: c.name, kind: "regular" })),
-                          ...(details?.initContainerNames || []).map(name => ({ name, kind: "init" })),
-                          ...(details?.ephemeralContainers || []).map(c => ({ name: c.name, kind: "ephemeral" })),
-                        ].filter((s): s is { name: string; kind: string } => Boolean(s.name))}
-                        container={container} previous={previousLogs} lines={lineLimit} />
+                        sources={logSources} containers={selected} previous={previousLogs} lines={lineLimit} />
                     </Box>
                   </Box>
 
-                  {logStreamNotice && (
-                    <Alert severity={logStreamNotice.severity} variant="outlined" sx={{ alignItems: "center" }}
-                      action={<AppButton onClick={startLogsFollow} disabled={offline}>Retry</AppButton>}>
-                      {logStreamNotice.message}
+                  {!selected.length && <Typography>Select a container to view logs.</Typography>}
+                  {[...notices].map(([name, notice]) => (
+                    <Alert key={name} severity={notice.severity} variant="outlined" sx={{ alignItems: "center" }}
+                      action={<AppButton onClick={() => restart([name])} disabled={!logUID}>Retry</AppButton>}>
+                      {selected.length > 1 && `${name}: `}{notice.message}
                     </Alert>
-                  )}
+                  ))}
 
                   <TextViewerFrame zoom={logZoom}>
                   <Box

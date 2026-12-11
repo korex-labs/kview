@@ -1,6 +1,6 @@
 import React from "react";
 
-export type TextRange = { start: number; end: number };
+export type TextRange = { start: number; end: number; color?: string };
 
 // Consume sorted ranges across consecutive text leaves, independent of syntax tokens.
 export function highlightLeaves(ranges: readonly TextRange[]) {
@@ -17,7 +17,10 @@ export function highlightLeaves(ranges: readonly TextRange[]) {
       const start = Math.max(0, range.start - base);
       const end = Math.min(text.length, range.end - base);
       if (cursor < start) parts.push(text.slice(cursor, start));
-      parts.push(<mark key={start}>{text.slice(start, end)}</mark>);
+      const segment = text.slice(start, end);
+      parts.push(range.color
+        ? <span key={start} style={{ color: range.color, fontWeight: 600, textShadow: "none" }}>{segment}</span>
+        : <mark key={start}>{segment}</mark>);
       cursor = end;
       if (range.end > offset) break;
       index++;

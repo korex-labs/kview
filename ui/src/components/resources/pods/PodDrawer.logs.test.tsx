@@ -26,6 +26,7 @@ vi.mock("../../shared/CodeBlock", () => ({ default: ({ code }: { code: string })
 vi.mock("../../shared/YamlEditDialog", () => ({ default: () => null }));
 vi.mock("../../mutations/useResourceCapabilities", () => ({ useResourceCapabilities: () => ({ patch: false }), RBAC_DISABLED_REASON: "Denied" }));
 vi.mock("../../mutations/useMutationDialog", () => ({ useMutationDialog: () => ({ open: vi.fn() }) }));
+vi.mock("../poddisruptionbudgets/PodBudgets", () => ({ default: () => null }));
 vi.mock("./PodActions", () => ({ default: () => null }));
 
 const details = {
@@ -54,11 +55,14 @@ const follow = () => fireEvent.click(button("Follow"));
 function select(label: string, option: string) {
   fireEvent.mouseDown(screen.getByRole("combobox", { name: label }));
   fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: option }));
+  if (label === "Container") fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
 }
 beforeEach(() => {
   Socket.instances = [];
   vi.stubGlobal("WebSocket", Socket);
-  vi.mocked(apiGet).mockResolvedValue({ item: details });
+  vi.mocked(apiGet).mockImplementation(async path => ({ active: "fixture-a", item: { ...details,
+    summary: { ...details.summary, name: String(path).split("/").pop() },
+  } }));
 });
 afterEach(() => { cleanup(); localStorage.clear(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
 
@@ -69,6 +73,69 @@ describe("Pod logs sources", () => {
       initContainerNames: single ? [] : ["setup"], ephemeralContainers: single ? [] : [{ name: "debug" }],
     } });
   }
+
+  it("merges selected streams in arrival order, retries one failure and ignores retired sources", async () => {
+    exportFixture();
+    const view = await act(async () => render(<Harness />));
+    const main = latest();
+    act(() => main.message("first"));
+    select("Container", "Select all");
+    expect(Socket.instances.map(s => new URL(s.url).searchParams.get("container"))).toEqual(["main", "sidecar", "setup", "debug"]);
+    for (const socket of Socket.instances) expect(Object.fromEntries(new URL(socket.url).searchParams)).toMatchObject({
+      follow: "1", previous: "0", tail: "100", uid: "fixture-pod-uid", context: "fixture-a", token: "fixture-token",
+    });
+    const [, sidecar, setup, debug] = Socket.instances;
+    act(() => { sidecar.message('{"key":"value"}'); main.message("last"); });
+    const output = () => view.container.ownerDocument.querySelector("pre code")?.textContent;
+    expect(output()).toBe('[main] first\n[sidecar] {\n  "key": "value"\n}\n[main] last');
+    fireEvent.change(screen.getByRole("textbox", { name: "Filter" }), { target: { value: "value" } });
+    expect(screen.getByText("value", { selector: "mark" })).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Filter" }), { target: { value: "" } });
+    act(() => { sidecar.onerror?.(); setup.onclose?.({ wasClean: true }); debug.message("still running"); });
+    expect(output()).toContain("[debug] still running");
+    const prefixColors = () => [...document.querySelectorAll<HTMLElement>("pre code span[style*='--log-source-']")].map(el => el.style.color);
+    expect(new Set(prefixColors()).size).toBe(3);
+    const mainColor = prefixColors()[0];
+    const failed = screen.getByText(/sidecar: Log stream connection failed/).closest('[role="alert"]')!;
+    fireEvent.click(within(failed as HTMLElement).getByRole("button", { name: "Retry" }));
+    expect(Socket.instances).toHaveLength(5);
+    const replacement = latest();
+    select("Container", "sidecar");
+    expect(replacement.close).toHaveBeenCalledOnce();
+    act(() => { replacement.message("late"); sidecar.message("late"); main.message("retained"); });
+    expect(output()).not.toContain("late");
+    expect(output()).toContain("[main] first");
+    expect(output()).toContain("[main] retained");
+    expect(prefixColors()[0]).toBe(mainColor);
+    expect(main.close).not.toHaveBeenCalled();
+    view.unmount();
+    expect(main.close).toHaveBeenCalledOnce();
+    expect(debug.close).toHaveBeenCalledOnce();
+  });
+
+  it("uses the viewer selection for export without applying dialog edits to live sources", async () => {
+    exportFixture();
+    await act(async () => { render(<Harness />); });
+    select("Container", "sidecar");
+    const [main, sidecar] = Socket.instances;
+    fireEvent.click(button("Download logs…"));
+    const dialog = within(screen.getByRole("dialog", { name: "Download logs" }));
+    expect((dialog.getByLabelText("sidecar (regular)") as HTMLInputElement).checked).toBe(true);
+    expect((dialog.getByLabelText("setup (init)") as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(dialog.getByLabelText("main (regular)"));
+    fireEvent.click(dialog.getByText("Cancel"));
+    expect(Socket.instances).toHaveLength(2);
+    expect(main.close).not.toHaveBeenCalled();
+    expect(sidecar.close).not.toHaveBeenCalled();
+    fireEvent.click(button("History"));
+    expect(Socket.instances).toHaveLength(4);
+    for (const socket of Socket.instances.slice(2)) expect(Object.fromEntries(new URL(socket.url).searchParams)).toMatchObject({ previous: "1", follow: "0" });
+    select("Container", "main");
+    select("Container", "sidecar");
+    expect(screen.getByText("Select a container to view logs.")).toBeTruthy();
+    expect(Socket.instances).toHaveLength(4);
+    for (const socket of Socket.instances) expect(socket.close).toHaveBeenCalledOnce();
+  });
 
   it("downloads selected instances with an authenticated query without interrupting the viewer", async () => {
     exportFixture();
@@ -208,9 +275,10 @@ describe("Pod logs sources", () => {
     expect(Socket.instances).toHaveLength(2);
     expect(Object.fromEntries(new URL(latest().url).searchParams)).toMatchObject({ tail: "1000", follow: "0" });
     for (const name of ["Follow", "Pretty JSON", "Wrap"]) expect(button(name).getAttribute("aria-pressed")).toBe("false");
+    select("Container", "main");
     select("Container", "sidecar");
     expect(Socket.instances).toHaveLength(3);
-    expect(button("Follow").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Follow").getAttribute("aria-pressed")).toBe("false");
     for (const name of ["Pretty JSON", "Wrap"]) expect(button(name).getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(button("History"));
     expect(Socket.instances).toHaveLength(4);
@@ -367,6 +435,7 @@ describe("Pod logs sources", () => {
     await act(async () => { render(<Harness />); });
     const first = latest();
     act(() => first.message("old-container"));
+    select("Container", "main");
     select("Container", "sidecar");
     expect(first.close).toHaveBeenCalledOnce();
     expect(screen.queryByText("old-container")).toBeNull();
@@ -384,6 +453,10 @@ describe("Pod logs sources", () => {
     const view = await act(async () => render(<Harness />));
     const old = latest();
     act(() => old.message("old-identity"));
+    vi.mocked(apiGet).mockResolvedValue({ active: dimension === "context" ? "fixture-b" : "fixture-a", item: {
+      ...details, summary: { ...details.summary, name: dimension === "podName" ? "fixture-b" : "sample",
+        namespace: dimension === "namespace" ? "fixture-b" : "fixture" },
+    } });
     const changed = dimension === "open" ? { open: false } : { [dimension]: "fixture-b" };
     await act(async () => view.rerender(<Harness {...changed} />));
     expect(old.close).toHaveBeenCalledOnce();
@@ -415,8 +488,36 @@ describe("Pod logs sources", () => {
     expect(screen.queryByText(/Log stream failed:/)).toBeNull();
   });
 
+  it("does not silently truncate Select all for a Pod above the connection limit", async () => {
+    vi.mocked(apiGet).mockResolvedValue({ active: "fixture-a", item: { ...details,
+      containers: Array.from({ length: 9 }, (_, i) => ({ name: `worker-${i}` })),
+    } });
+    await act(async () => { render(<Harness />); });
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "Container" }));
+    const list = within(screen.getByRole("listbox"));
+    expect(list.getByRole("option", { name: "Select all (limit 8)" }).getAttribute("aria-disabled")).toBe("true");
+    for (let i = 1; i < 8; i++) fireEvent.click(list.getByRole("option", { name: `worker-${i}` }));
+    expect(list.getByRole("option", { name: "worker-8" }).getAttribute("aria-disabled")).toBe("true");
+    expect(Socket.instances).toHaveLength(8);
+  });
+
+  it("never opens a socket against a new context until matching details arrive", async () => {
+    const view = await act(async () => render(<Harness />));
+    const old = latest();
+    select("Container", "sidecar");
+    const sidecar = latest();
+    let resolve!: (value: unknown) => void;
+    vi.mocked(apiGet).mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    await act(async () => view.rerender(<Harness context="fixture-b" />));
+    expect(old.close).toHaveBeenCalledOnce();
+    expect(sidecar.close).toHaveBeenCalledOnce();
+    expect(Socket.instances).toHaveLength(2);
+    await act(async () => resolve({ active: "fixture-a", item: details }));
+    expect(Socket.instances).toHaveLength(2);
+  });
+
   it("does not start a log read without a verified Pod UID", async () => {
-    vi.mocked(apiGet).mockResolvedValue({ item: { ...details, summary: { ...details.summary, uid: "" } } });
+    vi.mocked(apiGet).mockResolvedValue({ active: "fixture-a", item: { ...details, summary: { ...details.summary, uid: "" } } });
     await act(async () => { render(<Harness />); });
     expect((button("Follow") as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(button("History"));
@@ -429,11 +530,11 @@ describe("Pod logs sources", () => {
     vi.mocked(apiGet).mockReturnValueOnce(new Promise((yes) => { resolve = yes; }));
     const view = await act(async () => render(<Harness />));
     expect(Socket.instances).toHaveLength(0);
-    await act(async () => resolve({ item: details }));
+    await act(async () => resolve({ active: "fixture-a", item: details }));
     expect(Socket.instances).toHaveLength(1);
     expect(new URL(latest().url).searchParams.get("uid")).toBe("fixture-pod-uid");
     view.unmount();
-    vi.mocked(apiGet).mockResolvedValue({ item: { ...details, containers: [] } });
+    vi.mocked(apiGet).mockResolvedValue({ active: "fixture-a", item: { ...details, containers: [] } });
     await act(async () => { render(<Harness />); });
     expect(Socket.instances).toHaveLength(1);
   });
@@ -445,7 +546,7 @@ describe("Pod logs sources", () => {
     const signal = vi.mocked(apiGet).mock.calls[0][2]?.signal;
     view.unmount();
     expect(signal?.aborted).toBe(true);
-    await act(async () => resolve({ item: details }));
+    await act(async () => resolve({ active: "fixture-a", item: details }));
     expect(Socket.instances).toHaveLength(0);
   });
 
@@ -454,6 +555,7 @@ describe("Pod logs sources", () => {
     let reject!: (reason: Error) => void;
     vi.mocked(apiGet).mockReturnValueOnce(new Promise((yes, no) => { resolve = yes; reject = no; }));
     const view = await act(async () => render(<Harness />));
+    vi.mocked(apiGet).mockResolvedValue({ active: "fixture-b", item: details });
     const options = vi.mocked(apiGet).mock.calls[0][2];
     expect(options?.headers).toEqual({ "X-Kview-Context": "fixture-a" });
     await act(async () => view.rerender(<Harness context="fixture-b" />));

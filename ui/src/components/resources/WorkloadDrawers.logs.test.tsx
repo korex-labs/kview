@@ -38,7 +38,7 @@ class Socket {
 beforeEach(() => {
   Socket.instances = [];
   vi.stubGlobal("WebSocket", Socket);
-  vi.mocked(apiGet).mockResolvedValue({ item: {
+  vi.mocked(apiGet).mockResolvedValue({ active: "fixture-a", item: {
     summary: { uid: "fixture-pod-uid", name: "sample-pod", namespace: "fixture", phase: "Running" },
     containers: [{ name: "main", state: "Running" }], conditions: [], lifecycle: {}, resources: {},
   } });

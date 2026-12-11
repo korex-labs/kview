@@ -43,15 +43,21 @@ Pod drawer **Logs** opens with **Current**, **100** lines, **Follow**, **Pretty 
 and **Wrap** enabled. The compact toolbar fits one row when space permits and
 wraps to two rows in narrow drawers. Icon controls have tooltips and selected states.
 
-- **Container** selects the container and automatically loads its logs.
-- **Lines** chooses the requested tail: `100` (default), `500`, `1000`, or `5000`.
+- **Container** starts with one container. Add regular, init or ephemeral containers
+  to watch them together, or use **Select all**. The live viewer supports up to
+  eight containers at once. With none selected, no logs are requested.
+  Adding or removing a container leaves the other streams and their lines intact.
+  With multiple containers, each entry has a `[container]` prefix. Entries appear
+  in the order received, not necessarily the order events happened in the Pod.
+- **Lines** chooses the tail and display limit per container: `100` (default), `500`, `1000`, or `5000`.
 - **Filter** applies a plain, case-insensitive substring filter to buffered lines.
-  Leading and trailing filter spaces are ignored. Current and previous logs highlight
+  The viewer retains the last 5,000 lines across all sources. Filtering searches the
+  message, not the container prefix. Leading and trailing filter spaces are ignored. Current and previous logs highlight
   matching text; **Pretty JSON** can change how a match is displayed. By default, only matching lines appear. Select **Match context** (±3) to show up to three
   buffered lines before and after each match without reconnecting. Overlapping
   groups appear once; gap markers count hidden lines.
 - **Current** (play icon) selects the current container instance; it is not a pause button.
-- **History** selects the last terminated instance of that container, stops the
+- **History** selects the last terminated instance of each selected container, stops the
   old stream, clears its buffer, and automatically reads previous logs once.
   Kubernetes may no longer have these logs.
 - **Follow** is separate from source selection. Turn it off to stop the stream
@@ -61,7 +67,7 @@ wraps to two rows in narrow drawers. Icon controls have tooltips and selected st
 - **Wrap** wraps long lines. Filter, Pretty JSON, and Wrap are local display
   controls and never open a connection.
 - **Download logs…** fetches a separate, finite export. It starts with the viewer’s
-  container, instance and line count. Select regular, init or ephemeral containers
+  selected containers, instance and line count. Select regular, init or ephemeral containers
   and choose Current, Previous or Both. **Last N lines** applies per container
   instance (1–100,000); **All available** requests the retained logs. A time preset
   uses one interval ending when you click Download. Custom From and To use the
@@ -79,13 +85,13 @@ Lines, Pretty JSON, and Wrap are saved globally in your browser settings and reu
 across Pods, drawers, and page reloads. With no saved preferences, they default to
 100 lines, Pretty JSON on, and Wrap on. They are included in settings exports and
 operator profiles, including the **Log preferences** transfer section. Changing Container or source preserves these preferences and
-Filter; it enables Follow for Current. Follow and source selection remain scoped
+Filter. Changing containers preserves Follow; switching back to Current enables it. Follow and source selection remain scoped
 to the drawer. Changing Lines automatically refetches
 without resetting your formatting or Follow choice; with Follow off this is a finite read.
 Leaving Logs, closing the drawer, switching Pod/namespace/context, or losing cluster
 connectivity stops the stream. Returning to Logs loads the selected source again.
 Errors and end-of-stream status remain visible without an automatic reconnect loop;
-use **Retry** beside the status to read again.
+use **Retry** beside a container’s status to reload only that container.
 
 Reads require Pod details and Pod log access. The server checks the loaded Pod UID
 before opening logs and rejects a known replacement with the same name; reopen the

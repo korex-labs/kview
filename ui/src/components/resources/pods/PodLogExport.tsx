@@ -6,7 +6,7 @@ import { AppIconButton, DialogActionButton } from "../../shared/AppActions";
 type Source = { name: string; kind: string };
 type Props = {
   token: string; context: string; namespace: string; pod: string; uid: string;
-  sources: Source[]; container: string; previous: boolean; lines: number; disabled: boolean;
+  sources: Source[]; containers: string[]; previous: boolean; lines: number; disabled: boolean;
 };
 const presets = { "15m": 15, "1h": 60, "6h": 360, "24h": 1440 };
 type Range = "lines" | "all" | "custom" | keyof typeof presets;
@@ -35,7 +35,7 @@ async function attachment(response: Response) {
 }
 
 function ExportDialog({ onClose, ...p }: Props & { onClose: () => void }) {
-  const [selected, setSelected] = useState(() => p.sources.filter(s => s.name === p.container || p.sources.length === 1).map(s => s.name));
+  const [selected, setSelected] = useState(() => p.sources.filter(s => p.containers.includes(s.name) || p.sources.length === 1).map(s => s.name));
   const [instance, setInstance] = useState(p.previous ? "previous" : "current");
   const [range, setRange] = useState<Range>("lines");
   const [lines, setLines] = useState(String(p.lines));

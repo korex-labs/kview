@@ -1,16 +1,20 @@
-type LogRow = { text: string; match: boolean };
+type Entry = { text: string; container: string };
+type LogRow = { text: string; container?: string; match: boolean };
 
 // Apply the Lines limit to matches before adding context from the retained buffer.
-export function selectPodLogLines(lines: string[], filter: string, limit: number, context: boolean): LogRow[] {
+export function selectPodLogEntries(lines: Entry[], filter: string, limit: number, context: boolean): LogRow[] {
   const query = filter.trim().toLowerCase();
-  if (!query) return (limit > 0 ? lines.slice(-limit) : lines).map(text => ({ text, match: false }));
-
-  const matches: number[] = [];
-  lines.forEach((line, index) => {
-    if (line.toLowerCase().includes(query)) matches.push(index);
-  });
-  const selected = limit > 0 ? matches.slice(-limit) : matches;
-  if (!context || !selected.length) return selected.map(index => ({ text: lines[index], match: true }));
+  const counts = new Map<string, number>();
+  const selected: number[] = [];
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const { text, container } = lines[i];
+    const count = counts.get(container) || 0;
+    if ((limit > 0 && count >= limit) || (query && !text.toLowerCase().includes(query))) continue;
+    selected.push(i);
+    counts.set(container, count + 1);
+  }
+  selected.reverse();
+  if (!query || !context || !selected.length) return selected.map(index => ({ ...lines[index], match: !!query }));
 
   const output: LogRow[] = [];
   const hits = new Set(selected);
@@ -22,7 +26,7 @@ export function selectPodLogLines(lines: string[], filter: string, limit: number
     const start = Math.max(0, index - 3);
     const end = Math.min(lines.length, index + 4);
     gap(start - next);
-    for (let i = Math.max(next, start); i < end; i++) output.push({ text: lines[i], match: hits.has(i) });
+    for (let i = Math.max(next, start); i < end; i++) output.push({ ...lines[i], match: hits.has(i) });
     next = end;
   }
   gap(lines.length - next);
