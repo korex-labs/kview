@@ -92,17 +92,44 @@ const valueKindByKey: Record<string, string> = {
   targetCluster: "cluster",
   targetnamespace: "namespace",
   targetNamespace: "namespace",
+  resourceName: "resource",
+  scopeLocation: "resource",
+  activeContext: "context",
   targetresource: "resource",
   targetResource: "resource",
   url: "url",
+  uid: "uid",
 };
 
 function pad(value: number): string {
   return String(value).padStart(3, "0");
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// Incremental literal index: matching does not enumerate registered identities,
+// and replacement text is never fed back through the index.
+class LiteralIndex {
+  children = new Map<string, LiteralIndex>();
+  value?: string;
+
+  add(key: string, value: string) {
+    let node: LiteralIndex = this;
+    for (let i = 0; i < key.length; i++) {
+      let child = node.children.get(key[i]);
+      if (!child) node.children.set(key[i], child = new LiteralIndex());
+      node = child;
+    }
+    node.value ??= value;
+  }
+
+  match(text: string, start: number) {
+    let node: LiteralIndex | undefined = this, hit;
+    for (let i = start; i < text.length; i++) {
+      node = node.children.get(text[i]);
+      if (!node) break;
+      if (node.value !== undefined) hit = {end: i + 1, value: node.value};
+    }
+    return hit;
+  }
 }
 
 function inferKindFromPath(pathname: string): string {
@@ -131,14 +158,33 @@ function isProbablySensitiveKey(key: string): boolean {
 }
 
 export class ApiSanitizer {
+  private collecting = false;
+  beginAliasDiscovery(): void { this.collecting = true; }
+  private kinds = new Map<string, string>();
+
+  // Offline only: discard all provisional aliases, retaining original provenance.
+  // No response using these maps may have been delivered yet.
+  replayAliases(): void {
+    this.collecting = false;
+    this.realToFake.clear(); this.fakeToReal.clear(); this.counters.clear();
+    this.substitutions = new LiteralIndex();
+    for (const [real, kind] of this.kinds) this.map(real, kind);
+  }
+
   private realToFake = new Map<string, string>();
   private fakeToReal = new Map<string, string>();
+  // Classification is runner-only; never return a registry key in diagnostics.
+  private firstSource = new LiteralIndex();
+  private substitutions = new LiteralIndex();
+  private source = "other";
   private counters = new Map<string, number>();
 
   async handle(route: Route, backendURL: string): Promise<void> {
     const request = route.request();
     const original = new URL(request.url());
-    const rewritten = new URL(this.restoreForRequest(`${original.pathname}${original.search}`), backendURL);
+    const rewritten = new URL(backendURL);
+    rewritten.pathname = original.pathname.split("/").map(part => encodeURIComponent(this.restoreForRequest(decodeURIComponent(part)))).join("/");
+    for (const [key, val] of original.searchParams) rewritten.searchParams.append(key, this.restoreForRequest(val));
     const postData = request.postData();
     const restoredHeaders = this.restoreHeaders(request.headers());
 
@@ -148,30 +194,28 @@ export class ApiSanitizer {
       postData: postData ? this.restoreForRequest(postData) : undefined,
     });
 
-    const headers = response.headers();
-    const contentType = headers["content-type"] || "";
-    if (!contentType.includes("application/json")) {
-      await route.fulfill({ response });
+    const mediaType = response.headers()["content-type"]?.split(";", 1)[0].trim().toLowerCase();
+    let payload: JSONValue;
+    try {
+      if (mediaType !== "application/json") throw new Error();
+      payload = await response.json() as JSONValue;
+    } catch {
+      await route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ error: "Expected a JSON API response" }) });
       return;
     }
 
-    const payload = await response.json() as JSONValue;
     const sanitized = this.sanitizeResponse(payload, original.pathname);
-    const { "content-length": _contentLength, ...sanitizedHeaders } = headers;
     await route.fulfill({
       status: response.status(),
-      headers: sanitizedHeaders,
+      contentType: "application/json",
       body: JSON.stringify(sanitized),
     });
   }
 
   restoreForRequest(value: string): string {
-    let restored = value;
-    for (const [fake, real] of this.fakeToReal) {
-      restored = restored.replace(new RegExp(escapeRegExp(fake), "g"), real);
-      restored = restored.replace(new RegExp(escapeRegExp(encodeURIComponent(fake)), "g"), encodeURIComponent(real));
-    }
-    return restored;
+    // Replace each issued token once: originals may contain `$` or look like
+    // another issued alias. Never reinterpret replacement text as a lookup.
+    return value.replace(/(?<![\w-])[a-z][a-z-]*-\d{3,}(?![\w-])/g, token => this.fakeToReal.get(token) ?? token);
   }
 
   private restoreHeaders(headers: Record<string, string>): Record<string, string> {
@@ -183,29 +227,63 @@ export class ApiSanitizer {
   }
 
   sanitizeText(value: string): string {
-    let sanitized = value;
-    for (const [real, fake] of this.sortedRealEntries()) {
-      sanitized = sanitized.replace(new RegExp(escapeRegExp(real), "g"), fake);
-      sanitized = sanitized.replace(new RegExp(escapeRegExp(encodeURIComponent(real)), "g"), encodeURIComponent(fake));
+    let sanitized = "", start = 0;
+    for (let i = 0; i < value.length;) {
+      const hit = this.substitutions.match(value, i);
+      if (!hit) { i++; continue; }
+      sanitized += value.slice(start, i) + hit.value;
+      start = i = hit.end;
     }
+    sanitized += value.slice(start);
     sanitized = sanitized.replace(/https?:\/\/[^\s"',)]+/g, (url) => this.map(url, "url"));
     sanitized = sanitized.replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, (ip) => this.map(ip, "ip"));
     return sanitized;
   }
 
-  private sanitizeResponse(value: JSONValue, pathname: string): JSONValue {
+  isAlias(value: string): boolean { return this.fakeToReal.has(value); }
+
+  containsOriginal(text: string): boolean {
+    return this.originalSource(text) !== null;
+  }
+
+  originalSource(text: string): string | null {
+    return this.originalMetadata(text)?.source ?? null;
+  }
+
+  originalMetadata(text: string, publicPrefixLength = 0) {
+    const match = this.originalSpan(text, publicPrefixLength);
+    return match && { source: match.source, role: match.role };
+  }
+
+  // Runner-only offsets in the folded string. Never sent to the browser or logs.
+  originalSpan(text: string, publicPrefixLength = 0) {
+    const folded = text.toLowerCase();
+    for (let i = 0; i < folded.length; i++) {
+      const hit = this.firstSource.match(folded, i);
+      if (hit && hit.end > publicPrefixLength) {
+        const [source,role] = hit.value.split(":");
+        return {source,role,start:i,end:hit.end};
+      }
+    }
+    return null;
+  }
+
+  sanitizeResponse(value: JSONValue, pathname: string): JSONValue {
+    this.source = pathname === "/api/contexts" ? "context" : pathname === "/api/status" ? "status" :
+      pathname === "/api/namespaces" ? "namespace_list" : pathname === "/api/dashboard/dataplane" ? "dataplane" :
+      pathname === "/api/dashboard/signals" ? "signals" : pathname.startsWith("/api/history/") ? "history" : "other";
     return this.sanitizeValue(value, {
       pathKind: inferKindFromPath(pathname),
       parentKey: "",
+      history: pathname === "/api/history/signal-trends" || pathname === "/api/history/inventory",
     });
   }
 
-  private sanitizeValue(value: JSONValue, context: { key?: string; parentKey: string; pathKind: string }): JSONValue {
+  private sanitizeValue(value: JSONValue, context: { key?: string; parentKey: string; pathKind: string; history: boolean }): JSONValue {
     if (typeof value === "string") {
       const kind = this.kindForKey(context.key || "", context.pathKind);
       const sensitive = kind !== "" || isProbablySensitiveKey(context.parentKey);
-      const mapped = sensitive && value.trim() ? this.map(value, kind || "value") : value;
-      return this.sanitizeText(mapped);
+      return sensitive && value.trim() ? this.map(value, kind || "value") : this.sanitizeText(value);
     }
     if (Array.isArray(value)) {
       return value.map((item) => this.sanitizeValue(item, context));
@@ -219,15 +297,46 @@ export class ApiSanitizer {
     const out: Record<string, JSONValue> = {};
 
     for (const [rawKey, rawValue] of Object.entries(value)) {
-      const key = isProbablySensitiveKey(context.parentKey) ? this.map(rawKey, `${context.parentKey}-key`) : rawKey;
+      // In the dashboard DTO these are namespace identity lists, not public
+      // vocabulary. Other endpoints also use `namespaces` for policy/enums.
+      if ((this.source === "signals" || this.source === "dataplane") &&
+          rawKey === "namespaces" && Array.isArray(rawValue) && rawValue.every(v => typeof v === "string")) {
+        out[rawKey] = rawValue.map(v => this.map(v as string, "namespace"));
+        continue;
+      }
+      if ((this.source === "signals" || this.source === "dataplane") && rawKey === "chartName" && typeof rawValue === "string") {
+        out[rawKey] = this.map(rawValue, "helmchart");
+        continue;
+      }
+      // TrendSeries and TrendOption both carry identities in key/label, not name.
+      if (context.history && (rawKey === "key" || rawKey === "label") && typeof rawValue === "string") {
+        const group = context.parentKey;
+        if (group === "nodes" || group === "namespaces" || group === "severity" || group === "rules") {
+          out[rawKey] = group === "nodes" ? (rawKey === "key" ? this.historyNodeKey(rawValue) : this.map(rawValue, "node"))
+            : group === "namespaces" ? this.map(rawValue, "namespace") : rawValue;
+          continue;
+        }
+      }
+      const key = isProbablySensitiveKey(context.parentKey) ? this.map(rawKey, "metadata-key") : rawKey;
       const valueKind = rawKey === "name" ? pathKind : this.kindForKey(rawKey, pathKind);
       out[key] = this.sanitizeValue(rawValue, {
         key: valueKind ? rawKey : undefined,
         parentKey: rawKey,
+        history: context.history,
         pathKind,
       });
     }
     return out;
+  }
+
+  private historyNodeKey(key: string): string {
+    try {
+      const pair: unknown = JSON.parse(key);
+      if (Array.isArray(pair) && pair.length === 2 && pair.every(v => typeof v === "string")) {
+        return JSON.stringify([this.map(pair[0], "node"), this.map(pair[1], "uid")]);
+      }
+    } catch { /* Do not expose malformed upstream keys. */ }
+    return this.map(key, "node-key");
   }
 
   private kindForKey(key: string, pathKind: string): string {
@@ -236,21 +345,43 @@ export class ApiSanitizer {
     return valueKindByKey[key] || valueKindByKey[key.toLowerCase()] || "";
   }
 
+  captureRule(real: string): string {
+    this.source = "history";
+    return this.map(real, "rule");
+  }
+
+  captureIdentity(real: string, kind: string): string {
+    this.source = "signals";
+    return this.map(real, kind);
+  }
+
   private map(real: string, kind: string): string {
     const trimmed = real.trim();
     if (!trimmed || trimmed === "-") return real;
     const existing = this.realToFake.get(real);
     if (existing) return existing;
 
-    const next = (this.counters.get(kind) || 0) + 1;
-    this.counters.set(kind, next);
-    const fake = `${kind}-${pad(next)}`;
+    this.kinds.set(real, kind);
+    const needle = trimmed.toLowerCase();
+    const role = kind === "metadata-key" ? "metadata_key" : kind === "value" ? "metadata_value" : kind === "rule" ? "aggregate_bucket" : "actual_identity";
+    this.firstSource.add(needle, this.source + ":" + role);
+    // Avoid known collisions when issuing. A later DTO can introduce a name
+    // equal to an already issued alias: scans must reject that ambiguity.
+    let fake = "";
+    for (const prefix of [kind, "example", ..."abcdefghijklmnopqrstuvwxyz"]) {
+      for (let attempt = 0; attempt < 16; attempt++) {
+        const next = (this.counters.get(prefix) || 0) + 1;
+        this.counters.set(prefix, next);
+        const candidate = `${prefix}-${pad(next)}`;
+        if (!this.fakeToReal.has(candidate) && (this.collecting || !this.containsOriginal(candidate))) { fake = candidate; break; }
+      }
+      if (fake) break;
+    }
+    if (!fake) throw new Error("Alias unavailable");
     this.realToFake.set(real, fake);
     this.fakeToReal.set(fake, real);
+    this.substitutions.add(real, fake);
+    this.substitutions.add(encodeURIComponent(real), fake);
     return fake;
-  }
-
-  private sortedRealEntries(): Array<[string, string]> {
-    return [...this.realToFake.entries()].sort((a, b) => b[0].length - a[0].length);
   }
 }
