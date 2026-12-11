@@ -58,11 +58,18 @@ func TestTrendsWireContract(t *testing.T) {
 	denseChanged.Domains[0].Signals = append(denseChanged.Domains[0].Signals,
 		TrendSignal{ID: "unknown-peer", IdentityKey: "unknown-resource", Severity: "low", Node: node},
 		TrendSignal{ID: "second-known", IdentityKey: "second-resource", IdentityKnown: true, Severity: "high", Node: node})
+	discovery := baseline(start.Add(5 * time.Minute))
+	discovery.FullProjection = true
+	discovery.Domains[0].SourceStatus = "available"
+	replacement := trendFixture(start.Add(10*time.Minute), TrendSignal{ID: "synthetic-replacement", Severity: "high", Node: node})
+	replacement.FullProjection = true
+	replacement.Domains[0].SourceStatus = "available"
 	cases := []struct {
 		name           string
 		batches        []TrendBatch
 		from, to, asOf time.Time
 	}{
+		{"directional-replacement", []TrendBatch{discovery, replacement}, start, start.Add(time.Hour), start.Add(time.Hour)},
 		{"persisted-malformed-hour", []TrendBatch{first, sameHourChanged}, start, start.Add(3 * time.Hour), start.Add(90 * time.Minute)},
 		{"persisted-null-active-confirmed", []TrendBatch{first, sameHourChanged}, start, start.Add(3 * time.Hour), start.Add(90 * time.Minute)},
 		{"same-hour-epoch-reset", []TrendBatch{first, sameHourChanged, sameHourReset}, start, start.Add(3 * time.Hour), start.Add(90 * time.Minute)},
@@ -109,6 +116,7 @@ func TestTrendsWireContract(t *testing.T) {
 					for i := range h.Groups {
 						g := &h.Groups[i]
 						g.Counts = nil
+						g.DirectionalDelta = nil // legacy records predate directional retention
 						g.Coverage = "unknown"
 						g.ChangesCoverage = "partial"
 						if tc.name == "persisted-malformed-hour" && g.Kind == "severity" {

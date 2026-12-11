@@ -39,6 +39,9 @@ it("shows triage headers before HTTP resolves and publishes partial rows before 
   get.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise).mockResolvedValueOnce(readyDashboardResponse());
   render(dashboard());
   expect(status().textContent).toMatch(/requesting/i);
+  const toolbar = screen.getByLabelText("Signals toolbar");
+  expect(toolbar.contains(status())).toBe(true);
+  expect(toolbar.contains(screen.getByRole("combobox", { name: "Saved view" }))).toBe(true);
   expect(status().textContent).not.toMatch(/hydrating|coverage/i);
   expect(screen.getAllByRole("columnheader").map(h => h.textContent)).toEqual(["Status", "Kind", "Resource", "Details", "First seen", "Last verified"]);
   expect(screen.queryByText("0")).toBeNull();

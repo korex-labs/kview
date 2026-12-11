@@ -6,7 +6,9 @@ export type TrendMode = "topSignals10" | "topChanges10" | "custom" | "favourites
 export type TrendQuery = { resolutionMinutes?: 15 | 60; context: string; from: string; to: string; rulesMode: TrendMode; nodesMode: TrendMode; namespacesMode: TrendMode; rules: string[]; nodes: string[]; namespaces: string[] };
 export type TrendCounts = { high: number; medium: number; low: number; changes: number; firstSeen?: number };
 type Severity = "high" | "medium" | "low";
-export type TrendPoint = { severityDelta?: Record<Severity, number>; carriedForward?: boolean; freshness?: "fresh" | "stale" | "unknown"; sourceAgeSeconds?: number | null; confirmedChanges?: number; firstSeen?: number; at: string; counts: TrendCounts | null; sampleAt: string; sourceAt: string; reason?: string; coverage?: "complete" | "partial" | "unknown"; changesCoverage?: "complete" | "partial" | "unknown" };
+type SeverityCounts = Record<Severity, number>;
+export type DirectionalDelta = { added: SeverityCounts; removed: SeverityCounts; firstSeen: SeverityCounts; reclassified: number };
+export type TrendPoint = { directionalDelta?: DirectionalDelta; severityDelta?: Record<Severity, number>; carriedForward?: boolean; freshness?: "fresh" | "stale" | "unknown"; sourceAgeSeconds?: number | null; confirmedChanges?: number; firstSeen?: number; at: string; counts: TrendCounts | null; sampleAt: string; sourceAt: string; reason?: string; coverage?: "complete" | "partial" | "unknown"; changesCoverage?: "complete" | "partial" | "unknown" };
 export type TrendSeries = { key: string; label: string; totalScore: number; changesScore: number; points: TrendPoint[] };
 export type TrendDiagnostics = { coalesced?: number; overflow?: number; eligibleScopes: number; evaluatedScopes: number; snapshotCount: number; supportedRules: string[]; unsupportedRules: string[]; lastSample: string; sourceAt: string; sourceAgeSeconds: number | null; coverageGaps: number; capLosses: number; retainedBytes: number; databaseBytes: number; retainedHours: number; reasons: Record<string, number> };
 export type SignalTrends = { asOf?: string; catalog?: HistoryCatalog; schemaVersion: 1; context: string; from: string; to: string; severity: TrendSeries[]; rules: TrendSeries[]; nodes: TrendSeries[]; namespaces: TrendSeries[]; diagnostics: TrendDiagnostics };
@@ -63,6 +65,18 @@ export function parseSignalTrends(raw: unknown, q: TrendQuery): SignalTrends {
         if (p.severityDelta !== undefined) {
           const delta = object(p.severityDelta);
           if (![delta.high, delta.medium, delta.low].every(count) || sample < at || sample >= at + step || at >= asOf) fail("point severityDelta invalid");
+        }
+        if (p.directionalDelta !== undefined) {
+          const d = object(p.directionalDelta);
+          const validCounts = (value: unknown) => {
+            const counts = object(value);
+            return [counts.high, counts.medium, counts.low].every(count);
+          };
+          if (![d.added, d.removed, d.firstSeen].every(validCounts) || !count(d.reclassified) ||
+            sample < at || sample >= at + step || at >= asOf) fail("point directionalDelta invalid or outside bucket bounds");
+          for (const counts of [d.added, d.removed] as SeverityCounts[]) {
+            if (Number(d.reclassified) > counts.high + counts.medium + counts.low) fail("point reclassified exceeds transitions");
+          }
         }
         if (p.firstSeen !== undefined && !count(p.firstSeen)) fail("point firstSeen invalid");
         if (p.confirmedChanges !== undefined && !count(p.confirmedChanges)) fail("point confirmedChanges invalid");

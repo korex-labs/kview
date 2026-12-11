@@ -45,6 +45,19 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+it("keeps initial History progress beside the controls until the trends arrive", async () => {
+  defer = true;
+  render(<DashboardHistoryTab {...props} />);
+  const toolbar = within(screen.getByLabelText("History toolbar"));
+  const status = { name: "History loading status" };
+  expect(toolbar.getByRole("status", status).textContent).toBe("Checking history settings…");
+  await flush();
+  expect(toolbar.getByRole("status", status).textContent).toBe("Loading signal trends…");
+  expect(toolbar.getByRole("combobox", { name: "Period" })).toBeTruthy();
+  expect(pending).toHaveLength(1);
+  await finish(0);
+  expect(toolbar.queryByRole("status", status)).toBeNull();
+});
 it.each(["Signal types", "Nodes", "Namespaces"])("keeps other SVG instances, values and legends unchanged while %s ranking loads and commits", async title => {
   render(<DashboardHistoryTab {...props} />); await flush();
   const stable = retain(titles.filter(other => other !== title));
@@ -62,7 +75,7 @@ it.each(["Signal types", "Nodes", "Namespaces"])("keeps other SVG instances, val
   // Use the chart's focus target, not the ranking select's tab stop.
   const target = chart(title).parentElement!.querySelector('[tabindex="0"]')!;
   fireEvent.focus(target); fireEvent.keyDown(target, { key: "ArrowRight" });
-  expect(within(screen.getByRole("tooltip")).getByText("4 changes")).toBeTruthy();
+  expect(within(screen.getByRole("tooltip")).getByText("+4")).toBeTruthy();
 });
 it("scopes Nodes Custom edits and ignores an obsolete success even when transport ignores abort", async () => {
   render(<DashboardHistoryTab {...props} />); await flush();
@@ -160,7 +173,12 @@ it.each(["context", "token"] as const)("reloads all for period changes, aggregat
   defer = true; select("Period", "7 days");
   expect(screen.getByText("Loading signal trends…")).toBeTruthy();
   expect(screen.queryByLabelText("History diagnostics")).toBeNull();
+  const toolbar = screen.getByLabelText("History toolbar");
+  expect(toolbar.contains(screen.getByRole("status", { name: "History loading status" }))).toBe(true);
+  expect(within(toolbar).getByRole("combobox", { name: "Period" })).toBeTruthy();
+  expect(within(toolbar).getByRole("combobox", { name: "Detail" })).toBeTruthy();
   await finish(0);
+  expect(screen.queryByRole("status", { name: "History loading status" })).toBeNull();
   select("Period", "30 days");
   expect(screen.getByText("Loading signal trends…")).toBeTruthy();
   await finish(1);

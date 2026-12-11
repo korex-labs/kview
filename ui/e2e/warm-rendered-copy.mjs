@@ -1,6 +1,6 @@
 // Capture-only static copy from DashboardDataplaneTab, DashboardSignalsPanel and SignalFilterToolbar.
 // Ownership audit (populated desktop capture):
-// * Dataplane action / retained-observation notice; MetricCard labels, values
+// * Dataplane retained-observation notice; MetricCard labels, values
 //   and hints; Known Resources' 20 ordered caption/value tiles and quality
 //   chips; optional Cluster usage chip counts, note and pod/node CPU/memory;
 //   scope/coverage chip labels + values; stats rate chips, gauge legends,
@@ -19,7 +19,6 @@
 // node metric hint, gauge summaries/source rows, chip counts and usage.note
 // likewise remain data, including any public-looking text they contain.
 import {gaugePlan} from './dataplane-templates.mjs';
-const action = ['Explain','Show details'];
 const retained = ['Showing last observed values where the latest snapshot has no data.',
   'Previous readings are shown when the current snapshot has no measurement.'];
 const tiles = [
@@ -91,7 +90,7 @@ function planeAlternate(label, copy, classify) {
 async function prepareDataplaneCopy(panel,classify,evidence) {
   const gauges=gaugePlan(evidence?.dataplane,classify);
   const replacements = [];
-  for(const [text,copy,help,tip] of [...panels,...tiles,...chips.flat(),...metrics,...usage,...gaugeHints,action,retained]) {
+  for(const [text,copy,help,tip] of [...panels,...tiles,...chips.flat(),...metrics,...usage,...gaugeHints,retained]) {
     for(const [s,t] of [[text,copy],[help,tip]]) {
       if(!t) continue;
       const safe=planeAlternate(s,t,classify);
@@ -103,7 +102,7 @@ async function prepareDataplaneCopy(panel,classify,evidence) {
     }
   }
   if(!replacements.length && !gauges.some(r=>r.summary || r.label || r.segments.some(Boolean))) return;
-  await panel.evaluate((root,{panels,tiles,chips,metrics,usage,gaugeHints,action,retained,replacements,gauges})=>{
+  await panel.evaluate((root,{panels,tiles,chips,metrics,usage,gaugeHints,retained,replacements,gauges})=>{
     if(!root.matches('#dashboard-panel-dataplane[role="tabpanel"][aria-labelledby="dashboard-tab-dataplane"]')) return;
     const copies=new Map(replacements);
     const plain=(el,s)=>el?.childNodes.length===1 && el.firstChild.nodeType===Node.TEXT_NODE && el.firstChild.data===s;
@@ -125,12 +124,8 @@ async function prepareDataplaneCopy(panel,classify,evidence) {
     const caps=metrics.map((m,i)=>group?.children[i]?.matches('.MuiPaper-outlined:has(> h5.MuiTypography-h5:last-child)') && group.children[i].querySelector(':scope > div:first-child > span.MuiTypography-caption:first-child'));
     const metricGroup=group?.children.length===2 && caps.every((el,i)=>plain(el,metrics[i][0]));
     if(metricGroup) caps.forEach((el,i)=>{edit(el,...metrics[i]); hint(el.nextElementSibling,metrics[i][2]);});
-    const toolbar=group?.previousElementSibling;
-    if(metricGroup && toolbar?.matches('div.MuiBox-root')) {
-      edit(toolbar.querySelector(':scope > button.MuiButton-outlined:only-child'),action[0]);
-      const note=toolbar.previousElementSibling;
-      if(note?.matches('span.MuiTypography-caption:first-child, [role="status"][aria-label="Dataplane loading status"]:first-child + span.MuiTypography-caption')) edit(note,retained[0]);
-    }
+    const note=group?.previousElementSibling;
+    if(metricGroup && note?.matches('span.MuiTypography-caption:first-child, header[aria-label="Dataplane toolbar"]:first-child + span.MuiTypography-caption')) edit(note,retained[0]);
     const grid=cards[0].children[2];
     const captions=tiles.map((_,i)=>grid?.children[i]?.querySelector(':scope > span.MuiTypography-caption:first-child:has(+ h6.MuiTypography-h6:last-child)'));
     if(grid?.children.length===tiles.length && captions.every((el,i)=>plain(el,tiles[i][0]))) captions.forEach((el,i)=>edit(el,...tiles[i]));
@@ -177,7 +172,7 @@ async function prepareDataplaneCopy(panel,classify,evidence) {
       });
     });
     gaugeHints.forEach(([text],i)=>hint(rows[i]?.querySelector(':scope > div:first-child > div:only-child > span:nth-child(2):last-child'),text));
-  },{panels,tiles,chips,metrics,usage,gaugeHints,action,retained,replacements,gauges});
+  },{panels,tiles,chips,metrics,usage,gaugeHints,retained,replacements,gauges});
 }
 
 const sections = {

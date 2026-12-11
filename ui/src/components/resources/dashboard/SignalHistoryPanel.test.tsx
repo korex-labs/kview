@@ -100,8 +100,8 @@ it.each([
     data.nodes = [];
     for (const row of [...data.severity, ...data.rules, ...data.namespaces]) {
       row.points = row.points.map(p => evidence === "no-sample"
-        ? { ...p, counts: null, sampleAt: "0001-01-01T00:00:00Z", sourceAt: "0001-01-01T00:00:00Z", reason: "no-sample" }
-        : { ...p, counts: { high: 1, medium: 0, low: 0, changes: 0 }, sampleAt: p.at, sourceAt: p.at, reason: undefined, changesCoverage: evidence });
+        ? { ...p, directionalDelta: undefined, counts: null, sampleAt: "0001-01-01T00:00:00Z", sourceAt: "0001-01-01T00:00:00Z", reason: "no-sample" }
+        : { ...p, directionalDelta: undefined, counts: { high: 1, medium: 0, low: 0, changes: 0 }, sampleAt: p.at, sourceAt: p.at, reason: undefined, changesCoverage: evidence });
       row.totalScore = evidence === "no-sample" ? 0 : row.points.length;
       row.changesScore = 0;
     }
@@ -204,7 +204,7 @@ it("shows a concise information tooltip without internal diagnostics", async () 
   render(<DashboardHistoryTab {...props} />); await loaded();
   fireEvent.mouseOver(screen.getByRole("button", { name: "More information" }));
   const tooltip = await screen.findByRole("tooltip");
-  expect(tooltip.textContent).toBe("Signal counts are last observed values, not live readings. Partial values are subtotals; gaps mean no data, not zero. The 15- and 30-minute views use retained quarters only; hourly values never fill missing quarters. Stacked Delta combines changes between observations with signals first seen without a comparison. Older observations without a severity breakdown leave gaps in Severity delta. Top 10 ranks the chosen measure. Bars show when they were observed, not when they began.");
+  expect(tooltip.textContent).toBe("Signal counts are last observed values, not live readings. Partial values are subtotals; gaps mean no data, not zero. The 15- and 30-minute views use retained quarters only; hourly values never fill missing quarters. Stacked Delta shows additions above zero and removals below. Lighter segments show first-seen discoveries. Outlined bars count older undirected changes and group reclassifications, not additions. Top 10 ranks the chosen measure. Bars show when they were observed, not when they began.");
 });
 it("keeps publication diagnostics below four charts without adding filter controls", async () => {
   fetchMock.mockImplementation((path: string, init: RequestInit) => !path.startsWith("/api/history/signal-trends?") ? reply(path, init) : json(carriedTrendFixture(queryFromTrendURL(path, props.context))));
@@ -334,7 +334,7 @@ it("switches Severity type without refetching and plots the observed breakdown i
     if (!path.includes("signal-trends?")) return reply(path, init);
     const data = trendFixture(queryFromTrendURL(path, props.context));
     const series = data.severity[0], point = series.points[0];
-    point.firstSeen = 3; point.severityDelta = { high: 1, medium: 1, low: 5 };
+    point.directionalDelta!.firstSeen.low = 3; point.firstSeen = 3; point.severityDelta = { high: 1, medium: 1, low: 5 };
     series.changesScore += 3;
     return json(data);
   });
@@ -344,7 +344,7 @@ it("switches Severity type without refetching and plots the observed breakdown i
   expect(card.querySelectorAll(".MuiLineChart-line")).toHaveLength(3);
   expect(card.querySelectorAll(".MuiAreaElement-root")).toHaveLength(0);
   select("Severity Type", "Stacked Delta");
-  expect(card.querySelectorAll(".MuiBarChart-element")).toHaveLength(3);
+  expect(card.querySelectorAll(".MuiBarChart-element")).toHaveLength(4);
   const low = within(card).getByRole("row", { name: "Low" });
   expect(within(low).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["5", "5", "5", "—"]);
   expect(trendCalls()).toHaveLength(1);

@@ -134,20 +134,42 @@ func (v *SeverityDelta) record(severity string) {
 	}
 }
 
+// DirectionalDelta keeps confirmed directions separate from first observations.
+// A reclassification has two severity legs but is not a membership change.
+// Missing direction in a retained record is unknown, never an observed zero.
+type DirectionalDelta struct {
+	Added        SeverityDelta `json:"added"`
+	Removed      SeverityDelta `json:"removed"`
+	FirstSeen    SeverityDelta `json:"firstSeen"`
+	Reclassified int           `json:"reclassified"`
+}
+
+func (v SeverityDelta) plus(w SeverityDelta) SeverityDelta {
+	return SeverityDelta{High: v.High + w.High, Medium: v.Medium + w.Medium, Low: v.Low + w.Low}
+}
+
+func mergeDirectionalDelta(a, b *DirectionalDelta) *DirectionalDelta {
+	if a == nil || b == nil {
+		return nil
+	}
+	return &DirectionalDelta{Added: a.Added.plus(b.Added), Removed: a.Removed.plus(b.Removed), FirstSeen: a.FirstSeen.plus(b.FirstSeen), Reclassified: a.Reclassified + b.Reclassified}
+}
+
 type TrendPoint struct {
-	SeverityDelta    *SeverityDelta `json:"severityDelta,omitempty"`
-	CarriedForward   bool           `json:"carriedForward,omitempty"`
-	Freshness        string         `json:"freshness,omitempty"`
-	SourceAgeSeconds *int64         `json:"sourceAgeSeconds"`
-	FirstSeen        int            `json:"firstSeen,omitempty"` // preserves discoveries when active counts are unavailable
-	ConfirmedChanges int            `json:"confirmedChanges"`
-	At               time.Time      `json:"at"`
-	Counts           *TrendCounts   `json:"counts"`
-	SampleAt         time.Time      `json:"sampleAt"`
-	SourceAt         time.Time      `json:"sourceAt"`
-	Reason           string         `json:"reason,omitempty"`
-	Coverage         string         `json:"coverage"`
-	ChangesCoverage  string         `json:"changesCoverage"`
+	DirectionalDelta *DirectionalDelta `json:"directionalDelta,omitempty"`
+	SeverityDelta    *SeverityDelta    `json:"severityDelta,omitempty"`
+	CarriedForward   bool              `json:"carriedForward,omitempty"`
+	Freshness        string            `json:"freshness,omitempty"`
+	SourceAgeSeconds *int64            `json:"sourceAgeSeconds"`
+	FirstSeen        int               `json:"firstSeen,omitempty"` // preserves discoveries when active counts are unavailable
+	ConfirmedChanges int               `json:"confirmedChanges"`
+	At               time.Time         `json:"at"`
+	Counts           *TrendCounts      `json:"counts"`
+	SampleAt         time.Time         `json:"sampleAt"`
+	SourceAt         time.Time         `json:"sourceAt"`
+	Reason           string            `json:"reason,omitempty"`
+	Coverage         string            `json:"coverage"`
+	ChangesCoverage  string            `json:"changesCoverage"`
 }
 type TrendGroup struct {
 	Kind  string `json:"kind"`
@@ -315,7 +337,7 @@ func reduceTrendGroups(old, next TrendBatch) (TrendBatch, TrendHour) {
 					label = n[0]
 				}
 			}
-			g = &TrendGroup{Kind: kind, Key: key, Label: label, TrendPoint: TrendPoint{At: next.At.UTC().Truncate(time.Hour), Counts: &TrendCounts{}}}
+			g = &TrendGroup{Kind: kind, Key: key, Label: label, TrendPoint: TrendPoint{At: next.At.UTC().Truncate(time.Hour), Counts: &TrendCounts{}, DirectionalDelta: &DirectionalDelta{}}}
 			groups[k] = g
 		}
 		return g
@@ -462,6 +484,9 @@ func reduceTrendGroups(old, next TrendBatch) (TrendBatch, TrendHour) {
 			// Membership is not a health event, but the old node is still observed.
 			if found && before.Node != "" && before.Node != s.Node && d.Complete {
 				g := get("nodes", before.Node)
+				if changed {
+					g.DirectionalDelta.Removed.record(before.Severity)
+				}
 				mark(g)
 				observed[g] = true
 				g.SourceAt = d.SourceAt
@@ -493,12 +518,18 @@ func reduceTrendGroups(old, next TrendBatch) (TrendBatch, TrendHour) {
 				}
 				if firstSeen {
 					g.Counts.FirstSeen++
+					g.DirectionalDelta.FirstSeen.record(s.Severity)
 					if g == all {
 						g.SeverityDelta.record(s.Severity)
 					}
 					changesObserved[g] = true
 				}
 				if changed {
+					g.DirectionalDelta.Added.record(s.Severity)
+					if found && (g.Kind != "nodes" || before.Node == s.Node) {
+						g.DirectionalDelta.Removed.record(before.Severity)
+						g.DirectionalDelta.Reclassified++
+					}
 					add(g, s, true)
 				}
 			}
@@ -529,6 +560,7 @@ func reduceTrendGroups(old, next TrendBatch) (TrendBatch, TrendHour) {
 					observed[g] = true
 				}
 				if identityComparable(s) && fresh {
+					g.DirectionalDelta.Removed.record(s.Severity)
 					add(g, s, true)
 				}
 			}

@@ -31,17 +31,11 @@ cached projections, with a separate opt-in local-history view:
 kview remembers the last selected dashboard tab locally. On first opening a live tab,
 kview loads only that tab's endpoint. Returning to a recently loaded tab reuses
 its short-lived local cache; background refresh applies only to the active tab.
-A load failure is shown inside that tab with a **Retry** action and does not
-remove the other tab's cached projection. Switching tabs does not reset signal
-filters, sorting, search, or pagination.
+Signals and Dataplane show waiting and retry status at the upper right while
+keeping usable results visible. History shows shared loading status beside
+Period and Detail; changing one chart's filter shows progress on that chart.
+Switching tabs does not reset signal filters, sorting, search, or pagination.
 
-The **Dataplane** tab includes a compact **Explain** action. Its first opening
-reuses the visibility and coverage facts already loaded by the tab, then lazily
-adds exact-context runtime evidence for profile, observers, scheduler pressure,
-and namespace sweep state. It does not reload the dashboard projection. Dashboard
-visibility and aggregate coverage retain their own vocabulary: cached row
-projections, resource-total scope, list-only namespaces, and current enrichment
-session evidence are not flattened into resource-list freshness semantics.
 Dashboard saved views remain part of **Signals** because they store signal-view
 state rather than dataplane statistics. Applying one opens Signals before its
 request is issued.
@@ -92,8 +86,8 @@ and saved operator profiles; they do not enable history collection or consent.
 - Severity **Type** defaults to **Stacked Histogram**: the three active areas show
   High, Medium and Low, with their total at the upper boundary. **Line Histogram**
   plots the same three counts as separate lines. **Stacked Delta** shows bars by
-  observed severity, including first-seen signals. Older observations without a
-  severity breakdown are gaps; History never estimates it from active totals.
+  observed severity. A signal moving from Medium to High contributes one removal
+  below zero for Medium and one addition above zero for High.
 - Signal types, Nodes and Namespaces each have independent **Type** and **Filter**
   controls. **Histogram** (default) plots active High + Medium + Low as a line per
   series. **Stacked Delta** plots observed changes as stacked bars. Changing type
@@ -107,8 +101,15 @@ and saved operator profiles; they do not enable history collection or consent.
   there is no snapshot to compare. For example, finding five signals on that
   first observation adds five first seen, not five changes.
   Bars show the interval when kview observed the signals, not when they began.
-  Outside Severity, the tooltip breaks out first-seen counts where recorded; older hours keep
-  their recorded changes. Top 10 delta includes only positive scores. Policy, membership and coverage
+  On all four charts, additions stack above zero and removals below. They do not
+  cancel: five additions and three removals show both +5 and −3. Lighter segments
+  above zero are first-seen discoveries, not confirmed additions. Outside Severity,
+  a severity change counts once as **reclassified**, not as an arrival and departure. Hover or use the arrow keys to inspect an interval. A partial
+  subtotal covers only the available evidence; older counts with no recorded direction appear as **undirected**.
+  Each interval uses one column. Outlined segments count undirected and reclassified
+  activity, not an increase. Tooltips use `+N` for additions, `−N` for removals and `|N|` for unsigned changes.
+  Top 10 and legend statistics retain the original unsigned activity measure.
+  Top 10 delta includes only positive scores. Policy, membership and coverage
   changes are not incidents. A gap does not prove resolution, and an empty ranking
   does not prove there was no activity.
 - **Custom** combines retained series from the selected period with current cached
@@ -161,8 +162,8 @@ and saved operator profiles; they do not enable history collection or consent.
   Baseline observations are not incidents.
 - Each chart's legend shows **Min**, **Avg**, **Max**, and **Last** for its
   displayed intervals. Unknown values are excluded from Min/Avg/Max; observed
-  zeros are included. Last is the final displayed interval, with **—** for
-  unknown rather than an earlier known value. Severity statistics describe each
+  zeros are included. Last is the latest known value for that series in the displayed
+  period, or **—** if none is known. Gaps remain gaps on the plot. Severity statistics describe each
   layer, not cumulative stack heights. Hover or keyboard-focus a legend row to
   emphasize its series, including coincident lines, without changing the data.
   Activate the series label to open its actions. **View current signals** opens

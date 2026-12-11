@@ -202,7 +202,7 @@ func runTrendWindow(ctx context.Context, h *bolt.Bucket, epoch string, q TrendQu
 			id := queryID{chart.kind, k}
 
 			// Exact capacity, plus pointed-to counts/age, allocator slack and selection state.
-			bytesPerPoint := 320
+			bytesPerPoint := 408 // includes the optional retained directional counters
 			if chart.kind == "severity" {
 				bytesPerPoint += 32
 			}

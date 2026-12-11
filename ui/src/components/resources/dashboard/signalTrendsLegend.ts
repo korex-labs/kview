@@ -8,7 +8,7 @@ export function trendLegendStats(line: ChartLine) {
     min: known.length ? Math.min(...known) : null,
     avg: known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null,
     max: known.length ? Math.max(...known) : null,
-    last: values[values.length - 1] ?? null,
+    last: known[known.length - 1] ?? null,
   };
 }
 

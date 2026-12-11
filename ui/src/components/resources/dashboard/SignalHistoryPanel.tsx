@@ -1,3 +1,5 @@
+import { createPortal } from "react-dom";
+import { DashboardLoadingStatus, DashboardToolbar } from "./DashboardToolbar";
 import DenseSelectField from "../../shared/DenseSelectField";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Autocomplete, Box, Button, Checkbox, Chip, MenuItem, Paper, TextField, Typography } from "@mui/material";
@@ -32,6 +34,7 @@ function SignalHistoryScope({ onNavigate, token, context, favouriteNamespaces = 
   const [localPreferences, setLocalPreferences] = useState(normalizeHistoryPreferences);
   const preferences = settings?.history ?? localPreferences;
   const { retention, reload } = useHistoryRetention(token, context);
+  const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
   const canRead = typeof retention === "number";
   const cap = retention === 90 ? 90 : 30;
   const days = Math.min(preferences.days, cap);
@@ -132,7 +135,7 @@ function SignalHistoryScope({ onNavigate, token, context, favouriteNamespaces = 
   };
   return <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
     {retention === "disabled" ? <Alert severity="info">Signal history is off for this context. Turn on Record signal history in Settings → Dataplane → History to see graphs.</Alert> : <>
-    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, alignItems: "center", pt: 0.75 }}>
+    <DashboardToolbar tab="History" headerRef={setToolbar}>
       <DenseSelectField label="Period" value={days} onChange={e => {
         const nextDays = Number(e.target.value);
         setCappedHours(undefined);
@@ -145,8 +148,9 @@ function SignalHistoryScope({ onNavigate, token, context, favouriteNamespaces = 
       }}>
         {historyPeriod(days).hours.map(h => <MenuItem key={h} value={h}>{h < 1 ? `${h * 60} minutes` : h === 1 ? "Hourly" : h === 24 ? "Daily" : h < 24 ? `${h} hours` : `${h / 24} days`}</MenuItem>)}
       </DenseSelectField>
-      <InfoHint title="Signal counts are last observed values, not live readings. Partial values are subtotals; gaps mean no data, not zero. The 15- and 30-minute views use retained quarters only; hourly values never fill missing quarters. Stacked Delta combines changes between observations with signals first seen without a comparison. Older observations without a severity breakdown leave gaps in Severity delta. Top 10 ranks the chosen measure. Bars show when they were observed, not when they began." />
-    </Box>
+      <InfoHint title="Signal counts are last observed values, not live readings. Partial values are subtotals; gaps mean no data, not zero. The 15- and 30-minute views use retained quarters only; hourly values never fill missing quarters. Stacked Delta shows additions above zero and removals below. Lighter segments show first-seen discoveries. Outlined bars count older undirected changes and group reclassifications, not additions. Top 10 ranks the chosen measure. Bars show when they were observed, not when they began." />
+      {token && context && retention === "pending" && <DashboardLoadingStatus tab="History">Checking history settings…</DashboardLoadingStatus>}
+    </DashboardToolbar>
     {nodesMode !== scoped.nodesMode && <Typography variant="caption">Saved Nodes Tag filter is unavailable; showing Top 10. Your saved selection is preserved.</Typography>}
     {nodesMode === "tag" && <Typography variant="caption">Node tags use direct assignments and name rules for cached nodes in this context, not historical tags or node metadata.</Typography>}
     {namespacesMode !== namespaceMode && <Typography variant="caption">Saved {modeLabels[namespaceMode]} filter is unavailable; showing Top 10. Your saved selection is preserved.</Typography>}
@@ -155,11 +159,11 @@ function SignalHistoryScope({ onNavigate, token, context, favouriteNamespaces = 
     {inventoryError && <Alert severity="warning" action={<Button onClick={() => setChoicesRetry(v => v + 1)}>Retry choices</Button>}>Cached history choices unavailable: {inventoryError}</Alert>}
     {(inventory.truncated || catalogTruncated || options.truncated || nodeOptions.length > 4096 || namespaceOptions.length > 4096 || mergeHistoryOptions(options.rules, inventory.rules).length > 4096) && <Alert severity="warning">History choices reached the bounded catalog limit (4096 per group). Selected identities remain available.</Alert>}
     {overLimit && <Alert severity="warning">This {selectedNodes.length > 20 ? "node" : "namespace"} selection exceeds the API limit of 20. Choose fewer tags or use Custom to choose a smaller set; no series were silently omitted.</Alert>}
-    {!token || !context ? <Alert severity="info">Sign in and select an active context to read history.</Alert> : canRead && <TrendRequest scoped={scoped} onNavigate={onNavigate} ruleLabels={ruleLabels} query={query} token={token} samplesPerBucket={samplesPerBucket} controls={groupControls} blocked={overLimit} onEvidence={evidence} onCatalogTruncated={setCatalogTruncated} />}
+    {!token || !context ? <Alert severity="info">Sign in and select an active context to read history.</Alert> : canRead && <TrendRequest toolbar={toolbar} scoped={scoped} onNavigate={onNavigate} ruleLabels={ruleLabels} query={query} token={token} samplesPerBucket={samplesPerBucket} controls={groupControls} blocked={overLimit} onEvidence={evidence} onCatalogTruncated={setCatalogTruncated} />}
     </>}
   </Box>;
 }
-function TrendRequest({ scoped, onNavigate, ruleLabels, query, token, samplesPerBucket, controls, blocked, onEvidence, onCatalogTruncated }: { onNavigate?: HistoryNavigate; ruleLabels: ReadonlyMap<string, string>; query: TrendQuery; token: string; samplesPerBucket: number; scoped: HistoryContextPreferences; controls: Record<Group | "severity", React.ReactNode>; blocked: boolean; onEvidence: (data: SignalTrends) => void; onCatalogTruncated: (value: boolean) => void }) {
+function TrendRequest({ toolbar, scoped, onNavigate, ruleLabels, query, token, samplesPerBucket, controls, blocked, onEvidence, onCatalogTruncated }: { toolbar: HTMLElement | null; onNavigate?: HistoryNavigate; ruleLabels: ReadonlyMap<string, string>; query: TrendQuery; token: string; samplesPerBucket: number; scoped: HistoryContextPreferences; controls: Record<Group | "severity", React.ReactNode>; blocked: boolean; onEvidence: (data: SignalTrends) => void; onCatalogTruncated: (value: boolean) => void }) {
   // One atomic endpoint snapshot, with structural sharing for unchanged plots.
   const [snapshot, setSnapshot] = useState<TrendSnapshot | null>(null);
   const accepted = useRef<TrendSnapshot | null>(null);
@@ -251,7 +255,7 @@ function TrendRequest({ scoped, onNavigate, ruleLabels, query, token, samplesPer
   const graph = (group: Group | "severity", title: string) => <HistoryGraph onNavigate={onNavigate} emptyText={group !== "severity" && snapshot?.query[`${group}Mode`] === "topChanges10" ? changesEmptyText : undefined} type={scoped[`${group}Type`]} title={title} group={group} series={data?.[group] || emptySeries} mode={group === "severity" ? "custom" : (snapshot?.query || query)[`${group}Mode`]} ruleLabels={group === "rules" ? ruleLabels : undefined} from={data?.from || query.from} to={data?.to || query.to} hours={samplesPerBucket} />;
   return <>
     {!affected.length && warning}
-    {!data && !error && !blocked && <Typography role="status">Loading signal trends…</Typography>}
+    {toolbar && !data && !error && !blocked && createPortal(<DashboardLoadingStatus tab="History">Loading signal trends…</DashboardLoadingStatus>, toolbar)}
     <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "repeat(2, minmax(0, 1fr))" }, gap: 1 }}>
       {card("Severity", controls.severity, graph("severity", "Severity"))}
       {card("Signal types", controls.rules, graph("rules", "Signal types"), "rules")}

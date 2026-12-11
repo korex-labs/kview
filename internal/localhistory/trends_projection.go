@@ -22,6 +22,9 @@ func projectTrendPoint(at, asOf time.Time, previous, point TrendPoint, present b
 		}
 		if point.ChangesCoverage == "unknown" && point.ConfirmedChanges+point.FirstSeen == 0 {
 			point.SeverityDelta = nil
+			if point.DirectionalDelta != nil && *point.DirectionalDelta == (DirectionalDelta{}) {
+				point.DirectionalDelta = nil
+			}
 		}
 		decorateTrendPoint(&point, end)
 		return point
@@ -35,6 +38,7 @@ func projectTrendPoint(at, asOf time.Time, previous, point TrendPoint, present b
 	counts.FirstSeen = 0
 	p.FirstSeen = 0
 	p.SeverityDelta = nil
+	p.DirectionalDelta = nil
 	p.Counts = &counts
 	p.At = at
 	p.ConfirmedChanges = 0

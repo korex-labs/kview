@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
+import { DashboardToolbar, DashboardLoadingStatus } from "./DashboardToolbar";
 import DashboardDataplaneTab from "./DashboardDataplaneTab";
 import { readyDashboardResponse } from "./dashboardResponse.testFixtures";
 import { dataplaneObservations } from "./dataplaneObservations";
@@ -18,8 +19,8 @@ it.each([false,true])("preserves producer-specific copy with optional metrics %s
   item.coverage.hasActiveEnrichmentSession = true;
   item.resources.aggregateDegradation = 'partial';
   render(<div id="dashboard-panel-dataplane" role="tabpanel" aria-labelledby="dashboard-tab-dataplane">
-    <div role="status" aria-label="Dataplane loading status" />
-    <DashboardDataplaneTab observations={observations} item={item} metricsUsable={metricsUsable} refreshSec={30} token="fixture" activeContext="fixture" />
+    <DashboardToolbar tab="Dataplane"><DashboardLoadingStatus tab="Dataplane">Requesting dataplane statistics…</DashboardLoadingStatus></DashboardToolbar>
+    <DashboardDataplaneTab observations={observations} item={item} metricsUsable={metricsUsable} refreshSec={30} />
   </div>);
   const root = screen.getByRole('tabpanel');
   const held = new Set(['Known Resources','Pods','CPU','Coverage','Enrichment targets','Enrichment','Degradation','Nodes sampled','Showing last observed values where the latest snapshot has no data.']);
@@ -41,7 +42,7 @@ it('attributes a positive gauge segment on the element that carries the tooltip,
   const item = readyDashboardResponse().item!;
   Object.assign(item.dataplane.requests, { total: 3, freshHits: 3 });
   render(<div id="dashboard-panel-dataplane" role="tabpanel" aria-labelledby="dashboard-tab-dataplane">
-    <DashboardDataplaneTab observations={dataplaneObservations(item)} item={item} metricsUsable={false} refreshSec={30} token="fixture" activeContext="fixture" />
+    <DashboardDataplaneTab observations={dataplaneObservations(item)} item={item} metricsUsable={false} refreshSec={30} />
   </div>);
   const row = screen.getByText('Traffic Mix').parentElement!.parentElement!.parentElement!.previousElementSibling!;
   const segment = row.querySelector(':scope > div:nth-child(2) > div:only-child > div[aria-label]:only-child')!;

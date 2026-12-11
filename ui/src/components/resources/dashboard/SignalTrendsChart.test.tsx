@@ -392,7 +392,7 @@ it("does not turn a missing severity layer into a complete stack or visible zero
   expect(tooltip.textContent).not.toMatch(/0 signals|Total/);
 });
 function changes(values: Array<number | null>, key: string): ChartLine {
-  return { ...line(values, key), metric: "changes", points: points(values).map((point, i) => ({ ...point, confirmedChanges: values[i] ?? undefined, changesCoverage: values[i] === null ? "unknown" : "complete" })) };
+  return { ...line(values, key), metric: "changes", points: points(values).map((point, i) => ({ ...point, confirmedChanges: values[i] ?? undefined, directionalDelta: values[i] === null ? undefined : { added: { high: values[i]!, medium: 0, low: 0 }, removed: { high: 0, medium: 0, low: 0 }, firstSeen: { high: 0, medium: 0, low: 0 }, reclassified: 0 }, changesCoverage: values[i] === null ? "unknown" : "complete" })) };
 }
 it("stacks discrete change bars and exposes only positive rows through native keyboard and pointer tooltips", async () => {
   const lines = [changes([2, 0, null, 1], "alpha"), changes([3, 4, null, 0], "beta"), changes([0, 0, null, 0], "zero")];
@@ -410,35 +410,135 @@ it("stacks discrete change bars and exposes only positive rows through native ke
   const chart = container.querySelector('[tabindex="0"]')!;
   fireEvent.focus(chart); fireEvent.keyDown(chart, { key: "ArrowRight" });
   let tooltip = await screen.findByRole("tooltip");
-  expect(within(tooltip).getByText("2 changes")).toBeTruthy();
-  expect(within(tooltip).getByText("3 changes")).toBeTruthy();
+  expect(within(tooltip).getByText("+2")).toBeTruthy();
+  expect(within(tooltip).getByText("+3")).toBeTruthy();
   fireEvent.keyDown(chart, { key: "ArrowRight" });
   tooltip = await screen.findByRole("tooltip");
-  expect(within(tooltip).getByText("4 changes")).toBeTruthy();
+  expect(within(tooltip).getByText("+4")).toBeTruthy();
   expect(tooltip.textContent).not.toMatch(/Series alpha|Series zero|0 changes|No data/);
   fireEvent.keyDown(chart, { key: "End" });
-  expect((await screen.findByRole("tooltip")).textContent).toContain("1 change");
+  expect((await screen.findByRole("tooltip")).textContent).toContain("+1");
   const surface = container.querySelector(".MuiChartsSurface-root")!;
   fireEvent.pointerEnter(surface, { pointerType: "mouse", clientX: 100, clientY: 70 });
   fireEvent.pointerMove(surface, { pointerType: "mouse", clientX: 100, clientY: 70 });
   tooltip = await screen.findByRole("tooltip");
-  expect(within(tooltip).getByText("2 changes")).toBeTruthy();
-  expect(within(tooltip).getByText("3 changes")).toBeTruthy();
+  expect(within(tooltip).getByText("+2")).toBeTruthy();
+  expect(within(tooltip).getByText("+3")).toBeTruthy();
   fireEvent.pointerLeave(surface, { pointerType: "mouse", relatedTarget: document.body });
   await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
   fireEvent.keyDown(chart, { key: "Home" });
-  expect((await screen.findByRole("tooltip")).textContent).toContain("2 changes");
+  expect((await screen.findByRole("tooltip")).textContent).toContain("+2");
+});
+it.each(["severity", "rules", "nodes", "namespaces"] as const)("keeps both signed legs and one keyboard tooltip row for %s", async group => {
+  const data = changes([8, 2, 4], "example");
+  if (group === "severity") data.metric = "deltaHigh";
+  const d = data.points[0].directionalDelta!;
+  d.added.high = 5; d.removed.high = 3;
+  const move = data.points[1].directionalDelta!;
+  move.added.high = 1; move.removed.medium = 1; move.reclassified = 1;
+  delete data.points[2].directionalDelta;
+  data.points[2].severityDelta = { high: 4, medium: 0, low: 0 };
+  const { container } = render(<SignalTrendsChart group={group} title="Changes" kind="stacked-bar" preserveZero lines={[data]} from={from} to="2026-01-01T03:00:00Z" hours={1} />);
+  const bars = [...container.querySelectorAll(".MuiBarChart-element")];
+  const [positive, negative] = bars.filter(b => b.getAttribute("x") === bars[0].getAttribute("x"));
+  const num = (el: Element, attr: string) => Number(el.getAttribute(attr));
+  expect(num(negative, "y")).toBeCloseTo(num(positive, "y") + num(positive, "height"));
+  // SVG bar edges are rounded to whole pixels.
+  expect(Math.abs(num(positive, "height") - num(negative, "height") * 5 / 3)).toBeLessThanOrEqual(1);
+  expect(bars).toHaveLength(4);
+  for (const bar of bars) expect(num(bar, "height")).toBeGreaterThan(0);
+  const chart = container.querySelector('[tabindex="0"]')!;
+  fireEvent.focus(chart); fireEvent.keyDown(chart, { key: "ArrowRight" });
+  const tooltip = await screen.findByRole("tooltip");
+  expect(within(tooltip).getAllByRole("row")).toHaveLength(1);
+  expect(tooltip.textContent).toContain("+5 / −3");
+  fireEvent.keyDown(chart, { key: "ArrowRight" });
+  expect(tooltip.textContent).toContain(group === "severity" ? "+1" : "1 reclassified");
+  fireEvent.keyDown(chart, { key: "ArrowRight" });
+  expect(tooltip.textContent).toContain("|4|");
+});
+it("separates known legacy discoveries from undirected activity without assigning a sign", () => {
+  const data = changes([4, null], "legacy");
+  delete data.points[0].directionalDelta;
+  data.points[0].firstSeen = 2;
+  data.points[0].counts = null;
+  const { container } = render(<SignalTrendsChart title="Changes" kind="stacked-bar" lines={[data]} from={from} to={fixtureQuery.to} hours={2} />);
+  const bars = [...container.querySelectorAll<SVGRectElement>(".MuiBarChart-element")];
+  expect(bars).toHaveLength(2);
+  const [discovery, neutral] = bars;
+  expect(neutral.getAttribute("x")).toBe(discovery.getAttribute("x"));
+  expect(neutral.getAttribute("width")).toBe(discovery.getAttribute("width"));
+  expect(Math.abs(Number(neutral.getAttribute("height")) - 2 * Number(discovery.getAttribute("height")))).toBeLessThanOrEqual(1);
+  expect(neutral.style.stroke).toBeTruthy();
+  expect(screen.getByText("Outlined: undirected or reclassified (count)")).toBeTruthy();
+  const chart = container.querySelector('[tabindex="0"]')!;
+  fireEvent.focus(chart); fireEvent.keyDown(chart, { key: "ArrowRight" });
+  expect(screen.getByRole("tooltip").textContent).toContain("2 first seen / |4|");
+});
+it.each(["undirected", "reclassified"] as const)("paints an outlined bar when the entire period is %s only", channel => {
+  const data = changes([1, 0, null], "only");
+  if (channel === "undirected") data.points.forEach(point => { delete point.directionalDelta; });
+  else {
+    const delta = data.points[0].directionalDelta!;
+    delta.removed.medium = 1;
+    delta.reclassified = 1;
+  }
+  const { container } = render(<SignalTrendsChart title="Changes" kind="stacked-bar" lines={[data]} from={from} to={fixtureQuery.to} hours={1} />);
+  const bars = container.querySelectorAll<SVGRectElement>(".MuiBarChart-element");
+  expect(bars).toHaveLength(1);
+  expect(Number(bars[0].getAttribute("width"))).toBeGreaterThan(0);
+  expect(Number(bars[0].getAttribute("height"))).toBeGreaterThan(0);
+  expect(bars[0].style.stroke).toBeTruthy();
+  const chart = container.querySelector('[tabindex="0"]')!;
+  fireEvent.focus(chart); fireEvent.keyDown(chart, { key: "ArrowRight" });
+  const tooltip = screen.getByRole("tooltip");
+  expect(tooltip.textContent).toContain(channel === "undirected" ? "|1|" : "1 reclassified");
+  expect(tooltip.textContent).not.toMatch(/added|removed/);
+});
+it("plots retained unsigned evidence even when the producer has no active subtotal", () => {
+  const fixture = wireFixtures.find(f => f.name === "persisted-null-active-confirmed")!;
+  const data = parseSignalTrends(fixture.response, fixture.query as TrendQuery);
+  const lines = trendLines(data.nodes, "topChanges10", "changes");
+  expect(lines[0].points[0]).toMatchObject({ counts: null, confirmedChanges: 1 });
+  expect(lines[0].points[0].directionalDelta).toBeUndefined();
+  const { container } = render(<SignalTrendsChart title="Nodes" kind="stacked-bar" lines={lines} from={fixture.query.from} to={fixture.query.to} hours={1} />);
+  const bars = container.querySelectorAll<SVGRectElement>(".MuiBarChart-element");
+  expect(bars).toHaveLength(1);
+  expect(Number(bars[0].getAttribute("height"))).toBeGreaterThan(0);
+  expect(bars[0].style.stroke).toBeTruthy();
+});
+it("paints the producer's signed replacement inside a narrow dense plot", () => {
+  width = 240;
+  const fixture = wireFixtures.find(f => f.name === "directional-replacement")!;
+  const parsed = parseSignalTrends(fixture.response, fixture.query as TrendQuery);
+  const [line] = trendLines(parsed.nodes, "topChanges10", "changes");
+  const signed = line.points[0];
+  // Surround the unmodified producer observation with gaps on a 168-hour axis.
+  const start = Date.parse(signed.at) - 84 * trendHour;
+  line.points = Array.from({ length: 168 }, (_, i) => i === 84 ? signed : { at: new Date(start + i * trendHour).toISOString(), sampleAt: "0001-01-01T00:00:00Z", sourceAt: "0001-01-01T00:00:00Z", counts: null });
+  const { container } = render(<SignalTrendsChart title="Nodes" kind="stacked-bar" lines={[line]} from={line.points[0].at} to={new Date(start + 168 * trendHour).toISOString()} hours={1} />);
+  const bars = [...container.querySelectorAll<SVGRectElement>(".MuiBarChart-element")];
+  expect(bars).toHaveLength(3);
+  for (const bar of bars) {
+    const n = (attr: string) => Number(bar.getAttribute(attr));
+    expect(n("width")).toBeGreaterThan(0); expect(n("height")).toBeGreaterThan(0);
+    expect(n("x")).toBeGreaterThan(44); expect(n("x") + n("width")).toBeLessThan(width - 16);
+    expect(n("y")).toBeGreaterThanOrEqual(12); expect(n("y") + n("height")).toBeLessThan(240);
+    expect(bar.getAttribute("fill")).toMatch(/^#/);
+    expect(Number(bar.style.opacity)).toBeGreaterThan(0);
+  }
 });
 it("shows separate first-seen and change subtotals in a coarse bar's keyboard tooltip", async () => {
   const data = changes([0, 2, null, 0], "sparse");
   data.points[0].firstSeen = 3;
+  data.points[0].directionalDelta!.firstSeen.low = 3;
   data.points[0].counts = null;
   data.points[1].counts = null;
   const { container } = render(<SignalTrendsChart title="Changes" kind="stacked-bar" lines={[data]} from={from} to="2026-01-01T04:00:00Z" hours={4} />);
   expect(within(screen.getByLabelText("Changes legend")).getAllByText("5")).toHaveLength(4);
   const chart = container.querySelector('[tabindex="0"]')!;
   fireEvent.focus(chart); fireEvent.keyDown(chart, { key: "ArrowRight" });
-  expect((await screen.findByRole("tooltip")).textContent).toContain("2 changes + 3 first seen");
+  expect((await screen.findByRole("tooltip")).textContent).toContain("+2 / 3 first seen");
 });
 it("sums confirmed changes in coarse bars independently of active counts and unknown remainder", () => {
   const data = changes([2, null, 3, null], "known");
@@ -447,7 +547,7 @@ it("sums confirmed changes in coarse bars independently of active counts and unk
   expect(container.querySelectorAll(".MuiBarChart-element")).toHaveLength(1);
   const chart = container.querySelector('[tabindex="0"]')!;
   fireEvent.focus(chart); fireEvent.keyDown(chart, { key: "ArrowRight" });
-  expect(within(screen.getByRole("tooltip")).getByText("5 changes")).toBeTruthy();
+  expect(within(screen.getByRole("tooltip")).getByText("+5")).toBeTruthy();
   expect(screen.getByRole("tooltip").textContent).not.toMatch(/Total|Partial|0 changes/);
 });
 it.each([{ lines: [] }, { lines: [changes([0, 0], "zero")] }, { lines: [changes([null, null], "unknown")] }])("uses honest no-recorded-changes state without padding", ({ lines }) => {
@@ -461,9 +561,9 @@ it.each([{ lines: [] }, { lines: [changes([0, 0], "zero")] }, { lines: [changes(
 function legendCells(label: string) {
   return within(screen.getByRole("row", { name: label })).getAllByRole("cell").map(cell => cell.textContent);
 }
-it("shows displayed-bucket statistics with true final unknown and known zero", () => {
+it("shows displayed-bucket statistics with the latest known value across trailing gaps", () => {
   const { container } = render(<SignalTrendsChart title="Stats" preserveZero lines={[line([0, 2, null, null]), line([0, 0, 0, 0], "zero"), line([null, null, null, null], "unknown")]} from={from} to="2026-01-01T04:00:00Z" hours={2} />);
-  expect(legendCells("Series alpha")).toEqual(["2", "2", "2", "—"]);
+  expect(legendCells("Series alpha")).toEqual(["2", "2", "2", "2"]);
   expect(legendCells("Series zero")).toEqual(["0", "0", "0", "0"]);
   expect(legendCells("Series unknown")).toEqual(["—", "—", "—", "—"]);
   expect(within(screen.getByRole("table", { name: "Stats legend" })).getAllByRole("columnheader").map(cell => cell.textContent)).toEqual(["Series", "Min", "Avg", "Max", "Last"]);
@@ -581,8 +681,12 @@ it.each(["stacked-area", "stacked-bar"] as const)("fades %s peers without changi
   const elements = [...container.querySelectorAll(kind === "stacked-bar" ? ".MuiBarChart-element" : ".MuiLineChart-area")];
   const geometry = elements.map(el => ["d", "x", "y", "height", "width"].map(attr => el.getAttribute(attr)));
   act(() => screen.getByRole("row", { name: "Series alpha" }).focus());
-  expect(elements.some(el => el.getAttribute("data-highlighted") === "true")).toBe(true);
-  expect(elements.some(el => el.getAttribute("data-faded") === "true")).toBe(true);
+  if (kind === "stacked-bar") {
+    expect(elements.map(el => (el as SVGElement).style.opacity)).toEqual(["1", "1", "0.15", "0.15"]);
+  } else {
+    expect(elements.some(el => el.getAttribute("data-highlighted") === "true")).toBe(true);
+    expect(elements.some(el => el.getAttribute("data-faded") === "true")).toBe(true);
+  }
   expect(elements.map(el => ["d", "x", "y", "height", "width"].map(attr => el.getAttribute(attr)))).toEqual(geometry);
 });
 it("keeps chart-local IDs, colors and paths stable through reorder and peer removal", () => {

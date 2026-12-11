@@ -1,12 +1,14 @@
 import React, { useEffect, useId, useMemo, useState } from "react";
 import { Box, Menu, MenuItem, Typography, useTheme } from "@mui/material";
 import { LineChart, type LineChartProps } from "@mui/x-charts/LineChart";
+import { ChartsReferenceLine } from "@mui/x-charts/ChartsReferenceLine";
 import { BarChart } from "@mui/x-charts/BarChart";
 import { useChartRootRef, useChartsLayerContainerRef, useXScale, useYScale } from "@mui/x-charts/hooks";
 import { getChartPoint, useChartsContext, type LineChartPluginSignatures } from "@mui/x-charts/internals";
 import { formatTrendLegendValue, trendColorSlots, trendPalette, trendLegendStats } from "./signalTrendsLegend";
 import { deltaSeverity, isDeltaMetric, isZeroTrendLine, trendFirstSeen, trendValue, type ChartLine, type TrendPoint } from "./signalTrends";
 
+import { deltaBuckets, deltaTooltip } from "./signalDeltaBuckets";
 import { historyDestinations, type HistoryGroup, type HistoryNavigate } from "./historyDrilldown";
 
 function metricCoverage(point: TrendPoint, metric: ChartLine["metric"]) {
@@ -158,7 +160,7 @@ export default function SignalTrendsChart({ group, onNavigate, title, lines, fro
   const destination = selected && group && historyDestinations(group, selected.key);
   // The validated wire contract aligns all series to the same hourly window.
   const timestamps = useMemo(() => plotted[0]?.points.map(point => new Date(point.at)) || [], [plotted]);
-  const series = useMemo(() => plotted.map(line => ({
+  const series = useMemo(() => kind === "stacked-bar" ? [] : plotted.map(line => ({
     id: line.key, label: line.label, color: line.color,
     highlightScope: { highlight: "series" as const, fade: "global" as const },
     data: line.points.map((point, index) => {
@@ -166,18 +168,30 @@ export default function SignalTrendsChart({ group, onNavigate, title, lines, fro
       // A missing layer cannot be treated as zero in a severity total. Keep the
       // original evidence for the tooltip, but leave the entire stack gapped.
       if (kind === "stacked-area" && plotted.some(layer => trendValue(layer.points[index], layer.metric) === null)) return null;
-      return kind === "stacked-bar" && (value === null || value <= 0) ? null : value;
+      return value;
     }),
-    ...(kind !== "line" ? { stack: "signals", stackOrder: "none" as const, stackOffset: "none" as const } : {}),
-    valueFormatter: (value: number | null, context: { dataIndex: number }) => kind === "stacked-bar" && (value === null || value <= 0) ? null : observation(line.points[context.dataIndex], line.metric),
+    ...(kind === "stacked-area" ? { stack: "signals", stackOrder: "none" as const, stackOffset: "none" as const } : {}),
+    valueFormatter: (_value: number | null, context: { dataIndex: number }) => observation(line.points[context.dataIndex], line.metric),
   })), [plotted, kind]);
-  const hasObservations = series.some(line => line.data.some(value => value !== null));
+  const barSeries = useMemo(() => kind !== "stacked-bar" ? [] : visible.flatMap((line, i) => {
+    const buckets = deltaBuckets(line, hours);
+    const channels = ["added", "firstSeen", "removed", "undirected", "reclassified"] as const;
+    return channels.filter(channel => channel !== "undirected" && channel !== "reclassified" || buckets.some(b => b[channel] > 0)).map(channel => ({
+      id: `${i}:${channel}`, label: line.label, color: plotted[i].color,
+      stack: "signals", stackOrder: "none" as const, stackOffset: "diverging" as const,
+      data: buckets.map(b => (channel === "removed" ? -b.removed : b[channel]) || null),
+      // One axis-tooltip row per identity, including when only outlined segments are populated.
+      valueFormatter: (_value: number | null, { dataIndex }: { dataIndex: number }) => channel === "added" ? deltaTooltip(buckets[dataIndex]) : null,
+    }));
+  }), [visible, plotted, hours, kind]);
+  const hasMagnitude = barSeries.some(series => series.id.endsWith(":undirected") || series.id.endsWith(":reclassified"));
+  const hasObservations = (kind === "stacked-bar" ? barSeries : series).some(line => line.data.some(value => value !== null));
   const common: Pick<LineChartProps, "height" | "title" | "desc" | "yAxis" | "margin" | "grid" | "skipAnimation" | "hideLegend" | "sx"> = {
     height: 240,
     title: `${title} chart; UTC; unknown intervals are gaps`,
-    desc: kind === "stacked-bar" ? "Bars combine changes between observations and signals first seen without a comparison. Intervals show when signals were observed, not when they began. Missing evidence is not zero; bars may be known subtotals. Use arrow keys to explore intervals."
+    desc: kind === "stacked-bar" ? "Additions stack above zero and removals below. Lighter segments show first-seen discoveries. Outlined bars count undirected changes and reclassifications, not additions. Intervals show when signals were observed, not when they began. Missing evidence is not zero; bars may be known subtotals. Use arrow keys to explore intervals."
       : "Use arrow keys to explore observations. Diamonds indicate incomplete coverage; isolated observations are dots. Short muted marks indicate last-known values. Unknown intervals are gaps; incomplete stacks are known subtotals, not complete totals.",
-    yAxis: [{ min: 0, ...(!hasObservations ? { max: 1 } : {}), tickMinStep: 1, tickNumber: 4, width: 44, valueFormatter: (value: number) => Number.isInteger(value) ? value.toLocaleString() : "" }],
+    yAxis: [{ ...(kind === "stacked-bar" && hasObservations ? {} : { min: 0 }), ...(!hasObservations ? { max: 1 } : {}), tickMinStep: 1, tickNumber: 4, width: 44, valueFormatter: (value: number) => Number.isInteger(value) ? value.toLocaleString() : "" }],
     margin: { top: 12, right: 16, bottom: 8, left: 4 },
     grid: { horizontal: true }, skipAnimation: true, hideLegend: true,
     sx: { "& [data-faded=true]": { opacity: 0.15 }, "& .MuiChartsGrid-line": { stroke: theme.palette.divider, strokeDasharray: "3 4" }, "& .MuiChartsAxis-line, & .MuiChartsAxis-tick": { stroke: theme.palette.divider }, "& .MuiChartsAxis-tickLabel": { fill: theme.palette.text.secondary }, "&:focus-within": { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: 2, borderRadius: 1 } },
@@ -187,10 +201,18 @@ export default function SignalTrendsChart({ group, onNavigate, title, lines, fro
   return <Box sx={{ position: "relative", minWidth: 0, width: "100%" }}>
     {kind === "stacked-bar" && !hasObservations && emptyText ? <Box sx={{ height: 240, px: 2, display: "grid", placeItems: "center", textAlign: "center" }}>
       <Typography variant="body2" color="text.secondary">{emptyText}</Typography>
-    </Box> : kind === "stacked-bar" ? <BarChart {...common} highlightedItem={highlightedItem} onHighlightChange={setChartHighlight} series={series}
+    </Box> : kind === "stacked-bar" ? <BarChart {...common} series={barSeries} onHighlightChange={item => {
+      const line = item && visible[Number(String(item.seriesId).split(":")[0])];
+      setChartHighlight(line ? { seriesId: line.key } : null);
+    }}
       xAxis={[{ ...timeAxis, scaleType: "band", categoryGapRatio: 0.2, tickLabelInterval: (_value, index) => index % Math.max(1, Math.ceil(timestamps.length / 4)) === 0 }]}
-      axisHighlight={{ x: "band", y: "none" }} slotProps={{ tooltip }}
-    /> : <LineChart {...common} highlightedItem={highlightedItem} onHighlightChange={setChartHighlight}
+      axisHighlight={{ x: "band", y: "none" }} slotProps={{ tooltip, bar: ({ seriesId }) => {
+        const [index, channel] = String(seriesId).split(":");
+        const faded = highlightedKey !== null && visible[Number(index)].key !== highlightedKey;
+        const magnitude = channel === "undirected" || channel === "reclassified";
+        return { style: { ...(magnitude ? { stroke: plotted[Number(index)].color, strokeWidth: 1, fillOpacity: 0.2 } : {}), opacity: faded ? 0.15 : channel === "firstSeen" ? 0.5 : 1 } };
+      } }}
+    ><ChartsReferenceLine y={0} lineStyle={{ stroke: theme.palette.text.secondary }} /></BarChart> : <LineChart {...common} highlightedItem={highlightedItem} onHighlightChange={setChartHighlight}
       series={series.map(series => ({ ...series, area: kind === "stacked-area", curve: "linear", connectNulls: false, showMark: false }))}
       xAxis={[{ ...timeAxis, scaleType: "utc", min: new Date(from), max: new Date(to), tickNumber: 4 }]}
       axisHighlight={{ x: "line", y: "none" }}
@@ -203,13 +225,14 @@ export default function SignalTrendsChart({ group, onNavigate, title, lines, fro
         <use href={`#${chartId}-marks-${seriesToken(highlightedKey)}`} />
       </g>}
     </LineChart>}
+    {hasMagnitude && <Typography variant="caption" color="text.secondary">Outlined: undirected or reclassified (count)</Typography>}
     {kind !== "stacked-bar" && !lines.length && <Typography variant="caption">No selected retained series.</Typography>}
     {kind !== "stacked-bar" && hidden.length > 0 && <Typography variant="caption" color="text.secondary" title={`Hidden for this period: ${hidden.map(line => line.label).join(", ")}. All observed values of the plotted measure are zero with complete coverage; missing intervals remain unknown. Custom selections are unchanged.`}>{hidden.length} zero-only series hidden.</Typography>}
     {kind !== "stacked-bar" && plotted.length > 0 && !hasObservations && <Typography variant="caption" color="text.secondary">No observed samples in this period — unknown is not zero.</Typography>}
     <Box className="kview-native-scrollbar" sx={{ fontSize: "0.75rem", lineHeight: legendLineHeight, maxHeight: `calc(${(legendVisibleRows + 1) * legendLineHeight}em + ${theme.spacing((legendVisibleRows + 1) * 2 * legendCellPaddingY)})`, overflow: "auto", mt: 0.5 }}>
       <Box component="table" aria-label={`${title} legend`} sx={{ width: "100%", borderCollapse: "collapse", fontSize: "inherit", lineHeight: "inherit", fontVariantNumeric: "tabular-nums", "& th, & td": { px: 0.75, py: legendCellPaddingY, textAlign: "right", whiteSpace: "nowrap" }, "& th:first-of-type": { textAlign: "left" } }}>
         <Box component="thead" sx={{ position: "sticky", top: 0, bgcolor: "background.paper", zIndex: 1, color: "text.secondary" }}>
-          <tr><th scope="col">Series</th>{["Min", "Avg", "Max", "Last"].map(label => <th key={label} scope="col">{label}</th>)}</tr>
+          <tr><th scope="col">Series</th>{["Min", "Avg", "Max", "Last"].map(label => <th key={label} scope="col" title={label === "Last" ? "Latest known value in the displayed period" : undefined}>{label}</th>)}</tr>
         </Box>
         <tbody>{legend.map((line, i) => <Box component="tr" key={line.key} tabIndex={group && onNavigate ? undefined : 0} aria-label={line.label} data-legend-series={line.key}
           onMouseEnter={() => setHoveredKey(line.key)} onMouseLeave={() => setHoveredKey(null)}

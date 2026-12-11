@@ -14,8 +14,6 @@ import MetricCard from "../../shared/MetricCard";
 import StackedMetricBar from "../../shared/StackedMetricBar";
 import GaugeTableRow from "../../shared/GaugeTableRow";
 import ScopedCountChip from "../../shared/ScopedCountChip";
-import DataplaneExplanationAction from "../../shared/DataplaneExplanationAction";
-import { buildDashboardExplanationSurface } from "../../shared/dataplaneExplanationModel";
 import { formatCPUMilli, formatMemoryBytes } from "../../metrics/format";
 
 import { useDashboardCaptureCopy } from "./dashboardCaptureCopy";
@@ -26,8 +24,6 @@ type Props = {
   item: NonNullable<ApiDashboardDataplaneResponse["item"]>;
   metricsUsable: boolean;
   refreshSec: number;
-  token: string;
-  activeContext: string;
 };
 
 function stateChipColor(state: string): "success" | "warning" | "error" | "default" {
@@ -79,7 +75,7 @@ export function DataplanePlaceholder() {
   </Box>;
 }
 
-export default function DashboardDataplaneTab({ item, observations, metricsUsable, refreshSec, token, activeContext }: Props) {
+export default function DashboardDataplaneTab({ item, observations, metricsUsable, refreshSec }: Props) {
   const captureCopy = useDashboardCaptureCopy();
   const { plane, visibility } = item;
   const { stats: dataplane, usage, scope, nodes: observedNodes, namespaces: observedNamespaces } = observations;
@@ -97,13 +93,6 @@ export default function DashboardDataplaneTab({ item, observations, metricsUsabl
   return (
     <>
       {retaining && <Typography variant="caption" color="text.secondary">Showing last observed values where the latest snapshot has no data.</Typography>}
-      <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
-        <DataplaneExplanationAction
-          token={token}
-          activeContext={activeContext}
-          surface={buildDashboardExplanationSurface(item)}
-        />
-      </Box>
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
         <MetricCard
           label="Known namespace scope"

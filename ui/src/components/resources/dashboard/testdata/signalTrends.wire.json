@@ -1,5 +1,256 @@
 [
   {
+    "name": "directional-replacement",
+    "query": {
+      "context": "synthetic-a",
+      "from": "2026-01-01T12:00:00Z",
+      "namespaces": [],
+      "namespacesMode": "topSignals10",
+      "nodes": [],
+      "nodesMode": "topSignals10",
+      "rules": [],
+      "rulesMode": "topSignals10",
+      "to": "2026-01-01T13:00:00Z"
+    },
+    "response": {
+      "asOf": "2026-01-01T13:00:00Z",
+      "catalog": {
+        "rules": [
+          {
+            "key": "pod_crash_loop_waiting",
+            "label": "pod_crash_loop_waiting"
+          }
+        ],
+        "nodes": [
+          {
+            "key": "[\"synthetic-worker\",\"synthetic-uid\"]",
+            "label": "synthetic-worker"
+          }
+        ],
+        "namespaces": [
+          {
+            "key": "apps",
+            "label": "apps"
+          }
+        ],
+        "truncated": false
+      },
+      "schemaVersion": 1,
+      "context": "synthetic-a",
+      "from": "2026-01-01T12:00:00Z",
+      "to": "2026-01-01T13:00:00Z",
+      "severity": [
+        {
+          "key": "all",
+          "label": "all",
+          "totalScore": 1,
+          "changesScore": 3,
+          "points": [
+            {
+              "directionalDelta": {
+                "added": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 0
+              },
+              "severityDelta": {
+                "high": 3,
+                "medium": 0,
+                "low": 0
+              },
+              "freshness": "stale",
+              "sourceAgeSeconds": 3000,
+              "firstSeen": 1,
+              "confirmedChanges": 2,
+              "at": "2026-01-01T12:00:00Z",
+              "counts": {
+                "high": 1,
+                "medium": 0,
+                "low": 0,
+                "changes": 2,
+                "firstSeen": 1
+              },
+              "sampleAt": "2026-01-01T12:10:00Z",
+              "sourceAt": "2026-01-01T12:10:00Z",
+              "coverage": "complete",
+              "changesCoverage": "partial"
+            }
+          ]
+        }
+      ],
+      "rules": [
+        {
+          "key": "pod_crash_loop_waiting",
+          "label": "pod_crash_loop_waiting",
+          "totalScore": 1,
+          "changesScore": 3,
+          "points": [
+            {
+              "directionalDelta": {
+                "added": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 0
+              },
+              "freshness": "stale",
+              "sourceAgeSeconds": 3000,
+              "firstSeen": 1,
+              "confirmedChanges": 2,
+              "at": "2026-01-01T12:00:00Z",
+              "counts": {
+                "high": 1,
+                "medium": 0,
+                "low": 0,
+                "changes": 2,
+                "firstSeen": 1
+              },
+              "sampleAt": "2026-01-01T12:10:00Z",
+              "sourceAt": "2026-01-01T12:10:00Z",
+              "coverage": "complete",
+              "changesCoverage": "partial"
+            }
+          ]
+        }
+      ],
+      "nodes": [
+        {
+          "key": "[\"synthetic-worker\",\"synthetic-uid\"]",
+          "label": "synthetic-worker",
+          "totalScore": 1,
+          "changesScore": 3,
+          "points": [
+            {
+              "directionalDelta": {
+                "added": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 0
+              },
+              "freshness": "stale",
+              "sourceAgeSeconds": 3000,
+              "firstSeen": 1,
+              "confirmedChanges": 2,
+              "at": "2026-01-01T12:00:00Z",
+              "counts": {
+                "high": 1,
+                "medium": 0,
+                "low": 0,
+                "changes": 2,
+                "firstSeen": 1
+              },
+              "sampleAt": "2026-01-01T12:10:00Z",
+              "sourceAt": "2026-01-01T12:10:00Z",
+              "coverage": "complete",
+              "changesCoverage": "partial"
+            }
+          ]
+        }
+      ],
+      "namespaces": [
+        {
+          "key": "apps",
+          "label": "apps",
+          "totalScore": 1,
+          "changesScore": 3,
+          "points": [
+            {
+              "directionalDelta": {
+                "added": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 0
+              },
+              "freshness": "stale",
+              "sourceAgeSeconds": 3000,
+              "firstSeen": 1,
+              "confirmedChanges": 2,
+              "at": "2026-01-01T12:00:00Z",
+              "counts": {
+                "high": 1,
+                "medium": 0,
+                "low": 0,
+                "changes": 2,
+                "firstSeen": 1
+              },
+              "sampleAt": "2026-01-01T12:10:00Z",
+              "sourceAt": "2026-01-01T12:10:00Z",
+              "coverage": "complete",
+              "changesCoverage": "partial"
+            }
+          ]
+        }
+      ],
+      "diagnostics": {
+        "eligibleScopes": 1,
+        "evaluatedScopes": 1,
+        "snapshotCount": 0,
+        "supportedRules": [
+          "pod_crash_loop_waiting"
+        ],
+        "unsupportedRules": [
+          "detail-only"
+        ],
+        "lastSample": "2026-01-01T12:10:00Z",
+        "sourceAt": "2026-01-01T12:10:00Z",
+        "sourceAgeSeconds": 3000,
+        "coverageGaps": 0,
+        "capLosses": 0,
+        "retainedBytes": 5267,
+        "databaseBytes": 57344,
+        "retainedHours": 1,
+        "reasons": {}
+      }
+    }
+  },
+  {
     "name": "persisted-malformed-hour",
     "query": {
       "context": "synthetic-a",
@@ -88,8 +339,8 @@
         "sourceAgeSeconds": 4200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 6592,
-        "databaseBytes": 57344,
+        "retainedBytes": 8488,
+        "databaseBytes": 61440,
         "retainedHours": 1,
         "reasons": {
           "invalid-retained-hour": 1
@@ -340,8 +591,8 @@
         "sourceAgeSeconds": 4200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 6592,
-        "databaseBytes": 57344,
+        "retainedBytes": 8488,
+        "databaseBytes": 61440,
         "retainedHours": 1,
         "reasons": {}
       }
@@ -436,8 +687,8 @@
         "sourceAgeSeconds": null,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 4647,
-        "databaseBytes": 57344,
+        "retainedBytes": 6227,
+        "databaseBytes": 61440,
         "retainedHours": 1,
         "reasons": {}
       }
@@ -495,6 +746,24 @@
           "changesScore": 1,
           "points": [
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 0
+              },
               "severityDelta": {
                 "high": 1,
                 "medium": 0,
@@ -558,6 +827,24 @@
           "changesScore": 1,
           "points": [
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 0
+              },
               "carriedForward": true,
               "freshness": "stale",
               "sourceAgeSeconds": 2400,
@@ -616,6 +903,24 @@
           "changesScore": 1,
           "points": [
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 0
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 1800,
               "confirmedChanges": 1,
@@ -729,6 +1034,24 @@
           "changesScore": 1,
           "points": [
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 0
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 1800,
               "confirmedChanges": 1,
@@ -793,8 +1116,8 @@
         "sourceAgeSeconds": 4200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 10609,
-        "databaseBytes": 61440,
+        "retainedBytes": 13611,
+        "databaseBytes": 73728,
         "retainedHours": 1,
         "reasons": {}
       }
@@ -848,6 +1171,24 @@
           "changesScore": 1,
           "points": [
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 1,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 1
+              },
               "severityDelta": {
                 "high": 0,
                 "medium": 1,
@@ -910,6 +1251,24 @@
           "changesScore": 1,
           "points": [
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 1,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 1
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 2400,
               "confirmedChanges": 1,
@@ -966,6 +1325,24 @@
           "changesScore": 1,
           "points": [
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 1,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 1
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 2400,
               "confirmedChanges": 1,
@@ -1023,6 +1400,24 @@
           "changesScore": 1,
           "points": [
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 1,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 1
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 2400,
               "confirmedChanges": 1,
@@ -1087,8 +1482,8 @@
         "sourceAgeSeconds": 4200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 7428,
-        "databaseBytes": 57344,
+        "retainedBytes": 9324,
+        "databaseBytes": 61440,
         "retainedHours": 1,
         "reasons": {}
       }
@@ -1286,6 +1681,24 @@
               "changesCoverage": "unknown"
             },
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 1,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 1
+              },
               "severityDelta": {
                 "high": 0,
                 "medium": 1,
@@ -1326,6 +1739,24 @@
               "changesCoverage": "unknown"
             },
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 1
+                },
+                "removed": {
+                  "high": 0,
+                  "medium": 1,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 1
+              },
               "severityDelta": {
                 "high": 1,
                 "medium": 0,
@@ -1898,6 +2329,24 @@
               "changesCoverage": "unknown"
             },
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 1,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 1
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 2400,
               "confirmedChanges": 1,
@@ -1932,6 +2381,24 @@
               "changesCoverage": "unknown"
             },
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 1
+                },
+                "removed": {
+                  "high": 0,
+                  "medium": 1,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 1
+              },
               "freshness": "fresh",
               "sourceAgeSeconds": 600,
               "confirmedChanges": 2,
@@ -2498,6 +2965,24 @@
               "changesCoverage": "unknown"
             },
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 1,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 1
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 2400,
               "confirmedChanges": 1,
@@ -2533,6 +3018,24 @@
               "changesCoverage": "unknown"
             },
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 1
+                },
+                "removed": {
+                  "high": 0,
+                  "medium": 1,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 1
+              },
               "freshness": "fresh",
               "sourceAgeSeconds": 600,
               "confirmedChanges": 2,
@@ -3100,6 +3603,24 @@
               "changesCoverage": "unknown"
             },
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 1,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 1
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 2400,
               "confirmedChanges": 1,
@@ -3135,6 +3656,24 @@
               "changesCoverage": "unknown"
             },
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 1
+                },
+                "removed": {
+                  "high": 0,
+                  "medium": 1,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 1
+              },
               "freshness": "fresh",
               "sourceAgeSeconds": 600,
               "confirmedChanges": 2,
@@ -3565,8 +4104,8 @@
         "sourceAgeSeconds": 600,
         "coverageGaps": 48,
         "capLosses": 0,
-        "retainedBytes": 10781,
-        "databaseBytes": 65536,
+        "retainedBytes": 13941,
+        "databaseBytes": 69632,
         "retainedHours": 2,
         "reasons": {}
       }
@@ -3994,7 +4533,7 @@
         "sourceAgeSeconds": 4800,
         "coverageGaps": 4,
         "capLosses": 0,
-        "retainedBytes": 5031,
+        "retainedBytes": 6295,
         "databaseBytes": 40960,
         "retainedHours": 1,
         "reasons": {}
@@ -4288,7 +4827,7 @@
         "sourceAgeSeconds": 8400,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 5031,
+        "retainedBytes": 6295,
         "databaseBytes": 40960,
         "retainedHours": 1,
         "reasons": {}
@@ -4360,6 +4899,24 @@
               "changesCoverage": "unknown"
             },
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 1,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 1
+              },
               "severityDelta": {
                 "high": 0,
                 "medium": 1,
@@ -4420,6 +4977,24 @@
               "changesCoverage": "unknown"
             },
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 1,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 1
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 1200,
               "confirmedChanges": 1,
@@ -4475,6 +5050,24 @@
               "changesCoverage": "unknown"
             },
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 1,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 1
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 1200,
               "confirmedChanges": 1,
@@ -4531,6 +5124,24 @@
               "changesCoverage": "unknown"
             },
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 1,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 1
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 1200,
               "confirmedChanges": 1,
@@ -4577,8 +5188,8 @@
         "sourceAgeSeconds": 1200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 8246,
-        "databaseBytes": 61440,
+        "retainedBytes": 10774,
+        "databaseBytes": 65536,
         "retainedHours": 2,
         "reasons": {}
       }
@@ -4919,8 +5530,8 @@
         "sourceAgeSeconds": 4800,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 10594,
-        "databaseBytes": 61440,
+        "retainedBytes": 13438,
+        "databaseBytes": 65536,
         "retainedHours": 2,
         "reasons": {}
       }
@@ -5208,8 +5819,8 @@
         "sourceAgeSeconds": 4800,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 8566,
-        "databaseBytes": 61440,
+        "retainedBytes": 11094,
+        "databaseBytes": 65536,
         "retainedHours": 2,
         "reasons": {}
       }
@@ -5436,7 +6047,7 @@
         "sourceAgeSeconds": 4800,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 4083,
+        "retainedBytes": 5031,
         "databaseBytes": 40960,
         "retainedHours": 1,
         "reasons": {}
@@ -5532,7 +6143,7 @@
         "sourceAgeSeconds": null,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 5748,
+        "retainedBytes": 7328,
         "databaseBytes": 57344,
         "retainedHours": 2,
         "reasons": {}
@@ -5604,6 +6215,24 @@
               "changesCoverage": "unknown"
             },
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 0
+              },
               "severityDelta": {
                 "high": 1,
                 "medium": 0,
@@ -5664,6 +6293,24 @@
               "changesCoverage": "unknown"
             },
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 0
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 1200,
               "confirmedChanges": 1,
@@ -5719,6 +6366,24 @@
               "changesCoverage": "unknown"
             },
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 0
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 1200,
               "confirmedChanges": 1,
@@ -5775,6 +6440,24 @@
               "changesCoverage": "unknown"
             },
             {
+              "directionalDelta": {
+                "added": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "removed": {
+                  "high": 1,
+                  "medium": 0,
+                  "low": 0
+                },
+                "firstSeen": {
+                  "high": 0,
+                  "medium": 0,
+                  "low": 0
+                },
+                "reclassified": 0
+              },
               "freshness": "stale",
               "sourceAgeSeconds": 1200,
               "confirmedChanges": 1,
@@ -5821,8 +6504,8 @@
         "sourceAgeSeconds": 1200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 8132,
-        "databaseBytes": 61440,
+        "retainedBytes": 10660,
+        "databaseBytes": 65536,
         "retainedHours": 2,
         "reasons": {}
       }
@@ -5990,7 +6673,7 @@
         "sourceAgeSeconds": 3000,
         "coverageGaps": 1,
         "capLosses": 0,
-        "retainedBytes": 5031,
+        "retainedBytes": 6295,
         "databaseBytes": 40960,
         "retainedHours": 1,
         "reasons": {}

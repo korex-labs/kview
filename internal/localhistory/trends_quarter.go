@@ -83,6 +83,7 @@ func storeQuarter(b *bolt.Bucket, slot trendQuarterSlot, old TrendBatch, budget 
 		// A legacy or budget-omitted prefix cannot establish complete slot changes.
 		for i := range slot.Groups {
 			slot.Groups[i].SeverityDelta = nil
+			slot.Groups[i].DirectionalDelta = nil
 			if slot.Groups[i].ChangesCoverage == "complete" {
 				slot.Groups[i].ChangesCoverage = "partial"
 			}
@@ -149,10 +150,12 @@ func mergeTrendSlot(hour *TrendHour, prior TrendHour, policyChanged bool) {
 		// hourly and quarter snapshots initially share the publication delta.
 		if g.SeverityDelta != nil && p.SeverityDelta != nil {
 			a, b := g.SeverityDelta, p.SeverityDelta
-			g.SeverityDelta = &SeverityDelta{High: a.High + b.High, Medium: a.Medium + b.Medium, Low: a.Low + b.Low}
+			sum := a.plus(*b)
+			g.SeverityDelta = &sum
 		} else {
 			g.SeverityDelta = nil
 		}
+		g.DirectionalDelta = mergeDirectionalDelta(g.DirectionalDelta, p.DirectionalDelta)
 		g.FirstSeen += p.FirstSeen
 		g.ConfirmedChanges += p.ConfirmedChanges
 		if g.ConfirmedChanges > 0 && g.ChangesCoverage == "unknown" {

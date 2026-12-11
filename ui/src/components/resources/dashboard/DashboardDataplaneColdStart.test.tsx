@@ -49,6 +49,7 @@ it("shows the Dataplane sections before HTTP, then scoped subtotals before a ret
   const first = deferred(), second = deferred();
   get.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise).mockRejectedValueOnce(new Error("offline"));
   render(dashboard());
+  expect(screen.getByLabelText("Dataplane toolbar").contains(status())).toBe(true);
   const preview = within(screen.getByRole("region", { name: "Dataplane preview" }));
   for (const label of ["Known namespace scope", "Nodes", "Known Resources", "Scope And Freshness", "Coverage", "Dataplane Stats"]) {
     expect(preview.getByText(label)).toBeTruthy();

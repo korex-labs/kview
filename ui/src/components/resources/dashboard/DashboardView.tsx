@@ -4,7 +4,6 @@ import type { HistoryNavigate } from "./historyDrilldown";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
-  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -30,6 +29,7 @@ import type { SavedDashboardViewSnapshot, SavedResourceViewDefinition } from "..
 import usePageVisible from "../../../utils/usePageVisible";
 import InfoHint from "../../shared/InfoHint";
 import { DialogActionButton } from "../../shared/AppActions";
+import { DashboardLoadingStatus, DashboardToolbar } from "./DashboardToolbar";
 import SavedViewPicker from "../../shared/SavedViewPicker";
 import { reservedSlotsTabsProps, reservedSlotsTabsSx } from "../../../theme/tabTokens";
 import ResourceIcon from "../../icons/resources/ResourceIcon";
@@ -912,36 +912,7 @@ export default function DashboardView(props: Props) {
         <Tab value="history" id="dashboard-tab-history" aria-controls="dashboard-panel-history" label="History" />
       </Tabs>
 
-      {activeDashboardTab === "signals" ? (
-        <Box sx={{ px: 2, display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-
-          <SavedViewPicker
-          savedViews={savedViews}
-          selectedSavedViewId={activeDashboardProfile ? activeDashboardSavedViewId : ""}
-          selectedSavedViewDirty={!!activeDashboardProfile && dashboardProfileDirty}
-          onSavedViewApply={(id) => {
-            const view = savedViews.find((item) => item.id === id);
-            if (!view) return;
-            if (isDashboardSavedView(view)) {
-              applyDashboardSavedView(view);
-              return;
-            }
-            if (isResourceSavedView(view)) {
-              dispatchApplySavedResourceView(view);
-            }
-          }}
-          onSavedViewClear={clearDashboardSignalProfile}
-          onSavedViewSave={openDashboardProfileDialog}
-          onSavedViewDelete={(id) => setDeleteDashboardProfileId(id)}
-          clearTooltip="Clear saved view and reset dashboard"
-          saveTooltip="Save current dashboard view"
-          saveSelectedTooltip="Update selected saved view"
-          modifiedTooltip="The current dashboard signal filters differ from the selected saved view. Save to update it or reselect the view to restore it."
-          />
-        </Box>
-      ) : null}
-
-      <Box sx={{ px: 2, display: "flex", flexDirection: "column", gap: 2 }}>
+      <Box sx={{ px: 2 }}>
         <Box
           id="dashboard-panel-signals"
           role="tabpanel"
@@ -950,14 +921,34 @@ export default function DashboardView(props: Props) {
           tabIndex={0}
           sx={{ display: activeDashboardTab === "signals" ? "flex" : "none", flexDirection: "column", gap: 2 }}
         >
-          {activeDashboardTab === "signals" && (visibleSignalsError || warmup || !visibleSignalsData?.item) && (
-            <Box role="status" aria-label="Signals loading status" sx={{ display: "flex", gap: 1, alignItems: "center" }}>
-              {health !== "unhealthy" && <CircularProgress size={16} aria-hidden="true" />}
-              <Typography variant="body2" color="text.secondary">
-                {health === "unhealthy" ? "Waiting for connection…" : visibleSignalsError || warmup?.message || "Requesting dashboard signals…"}
-              </Typography>
-            </Box>
-          )}
+          {activeDashboardTab === "signals" && <DashboardToolbar tab="Signals">
+            <SavedViewPicker
+              savedViews={savedViews}
+              selectedSavedViewId={activeDashboardProfile ? activeDashboardSavedViewId : ""}
+              selectedSavedViewDirty={!!activeDashboardProfile && dashboardProfileDirty}
+              onSavedViewApply={(id) => {
+                const view = savedViews.find((item) => item.id === id);
+                if (!view) return;
+                if (isDashboardSavedView(view)) {
+                  applyDashboardSavedView(view);
+                  return;
+                }
+                if (isResourceSavedView(view)) {
+                  dispatchApplySavedResourceView(view);
+                }
+              }}
+              onSavedViewClear={clearDashboardSignalProfile}
+              onSavedViewSave={openDashboardProfileDialog}
+              onSavedViewDelete={(id) => setDeleteDashboardProfileId(id)}
+              clearTooltip="Clear saved view and reset dashboard"
+              saveTooltip="Save current dashboard view"
+              saveSelectedTooltip="Update selected saved view"
+              modifiedTooltip="The current dashboard signal filters differ from the selected saved view. Save to update it or reselect the view to restore it."
+            />
+            {(visibleSignalsError || warmup || !visibleSignalsData?.item) && <DashboardLoadingStatus tab="Signals" busy={health !== "unhealthy"}>
+              {health === "unhealthy" ? "Waiting for connection…" : visibleSignalsError || warmup?.message || "Requesting dashboard signals…"}
+            </DashboardLoadingStatus>}
+          </DashboardToolbar>}
           {activeDashboardTab === "signals" && !visibleSignalsData?.item && (
             <DashboardSignalsPlaceholder metricsUsable={metricsUsable} busy={health !== "unhealthy"} />
           )}
@@ -994,12 +985,11 @@ export default function DashboardView(props: Props) {
           sx={{ display: activeDashboardTab === "dataplane" ? "flex" : "none", flexDirection: "column", gap: 2 }}
         >
           {activeDashboardTab === "dataplane" && (visibleDataplaneStatus || !visibleDataplaneData?.item) && (
-            <Box role="status" aria-label="Dataplane loading status" sx={{ display: "flex", gap: 1, alignItems: "center" }}>
-              {health !== "unhealthy" && <CircularProgress size={16} aria-hidden="true" />}
-              <Typography variant="body2" color="text.secondary">
+            <DashboardToolbar tab="Dataplane">
+              <DashboardLoadingStatus tab="Dataplane" busy={health !== "unhealthy"}>
                 {health === "unhealthy" ? "Waiting for connection…" : visibleDataplaneStatus || "Requesting dataplane statistics…"}
-              </Typography>
-            </Box>
+              </DashboardLoadingStatus>
+            </DashboardToolbar>
           )}
           {activeDashboardTab === "dataplane" && !visibleDataplaneData?.item && <DataplanePlaceholder />}
           {visibleDataplaneData?.item ? (
@@ -1008,17 +998,15 @@ export default function DashboardView(props: Props) {
               observations={observations ?? dataplaneObservations(visibleDataplaneData.item)}
               metricsUsable={metricsUsable}
               refreshSec={effectiveDashboardRefreshSec}
-              token={props.token}
-              activeContext={activeContext}
             />
           ) : null}
         </Box>
-      </Box>
 
-      <Box id="dashboard-panel-history" role="tabpanel" aria-labelledby="dashboard-tab-history"
-        hidden={activeDashboardTab !== "history"} tabIndex={0}
-        sx={{ px: 2, display: activeDashboardTab === "history" ? "block" : "none" }}>
-        <DashboardHistoryTab onNavigate={navigateFromHistory} token={props.token} context={activeContext} active={activeDashboardTab === "history"} {...props.historySelection} />
+        <Box id="dashboard-panel-history" role="tabpanel" aria-labelledby="dashboard-tab-history"
+          hidden={activeDashboardTab !== "history"} tabIndex={0}
+          sx={{ display: activeDashboardTab === "history" ? "block" : "none" }}>
+          <DashboardHistoryTab onNavigate={navigateFromHistory} token={props.token} context={activeContext} active={activeDashboardTab === "history"} {...props.historySelection} />
+        </Box>
       </Box>
 
       <DashboardInspectDrawers

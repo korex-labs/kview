@@ -332,12 +332,16 @@ formatting and native MUI interactions. Severity stacks High/Medium/Low in stabl
 risk colors; the upper boundary is their total or known subtotal, never a claim
 of complete coverage. Missing severity layers gap the whole stack rather than
 contributing a fabricated zero. Coverage diamonds and carried marks use cumulative
-coordinates. Top signals and Custom remain line charts. Top Changes stacks each series’ combined score by observation interval,
-admits only positive-evidence series without padding, and omits zero/null tooltip rows.
-Tooltip values distinguish changes from first-seen signals. Empty rankings distinguish
-no observations, complete coverage and incomplete coverage. Coarser intervals retain
-last active counts and sum the two categories separately while preserving unknown/partial metadata. Axis tooltips show one UTC
-timestamp, human labels and formatted counts without repeated coverage text.
+coordinates. Histogram plots active counts. Stacked Delta uses independent positive
+(additions and lighter first-seen discoveries) and negative (removals) stacks.
+Each logical identity keeps one legend/action and tooltip row. Severity uses each
+recorded severity leg; other groups deduct reclassifications from both legs and
+count them once in outlined segments in the same interval column. Sum each channel before display grouping;
+never infer direction from unsigned scores or active-count differences. Unsigned
+legacy activity uses outlined segments too, with one shared tooltip row per identity.
+Split out explicitly counted legacy discoveries for all-severity groups, never
+apportion them to individual severities. Do not reserve a second column. Missing or partial inputs
+mark known subtotals incomplete. Ranking and legend statistics remain unsigned.
 Missing line/area evidence reads “No data”, not zero. Source timestamps, reason
 codes and collection/storage diagnostics remain below the charts. No CPU/memory
 series or raw resource-identity table is mounted.
