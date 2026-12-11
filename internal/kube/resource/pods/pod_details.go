@@ -141,6 +141,10 @@ func GetPodDetails(ctx context.Context, c *cluster.Clients, namespace, name stri
 		})
 	}
 
+	initNames := make([]string, 0, len(pod.Spec.InitContainers))
+	for _, c := range pod.Spec.InitContainers {
+		initNames = append(initNames, c.Name)
+	}
 	ephemeralContainers := MapEphemeralContainers(pod.Spec.EphemeralContainers, pod.Status.EphemeralContainerStatuses)
 
 	resources := dto.PodResourcesDTO{
@@ -158,6 +162,7 @@ func GetPodDetails(ctx context.Context, c *cluster.Clients, namespace, name stri
 		Conditions:          conditions,
 		Lifecycle:           lifecycle,
 		Containers:          containers,
+		InitContainerNames:  initNames,
 		EphemeralContainers: ephemeralContainers,
 		Resources:           resources,
 		Metadata: dto.PodMetadataDTO{

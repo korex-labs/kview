@@ -63,6 +63,7 @@ type PodDetailsDTO struct {
 	Conditions          []PodConditionDTO          `json:"conditions"`
 	Lifecycle           PodLifecycleDTO            `json:"lifecycle"`
 	Containers          []PodContainerDTO          `json:"containers"`
+	InitContainerNames  []string                   `json:"initContainerNames,omitempty"`
 	EphemeralContainers []PodEphemeralContainerDTO `json:"ephemeralContainers,omitempty"`
 	Resources           PodResourcesDTO            `json:"resources"`
 	Metadata            PodMetadataDTO             `json:"metadata"`

@@ -220,6 +220,7 @@ func (s *Server) registerWorkloadRoutes(api chi.Router) {
 		writeJSON(w, http.StatusOK, map[string]any{"active": active, "items": items})
 	})
 
+	api.Get("/namespaces/{ns}/pods/{name}/logs/download", s.downloadPodLogs)
 	api.Get("/namespaces/{ns}/pods/{name}/logs/ws", (&stream.LogsWS{Mgr: s.mgr}).ServeHTTP)
 
 	// Namespaced workload list routes below (daemonsets, statefulsets, replicasets, jobs, cronjobs, HPAs) are

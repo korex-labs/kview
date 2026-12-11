@@ -63,6 +63,117 @@ beforeEach(() => {
 afterEach(() => { cleanup(); localStorage.clear(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
 
 describe("Pod logs sources", () => {
+  function exportFixture(single = false) {
+    vi.mocked(apiGet).mockResolvedValue({ active: "fixture-a", item: { ...details,
+      containers: single ? details.containers.slice(0, 1) : details.containers,
+      initContainerNames: single ? [] : ["setup"], ephemeralContainers: single ? [] : [{ name: "debug" }],
+    } });
+  }
+
+  it("downloads selected instances with an authenticated query without interrupting the viewer", async () => {
+    exportFixture();
+    const request = vi.fn<typeof fetch>().mockResolvedValue(new Response("archive", { headers: {
+      "Content-Type": "application/zip", "Content-Disposition": 'attachment; filename="evidence.zip"', "X-Kview-Export-Partial": "true",
+    } }));
+    vi.stubGlobal("fetch", request);
+    const objectURL = vi.fn(() => "blob:fixture");
+    class DownloadURL extends URL { static createObjectURL = objectURL; static revokeObjectURL = vi.fn(); }
+    vi.stubGlobal("URL", DownloadURL);
+    let downloaded = "";
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { downloaded = this.download; });
+    try {
+      await act(async () => { render(<Harness />); });
+      const socket = latest();
+      act(() => socket.message("match before"));
+      fireEvent.change(screen.getByLabelText("Filter"), { target: { value: "match" } });
+      fireEvent.click(button("Download logs…"));
+      const dialog = within(screen.getByRole("dialog", { name: "Download logs" }));
+      expect((dialog.getByLabelText("main (regular)") as HTMLInputElement).checked).toBe(true);
+      fireEvent.click(dialog.getByLabelText("Select all"));
+      select("Instance", "Both");
+      fireEvent.change(dialog.getByLabelText("Lines per instance"), { target: { value: "100001" } });
+      expect(dialog.getByText("Download").closest("button")?.disabled).toBe(true);
+      fireEvent.change(dialog.getByLabelText("Lines per instance"), { target: { value: "650" } });
+      await act(async () => fireEvent.click(dialog.getByText("Download")));
+      expect(downloaded).toBe("evidence.zip");
+      expect(objectURL).toHaveBeenCalledOnce();
+      expect(dialog.getByRole("alert").textContent).toContain("Partial archive");
+      const [path, options] = request.mock.calls[0];
+      const url = new URL(String(path), location.origin);
+      expect(url.pathname).toBe("/api/namespaces/fixture/pods/sample/logs/download");
+      expect(url.searchParams.getAll("container")).toEqual(["main", "sidecar", "setup", "debug"]);
+      expect(Object.fromEntries(url.searchParams)).toEqual({ uid: "fixture-pod-uid", instance: "both", range: "lines", lines: "650", container: "debug" });
+      expect(options?.headers).toEqual({ Authorization: "Bearer fixture-token", "X-Kview-Context": "fixture-a" });
+      act(() => socket.message("match after"));
+      fireEvent.click(dialog.getByText("Close"));
+      expect(screen.getAllByText("match", { selector: "mark" })).toHaveLength(2);
+      expect(button("Follow").getAttribute("aria-pressed")).toBe("true");
+      expect(Socket.instances).toHaveLength(1);
+      expect(socket.close).not.toHaveBeenCalled();
+    } finally { click.mockRestore(); }
+  });
+
+  it("sends a fixed preset interval, allows retry after error and aborts on context change", async () => {
+    exportFixture(true);
+    let resolve!: (response: Response) => void;
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null, { status: 413 }))
+      .mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    vi.stubGlobal("fetch", request);
+    const view = await act(async () => render(<Harness />));
+    fireEvent.click(button("Download logs…"));
+    const dialog = within(screen.getByRole("dialog", { name: "Download logs" }));
+    select("Range", "Last 15m");
+    const before = Date.now();
+    await act(async () => fireEvent.click(dialog.getByText("Download")));
+    const params = new URL(String(request.mock.calls[0][0]), location.origin).searchParams;
+    const end = Date.parse(params.get("to")!);
+    expect(end).toBeGreaterThanOrEqual(before);
+    expect(end).toBeLessThanOrEqual(Date.now());
+    expect(end - Date.parse(params.get("from")!)).toBe(15 * 60000);
+    expect(params.has("lines")).toBe(false);
+    expect(dialog.getByRole("alert").textContent).toContain("smaller log range");
+    select("Range", "All available");
+    fireEvent.click(dialog.getByText("Download"));
+    expect(Object.fromEntries(new URL(String(request.mock.calls[1][0]), location.origin).searchParams)).toEqual({
+      uid: "fixture-pod-uid", container: "main", instance: "current", range: "all",
+    });
+    await act(async () => view.rerender(<Harness context="fixture-b" />));
+    expect(request.mock.calls[1][1]?.signal?.aborted).toBe(true);
+    const late = new Response("old context");
+    await act(async () => resolve(late));
+    expect(late.bodyUsed).toBe(false);
+    expect(screen.queryByRole("dialog", { name: "Download logs" })).toBeNull();
+  });
+
+  it("fixes a single container, validates custom times and discards a late cancelled download", async () => {
+    exportFixture(true);
+    let resolve!: (response: Response) => void;
+    const request = vi.fn<typeof fetch>().mockImplementation(() => new Promise(done => { resolve = done; }));
+    vi.stubGlobal("fetch", request);
+    await act(async () => { render(<Harness />); });
+    fireEvent.click(button("History"));
+    const socket = latest();
+    fireEvent.click(button("Download logs…"));
+    const dialog = within(screen.getByRole("dialog", { name: "Download logs" }));
+    expect(dialog.queryByRole("checkbox")).toBeNull();
+    select("Range", "Custom interval");
+    expect(dialog.getByText("Download").closest("button")?.disabled).toBe(true);
+    const from = "2026-03-04T09:00", to = "2026-03-04T10:00";
+    fireEvent.change(dialog.getByLabelText("From"), { target: { value: from } });
+    fireEvent.change(dialog.getByLabelText("To"), { target: { value: to } });
+    fireEvent.click(dialog.getByText("Download"));
+    expect(Object.fromEntries(new URL(String(request.mock.calls[0][0]), location.origin).searchParams)).toEqual({
+      uid: "fixture-pod-uid", container: "main", instance: "previous", range: "time", from: new Date(from).toISOString(), to: new Date(to).toISOString(),
+    });
+    fireEvent.click(dialog.getByText("Cancel"));
+    expect(request.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    const response = new Response("late");
+    await act(async () => resolve(response));
+    expect(response.bodyUsed).toBe(false);
+    expect(socket.close).not.toHaveBeenCalled();
+    expect(Socket.instances).toHaveLength(2);
+  });
+
   it("starts only on Logs and the L action does not duplicate sockets", async () => {
     await act(async () => { render(<Harness initialTab="overview" />); });
     expect(Socket.instances).toHaveLength(0);

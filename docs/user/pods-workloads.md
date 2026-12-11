@@ -60,6 +60,18 @@ wraps to two rows in narrow drawers. Icon controls have tooltips and selected st
 - **Pretty JSON** formats JSON lines; non-JSON lines stay as text.
 - **Wrap** wraps long lines. Filter, Pretty JSON, and Wrap are local display
   controls and never open a connection.
+- **Download logs…** fetches a separate, finite export. It starts with the viewer’s
+  container, instance and line count. Select regular, init or ephemeral containers
+  and choose Current, Previous or Both. **Last N lines** applies per container
+  instance (1–100,000); **All available** requests the retained logs. A time preset
+  uses one interval ending when you click Download. Custom From and To use the
+  displayed local time zone and are sent in UTC.
+  A single source downloads as text; multiple sources download as a ZIP. If the
+  archive is partial, check `errors.txt` for omitted sources. Filter,
+  Pretty JSON and Wrap do not affect the file. Downloading or cancelling does not
+  pause Follow, change containers or clear the viewer. Select up to 32 containers.
+  The server reads up to 8 MiB per source and 32 MiB in total; narrow the range
+  or selection if a source exceeds these limits.
 - <kbd>L</kbd> opens Logs when a Pod drawer is focused; pressing it again does
   not open a duplicate stream.
 

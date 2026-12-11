@@ -66,6 +66,7 @@ import NodeDrawer from "../nodes/NodeDrawer";
 import SecretDrawer from "../secrets/SecretDrawer";
 import PodActions from "./PodActions";
 import PodDebugDialog from "./PodDebugDialog";
+import PodLogExport from "./PodLogExport";
 import PodContainersTab, { isContainerActionAvailable, isContainerHealthy } from "./PodContainersTab";
 import EnvValueDisplay from "./EnvValueDisplay";
 import type { ContainerSecurity, PodContainer, PodEphemeralContainer } from "./podDetailsTypes";
@@ -129,6 +130,7 @@ type PodDetails = {
   conditions: PodCondition[];
   lifecycle: PodLifecycle;
   containers: PodContainer[];
+  initContainerNames?: string[];
   ephemeralContainers?: PodEphemeralContainer[];
   resources: PodResources;
   metadata?: {
@@ -2092,6 +2094,16 @@ function PodDrawerContent(props: PodDrawerProps) {
                       <AppIconButton label="Wrap" tooltip="Wrap lines" aria-pressed={wrapLines} onClick={() => updateLogPreferences({ wrap: !wrapLines })}>
                         <WrapTextIcon fontSize="small" />
                       </AppIconButton>
+                      <PodLogExport key={JSON.stringify([activeContext, props.token, ns, name, summary?.uid, props.open, offline])}
+                        disabled={!props.open || offline || !props.token || !activeContext || activeContext !== detailContext ||
+                          summary?.name !== name || summary?.namespace !== ns || !summary?.uid}
+                        token={props.token} context={activeContext || ""} namespace={ns} pod={name || ""} uid={summary?.uid || ""}
+                        sources={[
+                          ...(details?.containers || []).map(c => ({ name: c.name, kind: "regular" })),
+                          ...(details?.initContainerNames || []).map(name => ({ name, kind: "init" })),
+                          ...(details?.ephemeralContainers || []).map(c => ({ name: c.name, kind: "ephemeral" })),
+                        ].filter((s): s is { name: string; kind: string } => Boolean(s.name))}
+                        container={container} previous={previousLogs} lines={lineLimit} />
                     </Box>
                   </Box>
 
