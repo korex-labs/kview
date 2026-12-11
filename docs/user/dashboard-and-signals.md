@@ -53,6 +53,12 @@ loading or retry feedback only on the affected chart. New shared observations ma
 still update their values without clearing them. **Period** reloads the shared
 view immediately. Switching between hourly and quarter-hour source data also reloads the charts.
 
+When you return from another dashboard tab, History checks that recording is still
+allowed. If the policy and selection still match, the last accepted charts appear
+without waiting for new observations.
+Reads pause while History or the browser tab is hidden. Changing History policy
+discards the previous charts; recording must be confirmed before new ones appear.
+
 Your selections survive leaving History and returning, including browser reloads.
 **Period** and **Detail** are shared across contexts; chart types, filters, custom
 selections (including an intentionally empty **Custom** selection), and namespace

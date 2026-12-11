@@ -17,7 +17,7 @@ import { taggedNodeKeys, namespaceSelection, parseSignalTrends, sampleLabel, tre
 
 import type { HistoryNavigate } from "./historyDrilldown";
 
-export type SignalHistoryProps = { onNavigate?: HistoryNavigate; token: string; context: string; favouriteNamespaces?: string[]; recentNamespaces?: string[]; namespaceInventory?: NamespaceInventory };
+export type SignalHistoryProps = { active: boolean; onNavigate?: HistoryNavigate; token: string; context: string; favouriteNamespaces?: string[]; recentNamespaces?: string[]; namespaceInventory?: NamespaceInventory };
 type Option = { key: string; label: string };
 type Group = "rules" | "nodes" | "namespaces";
 const modeLabels: Record<HistoryNamespaceRanking, string> = { top10: "Top 10", custom: "Custom", favourites: "Favourites", recent: "Recent", tag: "Tag" };
@@ -25,17 +25,18 @@ const titles = { severity: "Severity", rules: "Signal types", nodes: "Nodes", na
 const typeLabels = { histogram: "Histogram", stackedHistogram: "Stacked Histogram", lineHistogram: "Line Histogram", stackedDelta: "Stacked Delta" };
 const requestMode = (mode: HistoryNamespaceRanking, type: HistoryChartType): TrendMode => mode === "top10" ? (type === "stackedDelta" ? "topChanges10" : "topSignals10") : mode;
 export default function SignalHistoryPanel(props: SignalHistoryProps) {
-  return <SignalHistoryScope key={JSON.stringify([props.context, props.token])} {...props} />;
+  const policy = useHistoryRetention(props.token, props.context, props.active);
+  return <SignalHistoryScope key={policy.policyRevision} {...props} {...policy} />;
 }
-function SignalHistoryScope({ onNavigate, token, context, favouriteNamespaces = [], recentNamespaces = [], namespaceInventory }: SignalHistoryProps) {
+function SignalHistoryScope({ active, retention, reload, onNavigate, token, context, favouriteNamespaces = [], recentNamespaces = [], namespaceInventory }: SignalHistoryProps & ReturnType<typeof useHistoryRetention>) {
   const provider = useOptionalUserSettings();
   const settings = provider?.settings;
   const tags = settings?.resourceTags;
   const [localPreferences, setLocalPreferences] = useState(normalizeHistoryPreferences);
   const preferences = settings?.history ?? localPreferences;
-  const { retention, reload } = useHistoryRetention(token, context);
+  const warm = useRef<TrendSnapshot | null>(null);
   const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
-  const canRead = typeof retention === "number";
+  const canRead = active && typeof retention === "number";
   const cap = retention === 90 ? 90 : 30;
   const days = Math.min(preferences.days, cap);
   const capped = days !== preferences.days;
@@ -80,11 +81,13 @@ function SignalHistoryScope({ onNavigate, token, context, favouriteNamespaces = 
   }, [context, token, choicesRetry, canRead]);
   const { rulesMode, namespaceMode, rules, nodes, namespaces, namespaceTags, nodeTags } = scoped;
   const [search, setSearch] = useState<Record<string, string>>({});
+  useEffect(() => { if (!active) setSearch({}); }, [active]);
   const [options, setOptions] = useState<HistoryCatalog>(emptyHistoryCatalog);
   const evidence = useCallback((data: SignalTrends) => setOptions(old => {
     const catalog = data.catalog || emptyHistoryCatalog();
     return mergeHistoryCatalog(old, catalog, { rules: mergeHistoryOptions(data.rules, data.diagnostics.supportedRules.map(key => ({ key, label: key.replace(/_/g, " ") }))), nodes: data.nodes, namespaces: data.namespaces, truncated: false });
   }), []);
+  if (!active) return null;
   const namespaceFeatures = {
     favourites: settings?.appearance.dashboardFavouriteNamespaceFilters ?? false,
     recent: settings?.appearance.dashboardRecentNamespaceFilters ?? false,
@@ -159,20 +162,21 @@ function SignalHistoryScope({ onNavigate, token, context, favouriteNamespaces = 
     {inventoryError && <Alert severity="warning" action={<Button onClick={() => setChoicesRetry(v => v + 1)}>Retry choices</Button>}>Cached history choices unavailable: {inventoryError}</Alert>}
     {(inventory.truncated || catalogTruncated || options.truncated || nodeOptions.length > 4096 || namespaceOptions.length > 4096 || mergeHistoryOptions(options.rules, inventory.rules).length > 4096) && <Alert severity="warning">History choices reached the bounded catalog limit (4096 per group). Selected identities remain available.</Alert>}
     {overLimit && <Alert severity="warning">This {selectedNodes.length > 20 ? "node" : "namespace"} selection exceeds the API limit of 20. Choose fewer tags or use Custom to choose a smaller set; no series were silently omitted.</Alert>}
-    {!token || !context ? <Alert severity="info">Sign in and select an active context to read history.</Alert> : canRead && <TrendRequest toolbar={toolbar} scoped={scoped} onNavigate={onNavigate} ruleLabels={ruleLabels} query={query} token={token} samplesPerBucket={samplesPerBucket} controls={groupControls} blocked={overLimit} onEvidence={evidence} onCatalogTruncated={setCatalogTruncated} />}
+    {!token || !context ? <Alert severity="info">Sign in and select an active context to read history.</Alert> : canRead && <TrendRequest warm={warm} toolbar={toolbar} scoped={scoped} onNavigate={onNavigate} ruleLabels={ruleLabels} query={query} token={token} samplesPerBucket={samplesPerBucket} controls={groupControls} blocked={overLimit} onEvidence={evidence} onCatalogTruncated={setCatalogTruncated} />}
     </>}
   </Box>;
 }
-function TrendRequest({ toolbar, scoped, onNavigate, ruleLabels, query, token, samplesPerBucket, controls, blocked, onEvidence, onCatalogTruncated }: { toolbar: HTMLElement | null; onNavigate?: HistoryNavigate; ruleLabels: ReadonlyMap<string, string>; query: TrendQuery; token: string; samplesPerBucket: number; scoped: HistoryContextPreferences; controls: Record<Group | "severity", React.ReactNode>; blocked: boolean; onEvidence: (data: SignalTrends) => void; onCatalogTruncated: (value: boolean) => void }) {
+function TrendRequest({ warm, toolbar, scoped, onNavigate, ruleLabels, query, token, samplesPerBucket, controls, blocked, onEvidence, onCatalogTruncated }: { warm: React.RefObject<TrendSnapshot | null>; toolbar: HTMLElement | null; onNavigate?: HistoryNavigate; ruleLabels: ReadonlyMap<string, string>; query: TrendQuery; token: string; samplesPerBucket: number; scoped: HistoryContextPreferences; controls: Record<Group | "severity", React.ReactNode>; blocked: boolean; onEvidence: (data: SignalTrends) => void; onCatalogTruncated: (value: boolean) => void }) {
   // One atomic endpoint snapshot, with structural sharing for unchanged plots.
-  const [snapshot, setSnapshot] = useState<TrendSnapshot | null>(null);
-  const accepted = useRef<TrendSnapshot | null>(null);
+  const identity = JSON.stringify(query);
+  const [snapshot, setSnapshot] = useState<TrendSnapshot | null>(() => !blocked && warm.current && JSON.stringify(warm.current.query) === identity ? warm.current : null);
+  const accepted = useRef(snapshot);
+  const firstLoad = useRef(true);
   const [error, setError] = useState("");
   const [affected, setAffected] = useState<Group[]>([]);
   const [loading, setLoading] = useState(false);
   const data = snapshot?.query.resolutionMinutes === query.resolutionMinutes ? snapshot?.data : undefined;
   const [retry, setRetry] = useState(0);
-  const identity = JSON.stringify(query);
   useEffect(() => {
     const initial = JSON.parse(identity) as TrendQuery;
     const previous = accepted.current;
@@ -182,7 +186,7 @@ function TrendRequest({ toolbar, scoped, onNavigate, ruleLabels, query, token, s
     const changed = commonChange ? [] : groups.filter(group => JSON.stringify([previous.query[`${group}Mode`], previous.query[group]]) !== JSON.stringify([initial[`${group}Mode`], initial[group]]));
     setAffected(changed); setError(""); setLoading(!blocked);
     if (commonChange) { accepted.current = null; setSnapshot(null); }
-    if (blocked) return;
+    if (blocked) { warm.current = null; return; }
     let current = true, controller: AbortController | undefined, timer: ReturnType<typeof setTimeout> | undefined;
     const load = async (rolling = false) => {
       if (!current || document.visibilityState === "hidden" || controller) return;
@@ -200,13 +204,17 @@ function TrendRequest({ toolbar, scoped, onNavigate, ruleLabels, query, token, s
           if (JSON.stringify(old[group]) === JSON.stringify(next[group])) next[group] = old[group];
         }
         const value = { data: next, query: initial };
+        warm.current = value;
         accepted.current = value; setSnapshot(value); setError(""); setAffected([]);
         onEvidence(next); onCatalogTruncated(!!next.catalog?.truncated);
       } catch (cause) {
         if (current && !request.signal.aborted) {
-          const off = (cause as { status?: number })?.status === 409;
-          // Consent is shared, unlike a failed chart selection.
-          if (off) { accepted.current = null; setSnapshot(null); setAffected([]); }
+          const status = (cause as { status?: number })?.status;
+          const off = status === 409;
+          // Denial applies to the whole snapshot, not just the pending selection.
+          if (off || status === 401 || status === 403) {
+            warm.current = null; accepted.current = null; setSnapshot(null); setAffected([]);
+          }
           setError(off ? "Signal history is off. Turn on Record signal history in Settings → Dataplane → History." : historyError(cause));
         }
       } finally {
@@ -217,19 +225,10 @@ function TrendRequest({ toolbar, scoped, onNavigate, ruleLabels, query, token, s
         }
       }
     };
-    let visible = document.visibilityState !== "hidden";
-    const visibility = () => {
-      const nextVisible = document.visibilityState !== "hidden";
-      if (nextVisible === visible) return;
-      visible = nextVisible;
-      clearTimeout(timer);
-      controller?.abort(); controller = undefined;
-      if (document.visibilityState !== "hidden") void load(true);
-    };
-    document.addEventListener("visibilitychange", visibility);
-    void load();
-    return () => { current = false; clearTimeout(timer); controller?.abort(); document.removeEventListener("visibilitychange", visibility); };
-  }, [identity, token, retry, blocked, onEvidence, onCatalogTruncated]);
+    void load(firstLoad.current);
+    firstLoad.current = false;
+    return () => { current = false; clearTimeout(timer); controller?.abort(); };
+  }, [identity, token, retry, blocked, onEvidence, onCatalogTruncated, warm]);
   const warning = error && <Alert severity="warning" action={<Button onClick={() => setRetry(v => v + 1)}>Retry signals</Button>}>{error}</Alert>;
   const card = (title: string, actions: React.ReactNode, graph: React.ReactNode, group?: Group) => <Paper variant="outlined" sx={{ p: 1.25, minWidth: 0 }}>
     <Box component="header" aria-label={`${title} chart header`} sx={{ display: "flex", flexWrap: "wrap", gap: 1, alignItems: "center", minHeight: 40, boxSizing: "content-box", pt: 1, pb: 0.75 }}>

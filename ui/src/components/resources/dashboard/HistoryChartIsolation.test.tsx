@@ -3,6 +3,7 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import DashboardHistoryTab from "./DashboardHistoryTab";
+import { historyPolicyChanged } from "./useHistoryRetention";
 import { queryFromTrendURL, trendFixture } from "./signalTrends.testFixtures";
 import type { SignalTrends } from "./signalTrends";
 import { UserSettingsProvider, useUserSettings } from "../../../settingsContext";
@@ -45,6 +46,57 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+it.each(["context", "token"] as const)("shows accepted charts during the return refresh but never across a %s switch", async field => {
+  const view = render(<DashboardHistoryTab {...props} />); await flush();
+  const populated = () => expect(within(screen.getByLabelText("Namespaces legend")).getByText("synthetic-apps")).toBeTruthy();
+  populated();
+  defer = true;
+  view.rerender(<DashboardHistoryTab {...props} active={false} />);
+  expect(screen.queryByLabelText("History diagnostics")).toBeNull();
+  view.rerender(<DashboardHistoryTab {...props} />);
+  await flush(); // Policy is confirmed; the trend refresh is still pending.
+  populated();
+  expect(pending).toHaveLength(1);
+  view.rerender(<DashboardHistoryTab {...props} {...{ [field]: "synthetic-new" }} />);
+  expect(screen.queryByLabelText("History diagnostics")).toBeNull();
+  expect(pending[0].signal.aborted).toBe(true);
+  await flush(); expect(pending).toHaveLength(2);
+  await finish(0);
+  expect(screen.queryByText("synthetic-apps")).toBeNull();
+  expect(screen.queryByLabelText("History diagnostics")).toBeNull();
+  await finish(1); populated();
+});
+it("waits for the return policy check and never displays charts after recording was disabled elsewhere", async () => {
+  const view = render(<DashboardHistoryTab {...props} />); await flush();
+  expect(screen.getByLabelText("History diagnostics")).toBeTruthy();
+  view.rerender(<DashboardHistoryTab {...props} active={false} />);
+  let reply!: (value: Response) => void;
+  fetchMock.mockImplementationOnce(() => new Promise<Response>(resolve => { reply = resolve; }));
+  const before = fetchMock.mock.calls.length;
+  view.rerender(<DashboardHistoryTab {...props} />);
+  expect(screen.queryByLabelText("History diagnostics")).toBeNull();
+  expect(fetchMock.mock.calls.slice(before).map(([path]) => path)).toEqual(["/api/history/settings"]);
+  await act(async () => reply(json({ context: props.context, policy: { enabled: false, retentionDays: 30 } })));
+  expect(screen.getByText(/Signal history is off/)).toBeTruthy();
+  expect(fetchMock.mock.calls).toHaveLength(before + 1);
+});
+it("does not restore a previous selection or retain charts through hidden policy invalidation", async () => {
+  const view = render(<DashboardHistoryTab {...props} />); await flush();
+  defer = true; select("Nodes", "Custom");
+  view.rerender(<DashboardHistoryTab {...props} active={false} />);
+  expect(pending[0].signal.aborted).toBe(true);
+  view.rerender(<DashboardHistoryTab {...props} />);
+  await flush(); expect(screen.queryByLabelText("History diagnostics")).toBeNull();
+  await finish(1);
+  expect(screen.getByLabelText("History diagnostics")).toBeTruthy();
+  view.rerender(<DashboardHistoryTab {...props} active={false} />);
+  const calls = fetchMock.mock.calls.length;
+  act(() => window.dispatchEvent(new Event(historyPolicyChanged)));
+  expect(fetchMock.mock.calls).toHaveLength(calls);
+  view.rerender(<DashboardHistoryTab {...props} />);
+  expect(screen.getByText("Checking history settings…")).toBeTruthy();
+  await flush(); expect(screen.queryByLabelText("History diagnostics")).toBeNull();
+});
 it("keeps initial History progress beside the controls until the trends arrive", async () => {
   defer = true;
   render(<DashboardHistoryTab {...props} />);

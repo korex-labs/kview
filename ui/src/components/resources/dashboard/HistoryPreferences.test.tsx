@@ -36,7 +36,7 @@ beforeEach(() => {
     const data = path === "/api/history/inventory" ? { context, rules: [], nodes: [], namespaces: [], truncated: false } : trendFixture(queryFromTrendURL(path, context));
     if ("severity" in data) data.nodes = data.nodes.map(series => series.key.includes("old-uid") ? {
       ...series, label: series.key, totalScore: 0, changesScore: 0,
-      points: series.points.map(point => ({ ...point, counts: null, sampleAt: "0001-01-01T00:00:00Z", sourceAt: "0001-01-01T00:00:00Z", reason: "no-sample" })),
+      points: series.points.map(point => ({ ...point, directionalDelta: undefined, counts: null, sampleAt: "0001-01-01T00:00:00Z", sourceAt: "0001-01-01T00:00:00Z", reason: "no-sample" })),
     } : series);
     return Promise.resolve(new Response(JSON.stringify(data), { status: 200, headers: { "Content-Type": "application/json" } }));
   });

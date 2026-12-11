@@ -72,7 +72,7 @@ it("refreshes 60s after completion, never overlaps, pauses/aborts hidden and res
   state = "hidden"; fireEvent(document, new Event("visibilitychange"));
   expect(pending[1].signal.aborted).toBe(true);
   await advance(180000); expect(calls()).toHaveLength(2);
-  state = "visible"; fireEvent(document, new Event("visibilitychange")); expect(calls()).toHaveLength(3);
+  state = "visible"; fireEvent(document, new Event("visibilitychange")); await flush(); expect(calls()).toHaveLength(3);
   fireEvent(document, new Event("visibilitychange")); expect(calls()).toHaveLength(3);
   const active = last();
   view.rerender(<DashboardHistoryTab {...props} active={false} />);
