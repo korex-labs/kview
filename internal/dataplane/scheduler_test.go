@@ -5,8 +5,142 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
+
+func TestWorkScheduler_ReverseSlotCompletion(t *testing.T) {
+	names := []string{"first", "second", "third"}
+	s := newWorkScheduler(len(names))
+	var releases []func()
+	for _, ns := range names {
+		key := workKey{Cluster: "c1", Namespace: ns}
+		_, release, err := s.acquireSlot(key.Cluster, WorkPriorityCritical, context.Background(), key, &inFlight{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		releases = append(releases, release)
+	}
+	for i := len(releases) - 1; i >= 0; i-- {
+		releases[i]()
+		runners := s.lanes["c1"].runners
+		if len(runners) != i {
+			t.Fatalf("after release %d: got %d runners", i, len(runners))
+		}
+		for j, r := range runners {
+			if r.key.Namespace != names[j] {
+				t.Fatalf("runner %d: got %q, want %q", j, r.key.Namespace, names[j])
+			}
+		}
+	}
+}
+
+type cancelDuringGrantContext struct {
+	context.Context
+	cancel context.CancelFunc
+	armed  atomic.Bool
+}
+
+func (c *cancelDuringGrantContext) Done() <-chan struct{} {
+	// Once the waiter is blocked, WithCancel reads Done while the grant
+	// holds the scheduler lock, after the queue's cancellation check.
+	if c.armed.Swap(false) {
+		c.cancel()
+	}
+	return c.Context.Done()
+}
+
+func TestWorkScheduler_CancelDuringGrantRestoresCapacity(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newWorkScheduler(2)
+		acquire := func(ns string) func() {
+			t.Helper()
+			key := workKey{Cluster: "c1", Namespace: ns}
+			_, release, err := s.acquireSlot(key.Cluster, WorkPriorityCritical, context.Background(), key, &inFlight{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return release
+		}
+		first, second := acquire("first"), acquire("second")
+		parent, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		ctx := &cancelDuringGrantContext{Context: parent, cancel: cancel}
+		result := make(chan error, 1)
+		go func() {
+			result <- s.Run(ctx, WorkPriorityCritical, workKey{Cluster: "c1", Namespace: "waiting"}, func(context.Context) error {
+				t.Error("canceled grant ran work")
+				return nil
+			})
+		}()
+		synctest.Wait()
+		if got := s.ClusterPressureSnapshot("c1"); got.Queued != 1 {
+			t.Fatalf("before grant: %+v", got)
+		}
+		ctx.armed.Store(true)
+		first()
+		if err := <-result; err != context.Canceled {
+			t.Fatalf("grant returned %v, want cancellation", err)
+		}
+		second()
+		if got := s.ClusterPressureSnapshot("c1"); got.Running != 0 || got.Queued != 0 {
+			t.Fatalf("leaked grant: %+v", got)
+		}
+		a, b := acquire("a"), acquire("b")
+		if got := s.ClusterPressureSnapshot("c1"); got.Running != 2 {
+			t.Fatalf("capacity not restored: %+v", got)
+		}
+		b()
+		a()
+	})
+}
+
+func TestWorkScheduler_CancelWhilePreemptedVictimDrains(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newWorkScheduler(1)
+		started, preempted, finish := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		victim := make(chan error, 1)
+		go func() {
+			victim <- s.Run(context.Background(), WorkPriorityLow, workKey{Cluster: "c1", Namespace: "low"}, func(ctx context.Context) error {
+				close(started)
+				<-ctx.Done()
+				close(preempted)
+				<-finish
+				return ctx.Err()
+			})
+		}()
+		<-started
+		ctx, cancel := context.WithCancel(context.Background())
+		caller := make(chan error, 1)
+		go func() {
+			caller <- s.Run(ctx, WorkPriorityCritical, workKey{Cluster: "c1", Namespace: "high"}, func(context.Context) error {
+				t.Error("caller ran before victim finished")
+				return nil
+			})
+		}()
+		<-preempted
+		cancel()
+		synctest.Wait()
+		select {
+		case err := <-caller:
+			if err != context.Canceled {
+				t.Errorf("caller returned %v, want cancellation", err)
+			}
+		default:
+			t.Error("canceled caller still waiting for victim")
+		}
+		if got := s.ClusterPressureSnapshot("c1"); got.Running != 1 || got.Queued != 0 {
+			t.Errorf("while victim drains: %+v", got)
+		}
+		close(finish)
+		if err := <-victim; err != context.Canceled {
+			t.Fatalf("victim returned %v, want cancellation", err)
+		}
+		if got := s.ClusterPressureSnapshot("c1"); got.Running != 0 || got.Queued != 0 {
+			t.Fatalf("after victim exited: %+v", got)
+		}
+	})
+}
 
 func TestWorkScheduler_StatsRecordRunDuration(t *testing.T) {
 	s := newWorkScheduler(2)

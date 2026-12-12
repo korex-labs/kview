@@ -132,8 +132,8 @@ type inFlight struct {
 	effectivePriority WorkPriority
 }
 
-// slotTicket identifies a granted cluster slot (release uses pointer identity; CancelFunc is not comparable).
-type slotTicket struct{}
+// Release compares pointers. Distinct zero-sized allocations may share an address.
+type slotTicket struct{ _ byte }
 
 type laneRunner struct {
 	key          workKey
@@ -154,7 +154,6 @@ type waiterNode struct {
 	parentCtx  context.Context
 	ready      chan struct{}
 	runCtx     context.Context
-	cancel     context.CancelFunc
 	ticket     *slotTicket
 	abandoned  bool
 	enqueuedAt time.Time
@@ -194,8 +193,7 @@ type clusterLane struct {
 // preemption of strictly lower effective priority, bounded retry on transient errors, and
 // simple run-duration stats (no Prometheus).
 type workScheduler struct {
-	mu   sync.Mutex
-	cond *sync.Cond
+	mu sync.Mutex
 
 	inFlight      map[workKey]*inFlight
 	lanes         map[string]*clusterLane
@@ -216,7 +214,7 @@ func newWorkScheduler(maxPerCluster int) *workScheduler {
 	if maxPerCluster <= 0 {
 		maxPerCluster = 4
 	}
-	s := &workScheduler{
+	return &workScheduler{
 		inFlight:       make(map[workKey]*inFlight),
 		lanes:          make(map[string]*clusterLane),
 		maxPerCluster:  maxPerCluster,
@@ -226,8 +224,6 @@ func newWorkScheduler(maxPerCluster int) *workScheduler {
 		initialBackoff: 100 * time.Millisecond,
 		maxBackoff:     1500 * time.Millisecond,
 	}
-	s.cond = sync.NewCond(&s.mu)
-	return s
 }
 
 func (s *workScheduler) configureRetries(retries int, initialBackoff, maxBackoff time.Duration) {
@@ -264,7 +260,6 @@ func (s *workScheduler) setMaxPerCluster(maxPerCluster int) {
 		s.grantNextWaitersLocked(lane)
 	}
 	s.mu.Unlock()
-	s.cond.Broadcast()
 }
 
 func (s *workScheduler) StatsSnapshot() SchedulerRunStatsSnapshot {
@@ -367,74 +362,89 @@ func (s *workScheduler) grantNextWaitersLocked(lane *clusterLane) {
 			queuedWaitMs: qw,
 		})
 		w.runCtx = runCtx
-		w.cancel = cancel
 		w.ticket = ticket
 		close(w.ready)
 	}
 }
 
 func (s *workScheduler) acquireSlot(cluster string, prio WorkPriority, parentCtx context.Context, key workKey, inf *inFlight) (context.Context, func(), error) {
-	for {
-		if err := parentCtx.Err(); err != nil {
-			return nil, nil, err
-		}
-
-		s.mu.Lock()
-		lane := s.laneLocked(cluster)
-		s.grantNextWaitersLocked(lane)
-
-		if len(lane.runners) < s.maxPerCluster {
-			runCtx, cancel := context.WithCancel(parentCtx)
-			ticket := &slotTicket{}
-			now := time.Now()
-			lane.runners = append(lane.runners, &laneRunner{
-				key:          key,
-				inf:          inf,
-				cancel:       cancel,
-				ticket:       ticket,
-				startedAt:    now,
-				priority:     prio,
-				source:       workSourceOrAPI(parentCtx),
-				queuedWaitMs: 0,
-			})
-			s.mu.Unlock()
-			release := func() { s.releaseSlot(cluster, ticket) }
-			return runCtx, release, nil
-		}
-
-		if idx := findPreemptVictim(lane, prio); idx >= 0 {
-			s.stats.recordPreemption()
-			lane.runners[idx].cancel()
-			s.cond.Wait()
-			s.mu.Unlock()
-			continue
-		}
-
-		lane.seq++
-		me := &waiterNode{
-			priority:   prio,
-			seq:        lane.seq,
-			key:        key,
-			inf:        inf,
-			parentCtx:  parentCtx,
-			ready:      make(chan struct{}),
-			enqueuedAt: time.Now(),
-			source:     workSourceOrAPI(parentCtx),
-		}
-		heap.Push(&lane.waiters, me)
+	s.mu.Lock()
+	if err := parentCtx.Err(); err != nil {
 		s.mu.Unlock()
-
-		select {
-		case <-parentCtx.Done():
-			s.mu.Lock()
-			me.abandoned = true
-			s.mu.Unlock()
-			return nil, nil, parentCtx.Err()
-		case <-me.ready:
-			release := func() { s.releaseSlot(cluster, me.ticket) }
-			return me.runCtx, release, nil
-		}
+		return nil, nil, err
 	}
+	lane := s.laneLocked(cluster)
+	s.grantNextWaitersLocked(lane)
+
+	if len(lane.runners) < s.maxPerCluster {
+		runCtx, cancel := context.WithCancel(parentCtx)
+		ticket := &slotTicket{}
+		now := time.Now()
+		lane.runners = append(lane.runners, &laneRunner{
+			key:          key,
+			inf:          inf,
+			cancel:       cancel,
+			ticket:       ticket,
+			startedAt:    now,
+			priority:     prio,
+			source:       workSourceOrAPI(parentCtx),
+			queuedWaitMs: 0,
+		})
+		s.mu.Unlock()
+		return s.acceptSlot(cluster, runCtx, ticket)
+	}
+
+	if idx := findPreemptVictim(lane, prio); idx >= 0 {
+		// The victim owns its slot until Run returns. Queue normally so
+		// the caller can cancel independently of the victim's cleanup.
+		s.stats.recordPreemption()
+		lane.runners[idx].cancel()
+	}
+
+	lane.seq++
+	me := &waiterNode{
+		priority:   prio,
+		seq:        lane.seq,
+		key:        key,
+		inf:        inf,
+		parentCtx:  parentCtx,
+		ready:      make(chan struct{}),
+		enqueuedAt: time.Now(),
+		source:     workSourceOrAPI(parentCtx),
+	}
+	heap.Push(&lane.waiters, me)
+	s.mu.Unlock()
+
+	select {
+	case <-parentCtx.Done():
+		s.mu.Lock()
+		// A grant can race with Done, even if select chose cancellation.
+		ticket := me.ticket
+		if ticket == nil {
+			for i, w := range lane.waiters {
+				if w == me {
+					heap.Remove(&lane.waiters, i)
+					break
+				}
+			}
+		}
+		s.mu.Unlock()
+		if ticket != nil {
+			s.releaseSlot(cluster, ticket)
+		}
+		return nil, nil, parentCtx.Err()
+	case <-me.ready:
+		return s.acceptSlot(cluster, me.runCtx, me.ticket)
+	}
+}
+
+// Until this handoff succeeds, acquisition owns the grant, not Run.
+func (s *workScheduler) acceptSlot(cluster string, runCtx context.Context, ticket *slotTicket) (context.Context, func(), error) {
+	if err := runCtx.Err(); err != nil {
+		s.releaseSlot(cluster, ticket)
+		return nil, nil, err
+	}
+	return runCtx, func() { s.releaseSlot(cluster, ticket) }, nil
 }
 
 func (s *workScheduler) releaseSlot(cluster string, ticket *slotTicket) {
@@ -442,13 +452,13 @@ func (s *workScheduler) releaseSlot(cluster string, ticket *slotTicket) {
 	lane := s.laneLocked(cluster)
 	for i, r := range lane.runners {
 		if r.ticket == ticket {
+			r.cancel()
 			lane.runners = append(lane.runners[:i], lane.runners[i+1:]...)
 			break
 		}
 	}
 	s.grantNextWaitersLocked(lane)
 	s.mu.Unlock()
-	s.cond.Broadcast()
 }
 
 // Run executes work for key with in-flight de-duplication. Equivalent in-flight shares one result;
