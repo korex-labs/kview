@@ -83,6 +83,12 @@ export default function RightDrawer(props: Props) {
     <Drawer
       anchor="right"
       {...rest}
+      className={[rest.className, "kview-right-drawer"].filter(Boolean).join(" ")}
+      sx={[
+        ...(Array.isArray(rest.sx) ? rest.sx : [rest.sx ?? {}]),
+        // Raise the entire drawer stack together, so nested drawers still open on top.
+        { "body:has(.kview-right-drawer-expanded) &": { zIndex: theme => theme.zIndex.modal - 1 } },
+      ]}
       onClose={(event, reason) => {
         onClose?.(event, reason);
       }}
@@ -112,7 +118,9 @@ export default function RightDrawer(props: Props) {
             borderBottomLeftRadius: 8,
             ...(typeof slotProps?.paper === "object" && "sx" in slotProps.paper ? slotProps.paper.sx : {}),
             ...(drawerExpanded ? {
-              width: "100vw",
+              mt: 0,
+              height: "100%",
+              width: "100%",
               maxWidth: "none",
               borderRadius: 0,
             } : {}),

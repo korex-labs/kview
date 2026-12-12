@@ -176,7 +176,7 @@ it("maximizes the mounted panel, switches between local and Pod sessions, and re
     expect(document.activeElement).toBe(maximize);
     expect(getComputedStyle(panel).left).toBe("320px");
     expect(getComputedStyle(panel.lastElementChild!).height).toBe("317px");
-    expect(document.documentElement.style.getPropertyValue("--bottom-panel-offset")).toBe("345px");
+    expect(document.documentElement.style.getPropertyValue("--bottom-panel-offset")).toBe("356px");
     expect(podTab.getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("textbox")).toBe(pod);
     expect(xterms.get(pod as HTMLTextAreaElement)).toBe(podSession);

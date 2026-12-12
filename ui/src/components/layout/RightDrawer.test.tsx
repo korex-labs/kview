@@ -131,8 +131,9 @@ describe("RightDrawer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Expand drawer to full screen" }));
     await waitFor(() => expect(drawerPaper()?.classList.contains("kview-right-drawer-expanded")).toBe(true));
     const expandedStyle = window.getComputedStyle(drawerPaper()!);
-    expect(expandedStyle.marginTop).toBe("64px");
-    expect(expandedStyle.height).toContain("100% - 64px");
+    expect(parseFloat(expandedStyle.marginTop)).toBe(0);
+    expect(expandedStyle.width).toBe("100%");
+    expect(expandedStyle.height).toBe("100%");
     expect(screen.getByRole("button", { name: "Restore drawer size" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Restore drawer size" }));

@@ -1,3 +1,4 @@
+import { shellFooterHeight } from "../layout/shellMetrics";
 import { overflowOnlyTabsProps } from "../../theme/tabTokens";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Box, Tabs, Tab, Tooltip, Typography } from "@mui/material";
@@ -105,7 +106,7 @@ export default function ActivityPanel({
   }, [height, onHeightChange]);
 
   useEffect(() => {
-    const offset = open ? `${HEADER_HEIGHT + height}px` : `${HEADER_HEIGHT}px`;
+    const offset = `${shellFooterHeight + (open ? height + 5 : 0)}px`;
     document.documentElement.style.setProperty("--bottom-panel-offset", offset);
   }, [open, height]);
 
@@ -215,7 +216,7 @@ export default function ActivityPanel({
         bgcolor: "var(--bg-elevated)",
         color: "var(--text-primary)",
         // Keep the panel above drawers and main content.
-        zIndex: covered ? 1100 : (theme) => theme.zIndex.modal - 1,
+        zIndex: covered ? 1100 : (theme) => theme.zIndex.modal - 2,
       }}
     >
       {open && !maximized && (
@@ -235,7 +236,9 @@ export default function ActivityPanel({
           display: "flex",
           alignItems: "center",
           px: 1,
-          py: 0.25,
+          height: shellFooterHeight - 1,
+          boxSizing: "border-box",
+          flexShrink: 0,
           borderBottom: open ? "1px solid var(--border-subtle)" : "none",
           bgcolor: "var(--bg-primary)",
           backdropFilter: "blur(10px)",
@@ -298,7 +301,7 @@ export default function ActivityPanel({
         </Tooltip>
         {open && (
           <AppIconButton
-            tooltip={fullscreenLabel}
+            tooltip={maximized ? "Return the activity panel to the bottom of the window" : "Expand the activity panel to fill the window"}
             label={fullscreenLabel}
             aria-pressed={maximized}
             onClick={(event) => {

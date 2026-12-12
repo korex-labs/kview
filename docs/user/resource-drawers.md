@@ -10,8 +10,7 @@ objects, events, metadata, YAML, and supported actions.
 
 ## Main Controls
 
-- **Expand drawer to full screen**: uses the full available application workspace
-  below the persistent header for dense details or logs. Select **Restore drawer
+- **Expand drawer to full screen**: covers the entire window, including the header, sidebar and activity panel for dense details or logs. Select **Restore drawer
   size** to return to the previous width. Closing the drawer also leaves
   full-screen mode, so the next drawer opens normally.
 - **Overview tab**: starts with actions and attention-worthy state, then shows

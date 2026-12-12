@@ -1,3 +1,4 @@
+import { shellFooterHeight } from "./layout/shellMetrics";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Box,
@@ -285,8 +286,7 @@ export default function Sidebar(props: Props) {
           })}
         </Box>
 
-        <Box sx={{ pt: 0.5 }}>
-          <Divider sx={{ mb: 1 }} />
+        <Box sx={{ height: shellFooterHeight, boxSizing: "border-box", flexShrink: 0, display: "flex", alignItems: "center", gap: 1, mx: -2, px: 2, borderTop: "1px solid var(--border-subtle)" }}>
           <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
             kview {currentVersion}
           </Typography>
@@ -301,7 +301,7 @@ export default function Sidebar(props: Props) {
               color="warning"
               variant="outlined"
               label={`Update ${updateRelease.latestTag}`}
-              sx={{ mt: 0.75, maxWidth: "100%" }}
+              sx={{ ml: "auto", minWidth: 0 }}
             />
           ) : null}
         </Box>

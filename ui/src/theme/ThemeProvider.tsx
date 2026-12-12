@@ -187,6 +187,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         zIndex: {
           modal: 1700,
           snackbar: 1750,
+          tooltip: 1800,
         },
       }),
     [effectiveMode],
