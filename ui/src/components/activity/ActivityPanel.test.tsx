@@ -12,8 +12,12 @@ vi.mock("../../api", async (original) => ({ ...await original<typeof import("../
 vi.mock("../../connectionState", () => ({ useConnectionState: () => ({ health: "healthy", backendHealth: "healthy", clusterHealth: "healthy" }) }));
 vi.mock("../../utils/usePageVisible", () => ({ default: () => true }));
 vi.mock("../../investigationSnapshots", () => ({ listInvestigationSnapshots: () => Promise.resolve([]) }));
-vi.mock("./DeferredTerminalSessionView", () => ({ default: ({ id, active, focusNonce }: { id: string; active: boolean; focusNonce: number }) =>
-  <textarea aria-label={`Terminal ${id}`} data-active={active} data-focus-nonce={focusNonce} /> }));
+vi.mock("./DeferredTerminalSessionView", async (original) => {
+  const { default: Session } = await original<typeof import("./DeferredTerminalSessionView")>();
+  return { default: (props: React.ComponentProps<typeof Session>) => props.id === "pod-session"
+    ? <Session {...props} />
+    : <textarea aria-label={`Terminal ${props.id}`} data-active={props.active} data-focus-nonce={props.focusNonce} /> };
+});
 
 const xterms = vi.hoisted(() => new Map<HTMLTextAreaElement, { input(data: string): void; writes: string[] }>());
 vi.mock("@xterm/xterm", () => ({ Terminal: class {
@@ -21,7 +25,7 @@ vi.mock("@xterm/xterm", () => ({ Terminal: class {
   textarea = document.createElement("textarea");
   writes: string[] = [];
   loadAddon() {}
-  open(host: HTMLElement) { host.appendChild(this.textarea); }
+  open(host: HTMLElement) { this.textarea.className = "xterm-helper-textarea"; host.appendChild(this.textarea); }
   focus() { this.textarea.focus(); }
   onData(input: (data: string) => void) {
     xterms.set(this.textarea, { input, writes: this.writes });
@@ -118,10 +122,88 @@ it("keeps independent local streams and drafts across navigation and cancels onl
     expect(screen.queryByRole("tab", { name: /^Local 2/ })).toBeNull();
     expect(requests[4].signal?.aborted).toBe(false);
     expect(screen.getByRole("button", { name: "Collapse activity panel" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Maximize activity panel" }));
     fireEvent.click(within(screen.getByRole("tab", { name: /^Local 1/ })).getByRole("button", { name: "Close terminal" }));
-    await screen.findByRole("button", { name: "Expand activity panel" });
+    expect(document.activeElement).toBe(await screen.findByRole("button", { name: "Expand activity panel" }));
     expect(requests[4].signal?.aborted).toBe(true);
     view.unmount();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("maximizes the mounted panel, switches between local and Pod sessions, and restores docked layout", async () => {
+  vi.mocked(apiGet).mockImplementation(async path => ({ items: path === "/api/sessions" ? [
+    { id: "pod-session", type: "terminal", title: "Pod shell", targetResource: "worker", status: "running" },
+  ] : [] }) as never);
+  let receivePodOutput: (event: { data: string }) => void;
+  const connected = vi.fn();
+  const closed = vi.fn();
+  vi.stubGlobal("WebSocket", class {
+    static OPEN = 1;
+    readyState = 1;
+    set onmessage(handler: (event: { data: string }) => void) { receivePodOutput = handler; }
+    constructor(url: string) { connected(url); }
+    send() {}
+    close() { closed(); }
+  });
+  const heightChanged = vi.fn();
+  const openChanged = vi.fn();
+  const button = (name: string) => screen.getByRole("button", { name });
+  try {
+    await act(async () => { render(<UserSettingsProvider><LocalTerminalProvider>
+      <LocalTerminalMenu context="east" namespace="blue" onReveal={() => {}} />
+      <ActivityPanel token="fixture" initialHeight={317} onHeightChange={heightChanged} onOpenChange={openChanged} />
+    </LocalTerminalProvider></UserSettingsProvider>); });
+    fireEvent.click(button("Local terminals"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "New Terminal" }));
+    const local = await screen.findByRole("textbox", { name: "Local command" }) as HTMLTextAreaElement;
+    const editor = xterms.get(local)!;
+    act(() => editor.input("k get "));
+    const panel = screen.getByTestId("activity-panel");
+    const maximize = button("Maximize activity panel");
+    fireEvent.click(maximize);
+    expect(getComputedStyle(panel).top).toBe("0px");
+    expect(getComputedStyle(panel).left).toBe("0px");
+    expect(fireEvent.keyDown(local, { key: "Escape" })).toBe(true);
+    expect(button("Restore activity panel")).toBe(maximize);
+    const podTab = screen.getByRole("tab", { name: /Pod shell/ });
+    fireEvent.click(podTab);
+    const pod = await screen.findByRole("textbox");
+    expect(pod).not.toBe(local);
+    const podSession = xterms.get(pod as HTMLTextAreaElement);
+    expect(podSession).toBeDefined();
+    receivePodOutput!({ data: "pod output before restore" });
+    fireEvent.keyDown(podTab, { key: "Escape" });
+    expect(document.activeElement).toBe(maximize);
+    expect(getComputedStyle(panel).left).toBe("320px");
+    expect(getComputedStyle(panel.lastElementChild!).height).toBe("317px");
+    expect(document.documentElement.style.getPropertyValue("--bottom-panel-offset")).toBe("345px");
+    expect(podTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("textbox")).toBe(pod);
+    expect(xterms.get(pod as HTMLTextAreaElement)).toBe(podSession);
+    fireEvent.click(screen.getByRole("tab", { name: /^Local 1/ }));
+    expect(screen.getByRole("textbox", { name: "Local command" })).toBe(local);
+    act(() => editor.input("pods"));
+    expect(editor.writes[editor.writes.length - 1]).toContain("k get pods");
+    expect(podSession!.writes.filter(text => text === "pod output before restore")).toHaveLength(1);
+    expect(connected).toHaveBeenCalledTimes(1);
+    expect(closed).not.toHaveBeenCalled();
+    expect(heightChanged).not.toHaveBeenCalled();
+    expect(openChanged).not.toHaveBeenCalled();
+    fireEvent.click(maximize);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(
+      '{"type":"stdout","text":"kind: List\\n"}\n{"type":"exit","code":0}\n'
+    )));
+    await act(async () => { editor.input(" -o yaml"); editor.input("\r"); });
+    fireEvent.click(await screen.findByRole("button", { name: "View YAML" }));
+    const dialog = screen.getByRole("dialog", { name: "YAML output" });
+    expect(Number(getComputedStyle(dialog.closest(".MuiModal-root")!).zIndex)).toBeGreaterThan(Number(getComputedStyle(panel).zIndex));
+    fireEvent.keyDown(within(dialog).getByRole("button", { name: "Close" }), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(button("Restore activity panel")).toBe(maximize);
+    fireEvent.click(button("Collapse activity panel"));
+    expect(document.activeElement).toBe(button("Expand activity panel"));
+    fireEvent.click(button("Expand activity panel"));
+    expect(button("Maximize activity panel").getAttribute("aria-pressed")).toBe("false");
   } finally { vi.unstubAllGlobals(); }
 });
 

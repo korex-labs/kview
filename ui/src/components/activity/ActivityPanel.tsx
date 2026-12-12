@@ -1,6 +1,8 @@
 import { overflowOnlyTabsProps } from "../../theme/tabTokens";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Box, Tabs, Tab, Tooltip, Typography } from "@mui/material";
+import FullscreenOutlinedIcon from "@mui/icons-material/FullscreenOutlined";
+import FullscreenExitOutlinedIcon from "@mui/icons-material/FullscreenExitOutlined";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ActivityTabs from "./ActivityTabs";
@@ -44,7 +46,21 @@ export default function ActivityPanel({
 }: Props) {
   const { backendHealth, clusterHealth, cluster } = useConnectionState();
   const effectiveClusterHealth = backendHealth === "healthy" && clusterHealth === "healthy" ? "healthy" : "unhealthy";
-  const [open, setOpen] = useState(() => initialOpen);
+  const [mode, setMode] = useState<"collapsed" | "docked" | "maximized">(initialOpen ? "docked" : "collapsed");
+  const open = mode !== "collapsed";
+  const maximized = mode === "maximized";
+  const fullscreenLabel = maximized ? "Restore activity panel" : "Maximize activity panel";
+  const fullscreenButton = useRef<HTMLButtonElement | null>(null);
+  const header = useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    if (!maximized && fullscreenButton.current) {
+      if (!covered) {
+        const target = open ? fullscreenButton.current : header.current?.querySelector<HTMLButtonElement>("[data-testid='activity-panel-toggle']");
+        target?.focus({ preventScroll: true });
+      }
+      fullscreenButton.current = null;
+    }
+  }, [covered, maximized, open]);
   const [tab, setTab] = useState(0);
   const [height, setHeight] = useState(() => clampPanelHeight(initialHeight));
   const [dragging, setDragging] = useState(false);
@@ -61,12 +77,15 @@ export default function ActivityPanel({
 
   const previousTerminalCount = useRef(0);
   useEffect(() => {
-    if (previousTerminalCount.current > 0 && tabCounts.terminals === 0 && tab === 2 && !covered) setOpen(false);
+    if (previousTerminalCount.current > 0 && tabCounts.terminals === 0 && tab === 2 && !covered) setMode("collapsed");
     previousTerminalCount.current = tabCounts.terminals;
   }, [tabCounts.terminals, tab, covered]);
 
   const updateOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
-    setOpen(next);
+    setMode(prev => {
+      const shouldOpen = typeof next === "function" ? next(prev !== "collapsed") : next;
+      return shouldOpen ? (prev === "collapsed" ? "docked" : prev) : "collapsed";
+    });
   }, []);
 
   useEffect(() => {
@@ -172,20 +191,34 @@ export default function ActivityPanel({
   return (
     <Box
       data-testid="activity-panel"
+      onKeyDown={(event) => {
+        if (!maximized || covered || event.key !== "Escape" || event.defaultPrevented) return;
+        const target = event.target;
+        // Portaled menus/dialogs bubble through React, not through the panel DOM.
+        if (!(target instanceof Element) || !event.currentTarget.contains(target) ||
+            target.closest('[role="dialog"], [role="menu"], [role="listbox"], .MuiModal-root')) return;
+        event.stopPropagation(); // Do not dismiss a resource drawer behind the panel.
+        if (target.closest('input, textarea, select, [contenteditable="true"], .xterm')) return;
+        event.preventDefault();
+        setMode("docked");
+      }}
       sx={{
         position: "fixed",
         // Align with main content area, not covering the permanent sidebar.
-        left: 320,
+        left: maximized ? 0 : 320,
+        top: maximized ? 0 : undefined,
+        display: "flex",
+        flexDirection: "column",
         right: 0,
         bottom: 0,
         borderTop: "1px solid var(--border-subtle)",
         bgcolor: "var(--bg-elevated)",
         color: "var(--text-primary)",
         // Keep the panel above drawers and main content.
-        zIndex: covered ? 1100 : 1400,
+        zIndex: covered ? 1100 : (theme) => theme.zIndex.modal - 1,
       }}
     >
-      {open && (
+      {open && !maximized && (
         <Box
           sx={{
             height: 5,
@@ -196,6 +229,7 @@ export default function ActivityPanel({
         />
       )}
       <Box
+        ref={header}
         onDoubleClick={() => updateOpen((v) => !v)}
         sx={{
           display: "flex",
@@ -262,6 +296,21 @@ export default function ActivityPanel({
             </Box>
           </Box>
         </Tooltip>
+        {open && (
+          <AppIconButton
+            tooltip={fullscreenLabel}
+            label={fullscreenLabel}
+            aria-pressed={maximized}
+            onClick={(event) => {
+              fullscreenButton.current = event.currentTarget;
+              setDragging(false);
+              setMode(maximized ? "docked" : "maximized");
+            }}
+            onDoubleClick={(event) => event.stopPropagation()}
+          >
+            {maximized ? <FullscreenExitOutlinedIcon fontSize="small" /> : <FullscreenOutlinedIcon fontSize="small" />}
+          </AppIconButton>
+        )}
         <AppIconButton
           tooltip={open ? "Collapse activity panel" : "Expand activity panel"}
           label={open ? "Collapse activity panel" : "Expand activity panel"}
@@ -274,7 +323,8 @@ export default function ActivityPanel({
       </Box>
       <Box
         sx={{
-          height: open ? height : 0,
+          height: maximized ? undefined : open ? height : 0,
+          flex: maximized ? 1 : undefined,
           px: 0,
           py: 0,
           display: "flex",

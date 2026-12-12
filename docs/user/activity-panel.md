@@ -13,6 +13,13 @@ and port forwards.
 
 - **Collapse / expand**: use the chevron button or double-click the panel
   header.
+- **Maximize activity panel**: use the fullscreen button beside the chevron to
+  fill the app window without leaving the current view. You can switch sections
+  and terminal tabs without reconnecting or losing typed input. Choose **Restore
+  activity panel** to return to the previous height with the current tab selected.
+  Escape also restores the panel when focus is on a panel control; terminal input,
+  menus, and dialogs keep their own Escape behavior. Collapsing the panel exits
+  fullscreen, including when you close the last terminal from the Terminals tab.
 - **Resize**: drag the top edge of the open panel.
 - **Status area**: shows backend and cluster status dots plus active context
   details on hover.
