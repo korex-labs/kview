@@ -16,6 +16,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/korex-labs/kview/v5/internal/cluster"
 	kubeactions "github.com/korex-labs/kview/v5/internal/kube/actions"
@@ -85,6 +86,7 @@ type Session struct {
 	records []Record
 	closed  bool
 	jobName string
+	jobUID  types.UID
 	logged  map[string]bool
 }
 
@@ -108,10 +110,6 @@ func (m *Manager) Start(ctx context.Context, clients *cluster.Clients, req Start
 		cancel:     cancel,
 		logged:     map[string]bool{},
 	}
-
-	m.mu.Lock()
-	m.sessions[id] = s
-	m.mu.Unlock()
 
 	s.append(Record{Type: "status", Phase: "creating", Message: fmt.Sprintf("Creating debug Job from %s %s/%s", req.Kind, req.Namespace, req.Name)})
 
@@ -137,8 +135,12 @@ func (m *Manager) Start(ctx context.Context, clients *cluster.Clients, req Start
 		cancel()
 		return nil, err
 	}
-	s.setJobName(created.Name)
+	s.setJob(created.Name, created.UID)
 	s.append(Record{Type: "status", Phase: "waiting", JobName: created.Name, Message: fmt.Sprintf("Created Job %s/%s", req.Namespace, created.Name)})
+
+	m.mu.Lock()
+	m.sessions[id] = s
+	m.mu.Unlock()
 
 	go s.run(runCtx)
 	go m.expireLater(id, sessionTTL)
@@ -169,14 +171,22 @@ func (m *Manager) Stop(ctx context.Context, id string) (*StartResponse, error) {
 	if !ok {
 		return nil, fmt.Errorf("debug run not found")
 	}
-	jobName := s.currentJobName()
+	s.mu.Lock()
+	jobName, jobUID := s.jobName, s.jobUID
+	s.mu.Unlock()
 	if jobName == "" {
 		return nil, fmt.Errorf("debug run has no Job yet")
+	}
+	if jobUID == "" {
+		err := fmt.Errorf("cannot stop Job %s/%s without its UID", s.namespace, jobName)
+		s.append(Record{Type: "status", Level: "error", Phase: "stopping", JobName: jobName, Message: err.Error()})
+		return nil, err
 	}
 	s.append(Record{Type: "status", Phase: "stopping", JobName: jobName, Message: fmt.Sprintf("Deleting Job %s/%s", s.namespace, jobName)})
 	policy := metav1.DeletePropagationBackground
 	err := s.clients.Clientset.BatchV1().Jobs(s.namespace).Delete(ctx, jobName, metav1.DeleteOptions{
 		PropagationPolicy: &policy,
+		Preconditions:     &metav1.Preconditions{UID: &jobUID},
 	})
 	if err != nil && !apierrors.IsNotFound(err) {
 		s.append(Record{Type: "status", Level: "error", Phase: "stopping", JobName: jobName, Message: err.Error()})
@@ -464,9 +474,9 @@ func (s *Session) close() {
 	s.mu.Unlock()
 }
 
-func (s *Session) setJobName(name string) {
+func (s *Session) setJob(name string, uid types.UID) {
 	s.mu.Lock()
-	s.jobName = name
+	s.jobName, s.jobUID = name, uid
 	s.mu.Unlock()
 }
 

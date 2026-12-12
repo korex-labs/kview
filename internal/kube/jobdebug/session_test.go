@@ -2,16 +2,25 @@ package jobdebug
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+
+	"github.com/korex-labs/kview/v5/internal/cluster"
 )
 
 func TestManager_StartNilClients(t *testing.T) {
@@ -247,7 +256,7 @@ func TestSession_JobName(t *testing.T) {
 	if s.currentJobName() != "" {
 		t.Error("expected empty job name initially")
 	}
-	s.setJobName("test-job-abc")
+	s.setJob("test-job-abc", "uid")
 	if got := s.currentJobName(); got != "test-job-abc" {
 		t.Errorf("expected test-job-abc, got %q", got)
 	}
@@ -264,6 +273,135 @@ func TestSession_LoggedContainer(t *testing.T) {
 	}
 	if s.hasLoggedContainer("pod", "app", true) {
 		t.Error("previous log should not be marked when current was marked")
+	}
+}
+
+type jobTransport func(*http.Request) (*http.Response, error)
+
+func (f jobTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+func TestManager_JobLifecycle(t *testing.T) {
+	const jobs = "/apis/batch/v1/namespaces/ns/jobs"
+	for _, tc := range []struct {
+		name       string
+		failMethod string
+		createdUID string
+		liveUID    string
+	}{
+		{"success", "", "original", "original"},
+		{"same-name replacement", "", "original", "replacement"},
+		{"already gone", "", "original", ""},
+		{"missing UID", "", "", "replacement"},
+		{"build error", "GET", "", ""},
+		{"create error", "POST", "", ""},
+		{"delete error", "DELETE", "original", "original"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := NewManager()
+			var deletes atomic.Int32
+			transport := jobTransport(func(r *http.Request) (*http.Response, error) {
+				if r.Body != nil {
+					defer r.Body.Close()
+				}
+				reply := func(code int, body string) (*http.Response, error) {
+					return &http.Response{StatusCode: code, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+				}
+				forbidden := func() (*http.Response, error) {
+					return reply(403, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","code":403}`)
+				}
+				switch r.Method + " " + r.URL.Path {
+				case "GET " + jobs + "/source", "POST " + jobs:
+					m.mu.Lock()
+					count := len(m.sessions)
+					m.mu.Unlock()
+					if count != 0 {
+						t.Error("session published before create succeeded")
+					}
+					if r.Method == tc.failMethod {
+						return forbidden()
+					}
+					if r.Method == "GET" {
+						return reply(200, `{"metadata":{"namespace":"ns","name":"source","uid":"source-uid"}}`)
+					}
+					return reply(201, `{"metadata":{"namespace":"ns","name":"debug","uid":"`+tc.createdUID+`"}}`)
+				case "DELETE " + jobs + "/debug":
+					deletes.Add(1)
+					var opts metav1.DeleteOptions
+					if err := json.NewDecoder(r.Body).Decode(&opts); err != nil {
+						return nil, err
+					}
+					if opts.PropagationPolicy == nil || *opts.PropagationPolicy != metav1.DeletePropagationBackground {
+						t.Error("expected background deletion")
+					}
+					if opts.Preconditions == nil || opts.Preconditions.UID == nil || *opts.Preconditions.UID != "original" {
+						t.Error("DELETE must require UID from Create")
+						return forbidden()
+					}
+					if r.Method == tc.failMethod {
+						return forbidden()
+					}
+					if tc.liveUID == "" {
+						return reply(404, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"NotFound","code":404}`)
+					}
+					if string(*opts.Preconditions.UID) != tc.liveUID {
+						return reply(409, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Conflict","code":409}`)
+					}
+					return reply(200, `{}`)
+				default:
+					// Background polling and the final log sweep have no pods or events.
+					if r.Method == "GET" {
+						return reply(200, `{"items":[]}`)
+					}
+					return nil, fmt.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+				}
+			})
+			cfg := &rest.Config{Host: "https://synthetic.invalid", Transport: transport}
+			cfg.ContentType = "application/json"
+			cs, err := kubernetes.NewForConfig(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := context.Background()
+			start, err := m.Start(ctx, &cluster.Clients{Clientset: cs}, StartRequest{Context: "ctx", Namespace: "ns", Kind: SourceJob, Name: "source"})
+			if tc.failMethod == "GET" || tc.failMethod == "POST" {
+				if !apierrors.IsForbidden(err) || start != nil || len(m.sessions) != 0 {
+					t.Fatalf("failed start: response=%v err=%v sessions=%d", start, err, len(m.sessions))
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer m.Close(start.ID)
+			stop, err := m.Stop(ctx, start.ID)
+			wantDeletes := int32(1)
+			switch {
+			case tc.createdUID == "":
+				wantDeletes = 0
+				if err == nil || !strings.Contains(err.Error(), "UID") || stop != nil {
+					t.Fatalf("missing UID: stop=%v err=%v", stop, err)
+				}
+			case tc.failMethod == "DELETE":
+				if !apierrors.IsForbidden(err) || stop != nil {
+					t.Fatalf("expected forbidden, got stop=%v err=%v", stop, err)
+				}
+			case tc.liveUID == "replacement":
+				if !apierrors.IsConflict(err) || stop != nil {
+					t.Fatalf("expected conflict, got stop=%v err=%v", stop, err)
+				}
+			default:
+				if err != nil || stop == nil || *stop != *start {
+					t.Fatalf("expected successful stop, got stop=%v err=%v", stop, err)
+				}
+			}
+			m.Close(start.ID)
+			m.Close(start.ID)
+			if _, ok := m.Get(start.ID); ok || deletes.Load() != wantDeletes {
+				t.Fatalf("after close: registered=%v deletes=%d, want %d", ok, deletes.Load(), wantDeletes)
+			}
+		})
 	}
 }
 

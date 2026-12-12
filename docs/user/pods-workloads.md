@@ -175,8 +175,9 @@ kview starts the Job and opens a debug dialog that streams:
 - **Events**: Kubernetes events observed for the run.
 
 The debug dialog includes **Stop job**. Press it once to arm the destructive
-action, then press **Confirm stop job** to stop the debug Job. Closing the
-dialog stops watching the debug session; it does not mean the normal Job or
+action, then press **Confirm stop job** to stop the debug Job. kview requires
+the original Job UID and will not delete a replacement with the same name.
+Closing the dialog stops watching the debug session; it does not mean the normal Job or
 CronJob action succeeded without checking the final Job state.
 
 ## Common Workflows
