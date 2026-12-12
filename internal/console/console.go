@@ -22,7 +22,7 @@ import (
 
 type client func(context.Context, *rest.Config, string, []string, genericiooptions.IOStreams) error
 
-var clients = map[string]client{"kubectl": kubectl, "k": kubectl}
+var clients = map[string]client{"kubectl": kubectl, "k": kubectl, "helm": helm, "h": helm}
 
 func Run(ctx context.Context, cfg *rest.Config, namespace, line string, streams genericiooptions.IOStreams) error {
 	args := strings.Fields(line)
@@ -37,7 +37,7 @@ func Run(ctx context.Context, cfg *rest.Config, namespace, line string, streams 
 		}
 	}
 	if len(args) == 0 || clients[args[0]] == nil {
-		return errors.New("expected kubectl or k")
+		return errors.New("expected kubectl, k, helm or h")
 	}
 	return clients[args[0]](ctx, cfg, namespace, args[1:], streams)
 }
@@ -118,7 +118,7 @@ func kubectlCommand(ctx context.Context, cfg *rest.Config, namespace string, str
 	}}
 	cmd.Aliases = []string{"list"}
 	root.AddCommand(cmd)
-	addInfoCommands(root, &f, streams)
+	addInfoCommands(root, &f, streams, scope)
 	addObserveCommands(root, cfg, streams, scope)
 	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
 		if cmd.Name() == "help" {

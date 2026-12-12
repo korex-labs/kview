@@ -12,21 +12,68 @@ import (
 	"k8s.io/client-go/rest"
 	"net/http"
 	"strings"
+	"sync"
+	"unicode/utf8"
 )
 
 type consoleOutput struct {
 	kind string
 	emit func(any) error
+	mu   sync.Mutex // serialize writes to this stream, including its UTF-8 tail
+	tail []byte     // incomplete UTF-8 rune, at most three bytes
 }
 
-func (s consoleOutput) Write(p []byte) (int, error) {
-	if err := s.emit(struct {
+// Even at encoding/json's worst expansion (six bytes per input byte), the
+// envelope plus escaped text stays below the UI's 1 MiB per-line limit.
+const consoleChunk = 64 << 10
+
+func (s *consoleOutput) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	written := 0
+	for len(p) > 0 {
+		n := min(len(p), consoleChunk-len(s.tail))
+		chunk := p[:n]
+		if len(s.tail) > 0 {
+			chunk = append(s.tail, chunk...)
+		}
+		end := len(chunk)
+		// Inspect only the last possible partial rune. Malformed bytes retain
+		// encoding/json's normal replacement behavior; they cannot stall writes.
+		for i := end - 1; i >= max(0, end-utf8.UTFMax+1); i-- {
+			if utf8.RuneStart(chunk[i]) {
+				if !utf8.FullRune(chunk[i:]) {
+					end = i
+				}
+				break
+			}
+		}
+		if end > 0 {
+			if err := s.send(chunk[:end]); err != nil {
+				return written, err
+			}
+		}
+		s.tail = append(s.tail[:0], chunk[end:]...)
+		written += n
+		p = p[n:]
+	}
+	return written, nil
+}
+
+func (s *consoleOutput) finish() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.tail) == 0 {
+		return nil
+	}
+	return s.send(s.tail)
+}
+
+func (s *consoleOutput) send(p []byte) error {
+	return s.emit(struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
-	}{s.kind, string(p)}); err != nil {
-		return 0, err
-	}
-	return len(p), nil
+	}{s.kind, string(p)})
 }
 func (s *Server) consoleConfig(w http.ResponseWriter, r *http.Request) (*rest.Config, bool) {
 	if s.token == "" || r.Header.Get("Authorization") != "Bearer "+s.token {
@@ -75,6 +122,28 @@ func (s *Server) consoleResources(w http.ResponseWriter, r *http.Request) {
 	}{names})
 }
 
+func (s *Server) consoleNames(w http.ResponseWriter, r *http.Request) {
+	cfg, ok := s.consoleConfig(w, r)
+	if !ok {
+		return
+	}
+	var body struct{ Namespace, Resource string }
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
+	d.DisallowUnknownFields()
+	if d.Decode(&body) != nil || body.Namespace == "" || body.Resource == "" || d.Decode(new(any)) != io.EOF {
+		writeErrorResponse(w, 400, "expected namespace and resource")
+		return
+	}
+	names, err := console.Names(r.Context(), cfg, body.Namespace, body.Resource)
+	if err != nil {
+		writeErrorResponse(w, 502, "name lookup unavailable")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string][]string{"names": names})
+}
+
 func (s *Server) runConsole(w http.ResponseWriter, r *http.Request) {
 	cfg, ok := s.consoleConfig(w, r)
 	if !ok {
@@ -99,7 +168,10 @@ func (s *Server) runConsole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	enc := json.NewEncoder(w)
+	var mu sync.Mutex // stdout and stderr share one encoder and response writer
 	emit := func(event any) error {
+		mu.Lock()
+		defer mu.Unlock()
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -112,8 +184,8 @@ func (s *Server) runConsole(w http.ResponseWriter, r *http.Request) {
 		}
 		return err
 	}
-	out := consoleOutput{"stdout", emit}
-	stderr := consoleOutput{"stderr", emit}
+	out := &consoleOutput{kind: "stdout", emit: emit}
+	stderr := &consoleOutput{kind: "stderr", emit: emit}
 	ns := *body.Namespace
 	if ns == "" {
 		ns = "default"
@@ -122,6 +194,9 @@ func (s *Server) runConsole(w http.ResponseWriter, r *http.Request) {
 	if err := console.Run(ctx, cfg, ns, *body.Line, genericiooptions.IOStreams{Out: out, ErrOut: stderr}); err != nil {
 		code = 1
 		fmt.Fprintln(stderr, err)
+	}
+	if out.finish() != nil || stderr.finish() != nil {
+		return
 	}
 	_ = emit(struct {
 		Type string `json:"type"`

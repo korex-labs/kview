@@ -67,7 +67,7 @@ func (s *requestScope) discover(g getter) ([]string, error) {
 					names[alias+"."+gv.Group] = true
 				}
 			}
-			if s.command == "resources" && len(names) > 8192 {
+			if (s.command == "resources" || s.command == "names") && len(names) > 8192 {
 				return nil, errors.New("discovery catalog exceeds limit")
 			}
 		}

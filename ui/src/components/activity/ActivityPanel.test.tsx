@@ -117,8 +117,11 @@ it("keeps independent local streams and drafts across navigation and cancels onl
     type("\x04"); // EOF at an empty prompt closes only this tab.
     expect(screen.queryByRole("tab", { name: /^Local 2/ })).toBeNull();
     expect(requests[4].signal?.aborted).toBe(false);
-    view.unmount();
+    expect(screen.getByRole("button", { name: "Collapse activity panel" })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("tab", { name: /^Local 1/ })).getByRole("button", { name: "Close terminal" }));
+    await screen.findByRole("button", { name: "Expand activity panel" });
     expect(requests[4].signal?.aborted).toBe(true);
+    view.unmount();
   } finally { vi.unstubAllGlobals(); }
 });
 

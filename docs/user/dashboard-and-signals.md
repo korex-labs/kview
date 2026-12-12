@@ -490,6 +490,8 @@ transient navigation. It changes the active list, namespace, and text filter,
 and clears stale quick-filter chips, but it does not select or modify a saved
 view. Use saved views when you want to preserve the resulting list layout.
 
+For a Pod signal, choose **Describe in console** on its row, or click the row and choose **Describe in console** on the Pod Overview. This opens a new local terminal in the Pod’s context and namespace with `k describe pod/<name>` ready to edit. Nothing runs until you press Enter. To start an interactive process inside the Pod instead, choose **Container shell**. The action is hidden when the source context or Pod identity cannot be verified.
+
 ## Signal Investigation
 
 Use **Investigate signal** when you want more context before deciding what

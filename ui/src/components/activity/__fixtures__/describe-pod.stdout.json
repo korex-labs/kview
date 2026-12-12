@@ -1,0 +1,6 @@
+[
+  "Name: web\nNamespace: ns\nKind: Pod\nAPI Version: v1\n",
+  "metadata:\n  labels:\n    app: web\nspec:\n  containers:\n  - image: fixture/web:1\n    name: web\nstatus:\n  phase: Running\n",
+  "Events:\n",
+  "  Normal  Started  Started container: web\n"
+]

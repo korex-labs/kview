@@ -95,6 +95,7 @@ import {
 import ServiceAccountDrawer from "../serviceaccounts/ServiceAccountDrawer";
 import NamespaceDrawer from "../namespaces/NamespaceDrawer";
 import Section from "../../shared/Section";
+import ResourceTerminalAction from "../../activity/ResourceTerminalAction";
 import DrawerActionStrip from "../../shared/DrawerActionStrip";
 import KeyValueTable from "../../shared/KeyValueTable";
 import AccessDeniedState from "../../shared/AccessDeniedState";
@@ -1367,6 +1368,9 @@ function PodDrawerContent(props: PodDrawerProps) {
                 <Box className="kview-native-scrollbar" sx={{ display: "flex", flexDirection: "column", gap: 2, height: "100%", overflow: "auto" }}>
                   {name && (
                     <DrawerActionStrip>
+                      {props.open && props.token && !err && loadedKey === requestKey && summary?.name === name && summary?.namespace === ns && (
+                        <ResourceTerminalAction context={detailContext} kind="Pod" namespace={ns} name={summary.name} onOpen={props.onClose} />
+                      )}
                       <AppButton
                         startIcon={<TerminalIcon />}
                         disabled={offline || creatingTerminal || actionableContainers.length === 0}
@@ -1379,7 +1383,7 @@ function PodDrawerContent(props: PodDrawerProps) {
                           setTerminalMenuAnchor(e.currentTarget);
                         }}
                       >
-                        Terminal
+                        Container shell
                       </AppButton>
                       {settings.podDebug.enabled ? (
                         <AppButton

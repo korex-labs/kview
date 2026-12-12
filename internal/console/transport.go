@@ -47,6 +47,8 @@ type requestScope struct {
 	routes            map[string]bool // group/version/resource -> namespaced, immutable after discovery
 	command           string
 	logPod            string
+	logDeployment     string
+	namePath          string
 	discoveryRequests atomic.Int32
 	namespace         string
 	allNamespaces     bool
@@ -92,7 +94,7 @@ func (s *requestScope) pin(owner context.Context, config *rest.Config) (*rest.Co
 				return nil, s.deny(invalidPrefix)
 			}
 			isLog := s.logPath(p)
-			if s.command == "resources" && s.discoveryRequests.Add(1) > 256 {
+			if (s.command == "resources" || s.command == "names") && s.discoveryRequests.Add(1) > 256 {
 				return nil, s.deny(discoveryLimit)
 			}
 			inspection := s.isInspection()
@@ -138,7 +140,7 @@ func (s *requestScope) pin(owner context.Context, config *rest.Config) (*rest.Co
 				release()
 				return nil, s.deny(redirectDenied)
 			}
-			if inspection || s.command == "resources" {
+			if inspection || s.command == "resources" || s.command == "names" || s.logDeployment != "" {
 				resp.Body = http.MaxBytesReader(nil, resp.Body, 4<<20)
 			}
 			resp.Body = scopedBody{resp.Body, release}
@@ -156,6 +158,13 @@ func (s *requestScope) logPath(path string) bool {
 }
 
 func (s *requestScope) allowedPath(path string) bool {
+	if s.command == "names" && s.namePath != "" {
+		return path == s.namePath
+	}
+	if s.command == "logs" && s.logDeployment != "" {
+		ns := "namespaces/" + s.namespace + "/"
+		return path == "apis/apps/v1/"+ns+"deployments/"+s.logDeployment || path == "apis/apps/v1/"+ns+"replicasets" || path == "api/v1/"+ns+"pods"
+	}
 	if path == "version" {
 		return s.command == "version"
 	}

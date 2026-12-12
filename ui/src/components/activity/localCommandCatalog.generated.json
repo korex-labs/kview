@@ -1,5 +1,7 @@
 {
   "clients": [
+    "h",
+    "helm",
     "k",
     "kubectl"
   ],

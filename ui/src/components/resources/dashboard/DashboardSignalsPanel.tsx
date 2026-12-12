@@ -27,6 +27,7 @@ import InfoHint from "../../shared/InfoHint";
 import ScopedCountChip from "../../shared/ScopedCountChip";
 import StatusChip from "../../shared/StatusChip";
 import OverflowTooltip from "../../shared/OverflowTooltip";
+import ResourceTerminalAction, { resourceDraft } from "../../activity/ResourceTerminalAction";
 import SignalActions from "../../shared/SignalActions";
 import SignalInvestigationDialog from "../../shared/SignalInvestigationDialog";
 import SignalMemoryHint from "../../shared/SignalMemoryHint";
@@ -276,6 +277,7 @@ function derivedFilterMatches(row: DerivedSignalRow, filter: string): boolean {
 // ---- exported component --------------------------------------------------
 
 type Props = {
+  sourceContext?: string;
   token: string;
   signalPanel: DashboardSignalsPanelData | undefined;
   signalFilter: string;
@@ -298,6 +300,7 @@ type Props = {
 };
 
 export default function DashboardSignalsPanel({
+  sourceContext,
   token,
   signalPanel,
   signalFilter,
@@ -601,7 +604,10 @@ export default function DashboardSignalsPanel({
               </TableHead>
               <TableBody>
               {visibleSignals.map((f) => {
-                const target = inspectTargetFromSignal(f);
+                const verifiedPod = f.kind !== "Pod" || (sourceContext && sourceContext === activeContext &&
+                  (!f.resourceKind || f.resourceKind === f.kind) && (!f.resourceName || f.resourceName === f.name) &&
+                  resourceDraft(f.kind, f.namespace, f.name));
+                const target = verifiedPod ? inspectTargetFromSignal(f) : null;
                 const actionableSignal = signalWithHistoryKey(f);
                 return (
                   <TableRow
@@ -616,6 +622,9 @@ export default function DashboardSignalsPanel({
                       <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexWrap: "nowrap" }}>
                         <StatusChip size="small" color={signalSeverityColor(f.severity)} label={f.severity} />
                         <SignalActions token={token} signal={actionableSignal} onInvestigate={setInvestigationSignal} />
+                        {token && target?.kind === "Pod" && (
+                          <ResourceTerminalAction compact context={sourceContext} {...target} />
+                        )}
                         {signalHasFocusHint(f) ? (
                           <AppIconButton
                             label="Open focused resource list"

@@ -388,7 +388,7 @@ export default function DashboardView(props: Props) {
   const [signalsSort, setSignalsSort] = useState(initialSignalViewState.snapshot.signalsSort);
   const [signalsPage, setSignalsPage] = useState(0);
   const [signalsRowsPerPage, setSignalsRowsPerPage] = useState(initialSignalViewState.snapshot.signalsRowsPerPage);
-  const [inspectTarget, setInspectTarget] = useState<InspectTarget | null>(null);
+  const [inspectTarget, setInspectTarget] = useState<{ scope: string; target: InspectTarget } | null>(null);
   const [activeDashboardSavedViewId, setActiveDashboardSavedViewId] = useState(initialSignalViewState.profiles.activeProfileId);
   const [dashboardProfileName, setDashboardProfileName] = useState("");
   const [dashboardProfileDialogOpen, setDashboardProfileDialogOpen] = useState(false);
@@ -435,6 +435,7 @@ export default function DashboardView(props: Props) {
     setHistoryOrigin(null);
   };
   if (historyOrigin && historyOrigin.scope !== dashboardDataScope) restoreSignalSelection();
+  if (inspectTarget && inspectTarget.scope !== dashboardDataScope) setInspectTarget(null);
   if (historyResource && historyResource.scope !== dashboardDataScope) setHistoryResource(null);
   const navigateFromHistory = useCallback<HistoryNavigate>(destination => {
     if ("resource" in destination) {
@@ -956,6 +957,7 @@ export default function DashboardView(props: Props) {
             <DashboardSignalsTab
               token={props.token}
               item={visibleSignalsData.item}
+              sourceContext={visibleSignalsData.active}
               metricsUsable={metricsUsable}
               podRestartThreshold={settings.dataplane.global.signals.detectors.pod_restarts.restartCount}
               signalFilter={signalFilter}
@@ -970,7 +972,7 @@ export default function DashboardView(props: Props) {
               onSignalsPageChange={setSignalsPage}
               signalsRowsPerPage={signalsRowsPerPage}
               onSignalsRowsPerPageChange={setSignalsRowsPerPage}
-              onInspect={setInspectTarget}
+              onInspect={target => setInspectTarget({ scope: dashboardDataScope, target })}
               facetsStale={acceptedFacetKey !== facetKey}
               loading={signalsLoading}
             />
@@ -1011,7 +1013,7 @@ export default function DashboardView(props: Props) {
 
       <DashboardInspectDrawers
         token={props.token}
-        target={historyResource?.scope === dashboardDataScope ? historyResource.target : inspectTarget}
+        target={historyResource?.scope === dashboardDataScope ? historyResource.target : inspectTarget?.scope === dashboardDataScope ? inspectTarget.target : null}
         onClose={() => { setHistoryResource(null); setInspectTarget(null); }}
         onNavigate={props.onNavigate}
       />

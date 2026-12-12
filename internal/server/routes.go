@@ -31,6 +31,7 @@ func (s *Server) Router() http.Handler {
 
 		api.Post("/console/run", s.runConsole)
 		api.Get("/console/resources", s.consoleResources)
+		api.Post("/console/names", s.consoleNames)
 		s.registerLocalHistoryRoutes(api)
 		s.registerOutreachRoutes(api)
 		s.registerActivityAndDataplaneRoutes(api)

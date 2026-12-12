@@ -33,9 +33,49 @@ func TestConsoleCredentialHelper(t *testing.T) {
 	os.Exit(0)
 }
 
+func TestConsoleOutputBoundaries(t *testing.T) {
+	var output strings.Builder
+	writer := consoleOutput{kind: "stderr", emit: func(frame any) error {
+		raw, err := json.Marshal(frame)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(raw) >= 1<<20 {
+			t.Fatalf("oversized frame: %d bytes", len(raw))
+		}
+		var event struct{ Type, Text string }
+		if err := json.Unmarshal(raw, &event); err != nil || event.Type != "stderr" {
+			t.Fatalf("invalid frame: %v", err)
+		}
+		output.WriteString(event.Text)
+		return nil
+	}}
+	text := strings.Repeat("\x00", consoleChunk-1) + "🌿🌿"
+	for _, piece := range []string{text[:consoleChunk+2], text[consoleChunk+2:], "\xe7"} {
+		if n, err := writer.Write([]byte(piece)); err != nil || n != len(piece) {
+			t.Fatalf("write = %d, %v", n, err)
+		}
+	}
+	if err := writer.finish(); err != nil || output.String() != text+"�" {
+		t.Fatal("incorrect reassembly")
+	}
+	calls := 0
+	writer = consoleOutput{emit: func(any) error {
+		calls++
+		if calls == 2 {
+			return context.Canceled
+		}
+		return nil
+	}}
+	if n, err := writer.Write([]byte(text)); n != consoleChunk || err != context.Canceled || calls != 2 {
+		t.Fatalf("partial write = %d, %v (%d frames)", n, err, calls)
+	}
+}
+
 func TestConsoleHTTP(t *testing.T) {
 	// A cached synthetic OIDC id-token. The plugin checks expiry without contacting an issuer.
 	oidcToken := "e30." + base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf(`{"exp":%d}`, time.Now().Add(time.Hour).Unix()))) + ".fixture"
+	payload := strings.Repeat("界🌿<&\"\n", 5000)
 	started := make(chan string, 2)
 	stopped := make(chan string, 2)
 	source := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +101,7 @@ func TestConsoleHTTP(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		scope, path := strings.TrimSuffix(p[0], " prefix"), p[1]
+		scope, path := strings.TrimSuffix(p[0], " Prefix"), p[1]
 		switch path {
 		case "api":
 			fmt.Fprint(w, `{"kind":"APIVersions","versions":["v1"]}`)
@@ -80,10 +120,27 @@ func TestConsoleHTTP(t *testing.T) {
 		case "apis/garden.example/v1/namespaces/ns/orchids/private":
 			w.WriteHeader(403)
 			fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","message":"forbidden by fixture RBAC","reason":"Forbidden","code":403}`)
+		case "api/v1/namespaces/ns/secrets":
+			if scope == "b" && r.URL.RawQuery == "labelSelector=name%3Dapp%2Cowner%3Dhelm" {
+				w.WriteHeader(http.StatusForbidden)
+				fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","reason":"Forbidden","code":403,"message":"private fixture detail"}`)
+				return
+			}
+			if r.URL.RawQuery != "labelSelector=owner%3Dhelm" {
+				t.Error("unexpected Helm selector")
+			}
+			fmt.Fprint(w, `{"kind":"SecretList","apiVersion":"v1","items":[]}`)
 		case "api/v1/namespaces/ns/events":
 			fmt.Fprint(w, `{"kind":"EventList","apiVersion":"v1","items":[]}`)
 		case "version":
 			fmt.Fprint(w, `{"gitVersion":"v1.37.1","major":"1","minor":"37"}`)
+		case "apis/apps/v1/namespaces/ns/deployments/web":
+			fmt.Fprint(w, `{"kind":"Deployment","apiVersion":"apps/v1","metadata":{"namespace":"ns","name":"web","uid":"d"},"spec":{"selector":{"matchLabels":{"app":"web"}}}}`)
+		case "apis/apps/v1/namespaces/ns/replicasets":
+			if r.URL.Query().Get("labelSelector") != "app=web" {
+				t.Error("missing deployment selector")
+			}
+			fmt.Fprint(w, `{"kind":"ReplicaSetList","apiVersion":"apps/v1","items":[{"metadata":{"namespace":"ns","name":"current","uid":"rs","ownerReferences":[{"controller":true,"kind":"Deployment","name":"web","uid":"d"}]}},{"metadata":{"namespace":"ns","name":"foreign","uid":"other","ownerReferences":[{"controller":true,"kind":"Deployment","name":"web","uid":"replaced"}]}}]}`)
 		case "api/v1/namespaces/ns/pods/fixture/log":
 			if r.URL.Query().Get("container") != "app" {
 				t.Error("missing log container")
@@ -102,6 +159,39 @@ func TestConsoleHTTP(t *testing.T) {
 		case "api/v1/namespaces":
 			fmt.Fprint(w, `{"kind":"NamespaceList","apiVersion":"v1","items":[{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"fixture-namespace"}}]}`)
 		case "api/v1/pods", "api/v1/namespaces/ns/pods", "api/v1/namespaces/override/pods":
+			if strings.Contains(r.Header.Get("Accept"), "PartialObjectMetadataList") {
+				if scope != "b" || path != "api/v1/namespaces/override/pods" || r.URL.Query().Get("limit") != "100" || r.URL.Query().Has("continue") {
+					t.Errorf("unexpected completion request %s", r.URL)
+				}
+				fmt.Fprint(w, `{"kind":"PartialObjectMetadataList","apiVersion":"meta.k8s.io/v1","metadata":{"continue":"unused"},"items":[{"metadata":{"name":"wanted","namespace":"override"}},{"metadata":{"name":"other","namespace":"ns"}}]}`)
+				return
+			}
+			if r.URL.Query().Get("labelSelector") == "fixture=large" {
+				fmt.Fprint(w, `{"kind":"PodList","apiVersion":"v1","items":[`)
+				for i := range 24 {
+					if i != 0 {
+						fmt.Fprint(w, ",")
+					}
+					fmt.Fprintf(w, `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"pod-%d","namespace":"ns","annotations":{"fixture":%q}}}`, i, payload)
+				}
+				fmt.Fprint(w, `]}`)
+				return
+			}
+			if r.URL.Query().Get("labelSelector") == "app=web" {
+				fmt.Fprint(w, `{"kind":"PodList","apiVersion":"v1","items":[`)
+				for i, v := range [][]string{{"aaa", "foreign", "other", "Running"}, {"bbb", "current", "rs", "Pending"}, {"zzz", "current", "rs", "Running"}, {"fixture", "current", "rs", "Running"}} {
+					if i > 0 {
+						fmt.Fprint(w, ",")
+					}
+					fmt.Fprintf(w, `{"metadata":{"namespace":"ns","name":%q,"ownerReferences":[{"kind":"ReplicaSet","controller":true,"name":%q,"uid":%q}]},"status":{"phase":%q}}`, v[0], v[1], v[2], v[3])
+				}
+				fmt.Fprint(w, `]}`)
+				return
+			}
+			if r.URL.Query().Get("labelSelector") == "app=test" && r.URL.Query().Get("fieldSelector") == "status.phase=Running" {
+				fmt.Fprint(w, `{"kind":"PodList","apiVersion":"v1","items":[{"apiVersion":"v1","kind":"Pod","metadata":{"name":"filtered","namespace":"ns"}}]}`)
+				return
+			}
 			if r.URL.Query().Get("watch") == "true" {
 				w.WriteHeader(200)
 				w.(http.Flusher).Flush()
@@ -136,11 +226,11 @@ func TestConsoleHTTP(t *testing.T) {
 kind: Config
 clusters:
 - name: a
-  cluster: {server: "%[1]s/a%%20prefix/", certificate-authority-data: "%[2]s"}
+  cluster: {server: "%[1]s/a%%20Prefix/", certificate-authority-data: "%[2]s"}
 - name: b
   cluster: {server: "%[1]s/b/", certificate-authority-data: "%[2]s"}
 - name: c
-  cluster: {server: "%[1]s/", certificate-authority-data: "%[2]s"}
+  cluster: {server: "%[1]s", certificate-authority-data: "%[2]s"}
 contexts:
 - name: c
   context: {cluster: c, user: cached-oidc}
@@ -209,6 +299,57 @@ users:
 			t.Fatalf("got %d want %d", res.StatusCode, tc.status)
 		}
 	}
+	t.Run("large PodList", func(t *testing.T) {
+		res := do(ctx, "a", "k get pods -l fixture=large -o json", "synthetic", "")
+		defer res.Body.Close()
+		lines := bufio.NewScanner(res.Body)
+		lines.Buffer(nil, 1<<20)
+		var out strings.Builder
+		exited := false
+		for lines.Scan() {
+			var frame struct {
+				Type, Text string
+				Code       *int
+			}
+			if err := json.Unmarshal(lines.Bytes(), &frame); err != nil {
+				t.Fatal(err)
+			}
+			if exited {
+				t.Fatal("frame after exit")
+			}
+			switch frame.Type {
+			case "stdout":
+				out.WriteString(frame.Text)
+			case "exit":
+				if frame.Code == nil || *frame.Code != 0 {
+					t.Fatal("unsuccessful exit")
+				}
+				exited = true
+			default:
+				t.Fatalf("unexpected %s frame", frame.Type)
+			}
+		}
+		if err := lines.Err(); err != nil {
+			t.Fatal(err)
+		}
+		var list struct {
+			Items []struct{ Metadata metav1.ObjectMeta }
+		}
+		if !exited || out.Len() <= 1<<20 {
+			t.Fatal("incomplete stream")
+		}
+		if err := json.Unmarshal([]byte(out.String()), &list); err != nil {
+			t.Fatal(err)
+		}
+		if len(list.Items) != 24 {
+			t.Fatal("missing pods")
+		}
+		for i, pod := range list.Items {
+			if pod.Metadata.Name != fmt.Sprintf("pod-%d", i) || pod.Metadata.Annotations["fixture"] != payload {
+				t.Fatalf("corrupt pod %d", i)
+			}
+		}
+	})
 	check := func(scope, line, want string, code int) {
 		t.Helper()
 		res := do(ctx, scope, line, "synthetic", "")
@@ -229,6 +370,8 @@ users:
 		if _, err = c.Clientset.CoreV1().Namespaces().List(ctx, metav1.ListOptions{}); err != nil {
 			t.Fatal(err)
 		}
+		check(scope, "helm list", `"text":"[]\n"`, 0)
+		check(scope, "h list", `"text":"[]\n"`, 0)
 		for _, cmd := range []struct{ line, want string }{{"kubectl get pods", scope + "-api-v1-namespaces-ns-pods"}, {"k get ns", "fixture-namespace"}} {
 			t.Run(scope+"/"+cmd.line, func(t *testing.T) {
 				res := do(ctx, scope, cmd.line, "synthetic", "")
@@ -245,6 +388,7 @@ users:
 	}
 	check("a", "k get pods fixture-sensitive", `"text":"console request outside read scope: redirect blocked; configure the final API server URL\n"`, 1)
 	check("bad-provider", "k get ns", `"text":"cannot initialize cluster client: check the selected context's TLS settings and credential provider\n"`, 1)
+	check("b", "h status app", `"text":"forbidden: cannot list release Secrets in selected namespace\n"`, 1)
 	check("b", "k get --help", "Watch", 0)
 	check("a", "kubectl get pods -A -o name", "pod/a-api-v1-pods", 0)
 	check("b", "k get pods -n override -o name", "pod/b-api-v1-namespaces-override-pods", 0)
@@ -298,18 +442,33 @@ users:
 			}
 		}
 	}
+	for _, v := range []string{"k get pods -l app=test", "k list pods --selector=app=test"} {
+		check("b", v+" --field-selector=status.phase=Running -o name", "pod/filtered", 0)
+	}
+	req, _ := http.NewRequestWithContext(ctx, "POST", api.URL+"/api/console/names", strings.NewReader(`{"resource":"pod","namespace":"override"}`))
+	req.Header.Set("Authorization", "Bearer synthetic")
+	req.Header.Set("X-Kview-Context", "b")
+	nr, err := api.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := io.ReadAll(nr.Body)
+	nr.Body.Close()
+	if err != nil || nr.StatusCode != 200 || strings.TrimSpace(string(names)) != `{"names":["wanted"]}` {
+		t.Fatalf("names: %s %s %v", nr.Status, names, err)
+	}
 	logCtx, stopLogs := context.WithCancel(ctx)
 	defer stopLogs()
-	res := do(logCtx, "b", "k log -f pod/fixture app", "synthetic", "")
+	res := do(logCtx, "b", "k log -f deployment/web app", "synthetic", "")
 	defer res.Body.Close()
 	scanner := bufio.NewScanner(res.Body)
-	if !scanner.Scan() || !strings.Contains(scanner.Text(), "fixture line") {
+	if !scanner.Scan() || !strings.Contains(scanner.Text(), "Using pod/fixture") || !scanner.Scan() || !strings.Contains(scanner.Text(), "fixture line") {
 		t.Fatal("missing live log output", scanner.Text())
 	}
 	wait(started, "b")
+	a := watch("a")
 	stopLogs()
 	wait(stopped, "b")
-	a := watch("a")
 	b := watch("b")
 	b()
 	wait(stopped, "b")

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { completeLocalCommand } from "./completeLocalCommand";
+import { completeLocalCommand, nameSlot } from "./completeLocalCommand";
 
 // Marker denotes a UTF-16 cursor position before and after the edit.
 function complete(input: string) {
@@ -9,7 +9,7 @@ function complete(input: string) {
 }
 
 it.each([
-  ["ku|", "kubectl |"], ["he|", "help |"], ["kubectl g|", "kubectl get |"],
+  ["ku|", "kubectl |"], ["help|", "help |"], ["helm get v|", "helm get values |"], ["helm st|", "helm status |"], ["h get v|", "h get values |"], ["kubectl g|", "kubectl get |"],
   ["k help g|", "k help get |"], ["k -n team g|", "k -n team get |"],
   ["k li|", "k list |"], ["k desc|", "k describe |"],
   ["k list --selector app=test sv|", "k list --selector app=test svc |"], ["k describe pod|/demo", "k describe pods|/demo"],
@@ -26,8 +26,18 @@ it.each([
   expect(complete(input)).toEqual({ text, options: [] });
 });
 
+it.each([
+  ["k get pods alpha b", "pods"], ["k list pods/alpha services/b", "services"],
+  ["k describe svc b", "svc"], ["k rollout status deployment/b", "deployment"],
+  ["k wait --for=create pod b", "pod"], ["k top pod b", "pods"],
+])("looks up the resource at the object-name position in %s", (line, resource) => {
+  expect(nameSlot(line, line.length)?.resource).toBe(resource);
+});
+
 it("lists ambiguous matches and inserts only a shared extension", () => {
-  expect(complete("|").options).toEqual(["help", "k", "kubectl"]);
+  expect(complete("|").options).toEqual(["h", "helm", "help", "k", "kubectl"]);
+  expect(complete("he|")).toEqual({ text: "hel|", options: ["helm", "help"] });
+  expect(complete("helm list -o |").options).toEqual(["json", "yaml"]);
   expect(complete("k get pe| -w")).toEqual({ text: "k get persistentvolume| -w", options: ["persistentvolumeclaims", "persistentvolumes"] });
   expect(complete("k get pe|rsistentvolumes -w").text).toBe("k get persistentvolume|s -w");
   expect(complete("k get po|")).toEqual({ text: "k get po|", options: ["po", "pods"] });

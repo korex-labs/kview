@@ -104,7 +104,7 @@ describe("PodDrawer terminal launch", () => {
     const containers = Array.from({ length: count }, (_, i) => ({ name: `container-${i}`, state: "Running", ready: true }));
     vi.mocked(apiGet).mockResolvedValue({ item: { ...details, containers: [...containers, { name: "finished", state: "Terminated" }] } });
     await act(async () => { render(<Harness />); });
-    const button = screen.getByRole("button", { name: "Terminal" });
+    const button = screen.getByRole("button", { name: "Container shell" });
     expect((button as HTMLButtonElement).disabled).toBe(count === 0);
     await act(async () => { fireEvent.click(button); });
     if (count === 2) {

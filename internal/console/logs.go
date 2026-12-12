@@ -2,6 +2,7 @@ package console
 
 import (
 	"errors"
+	"fmt"
 	"github.com/spf13/cobra"
 	"io"
 	v1 "k8s.io/api/core/v1"
@@ -20,15 +21,16 @@ func podName(arg string) string {
 	return arg
 }
 
-func logCommand(f *cmdutil.Factory, streams genericiooptions.IOStreams) *cobra.Command {
+func logCommand(f *cmdutil.Factory, streams genericiooptions.IOStreams, scope *requestScope) *cobra.Command {
 	var o v1.PodLogOptions
 	var tail, limit int64
 	var since time.Duration
 	var sinceTime string
-	c := &cobra.Command{Use: "logs POD [CONTAINER]", Short: "Read or follow one pod log stream", Aliases: []string{"log"}, Args: cobra.RangeArgs(1, 2), RunE: func(c *cobra.Command, args []string) error {
+	c := &cobra.Command{Use: "logs POD|deployment/NAME [CONTAINER]", Short: "Read or follow one pod log stream", Aliases: []string{"log"}, Args: cobra.RangeArgs(1, 2), RunE: func(c *cobra.Command, args []string) error {
 		pod := podName(args[0])
-		if !validPart(pod) {
-			return errors.New("expected pod name or pod/name")
+		deployment, isDeployment := strings.CutPrefix(args[0], "deployment/")
+		if (!isDeployment && !validPart(pod)) || (isDeployment && !validPart(deployment)) {
+			return errors.New("expected pod name, pod/name or deployment/name")
 		}
 		if len(args) == 2 {
 			if o.Container != "" {
@@ -70,6 +72,18 @@ func logCommand(f *cmdutil.Factory, streams genericiooptions.IOStreams) *cobra.C
 		client, err := (*f).KubernetesClientSet()
 		if err != nil {
 			return err
+		}
+		if isDeployment {
+			scope.logDeployment = deployment
+			pod, err = deploymentLogPod(c.Context(), client, ns, deployment)
+			scope.logDeployment = ""
+			if err != nil {
+				return err
+			}
+			scope.logPod = pod
+			if _, err = fmt.Fprintf(streams.ErrOut, "Using pod/%s for deployment/%s\n", pod, deployment); err != nil {
+				return err
+			}
 		}
 		r, err := client.CoreV1().Pods(ns).GetLogs(pod, &o).Stream(c.Context())
 		if err != nil {

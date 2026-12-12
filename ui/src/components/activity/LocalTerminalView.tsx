@@ -1,11 +1,12 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Box, Typography } from "@mui/material";
+import { Box, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
+import CodeBlock from "../shared/CodeBlock";
 import { AppButton } from "../shared/AppActions";
 import { createActivityXterm } from "./activityXterm";
 import { localLabel, useLocalTerminals, type LocalTerminal } from "./localTerminals";
 import { runLocalCommand } from "./runLocalCommand";
-import { localResourceCatalog } from "./localResourceCatalog";
-import { completeLocalCommand, needsResourceCatalog } from "./completeLocalCommand";
+import { localObjectNames, localResourceCatalog } from "./localResourceCatalog";
+import { completeLocalCommand, nameSlot, needsResourceCatalog } from "./completeLocalCommand";
 import { localTerminalOutput, plainLine, plainOutput } from "./localTerminalOutput";
 
 const maxDraft = 8192;
@@ -20,11 +21,15 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
   const { close } = useLocalTerminals();
   const controls = useRef<{ focus(): void; interrupt(): void } | null>(null);
   const [status, setStatus] = useState("Ready");
+  const [yaml, setYaml] = useState<string>();
+  const [describeYaml, setDescribeYaml] = useState(false);
+  const [viewYaml, setViewYaml] = useState(false);
   const revision = useRef(0);
   useLayoutEffect(() => { visible.current = active; revision.current++; }, [active]);
 
   useLayoutEffect(() => {
     setStatus("Ready");
+    setYaml(undefined); setViewYaml(false);
     const node = host.current!;
     const { term, fitAddon } = createActivityXterm();
     term.open(node);
@@ -38,19 +43,21 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
       const token = (name: string) => css.getPropertyValue(name).trim();
       if (!token("--code-bg")) return;
       term.options.theme = { background: token("--code-bg"), foreground: token("--code-text"),
-        cursor: token("--code-text"), green: token("--log-source-1"), blue: token("--log-source-0"), yellow: token("--log-source-5") };
+        cursor: token("--code-text"), green: token("--log-source-1"), blue: token("--log-source-0"), yellow: token("--log-source-5"),
+        red: token("--chip-error-fg"), magenta: token("--log-source-2") };
     }
     syncPalette();
     const themeObserver = new MutationObserver(syncPalette);
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     const lifetime = new AbortController();
     let catalog: Promise<string[]> | undefined;
+    let pendingNames: AbortController | undefined;
     function timestamp() {
       const now = new Date();
       return "[" + [now.getHours(), now.getMinutes(), now.getSeconds()].map(v => String(v).padStart(2, "0")).join(":") + "]";
     }
-    let draft: string[] = [];
-    let cursor = 0;
+    let draft = Array.from(session.initialDraft || "");
+    let cursor = draft.length;
     let running: AbortController | null = null;
     let output: ReturnType<typeof localTerminalOutput> | null = null;
     const history: string[] = [];
@@ -94,7 +101,7 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
     }
     function interrupt() {
       revision.current++;
-      if (running) { running.abort(); running = null; output?.finish(); output = null; }
+      if (running) { running.abort(); running = null; output?.finish(false); output = null; }
       else { draft = []; cursor = 0; }
       term.write("^C\r\n");
       index = history.length;
@@ -112,19 +119,21 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
       if (history.length > maxHistory) history.shift();
       index = history.length;
       const controller = new AbortController();
+      setYaml(undefined); setViewYaml(false);
       running = controller;
       output = localTerminalOutput(line, text => term.write(text));
       setStatus("Running");
       try {
-        const code = await runLocalCommand(session, token, line, controller.signal, text => {
-          if (running === controller) output?.append(text);
+        const code = await runLocalCommand(session, token, line, controller.signal, (text, stream) => {
+          if (running === controller) output?.append(text, stream);
         });
         if (running !== controller) return;
-        output.finish();
+        setDescribeYaml(output.describe);
+        setYaml(output.finish(code === 0));
         completed(code === 0 ? "success" : "failed", `Exited ${code}`);
       } catch (error) {
         if (running !== controller) return;
-        output.finish();
+        output.finish(false);
         term.write(`${plainOutput(String(error))}\r\n`);
         completed("failed", "Failed");
       } finally {
@@ -136,7 +145,17 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
       const line = draft.join("");
       const offset = draft.slice(0, cursor).join("").length;
       let resources: string[] | undefined;
-      if (needsResourceCatalog(line, offset)) {
+      const slot = nameSlot(line, offset);
+      let names: string[] | undefined;
+      if (slot) {
+        const ns = slot.namespace ?? session.namespace;
+        if (!session.context.trim() || !token || !ns || ns.length > 63 || !/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(ns)) return;
+        const request = new AbortController();
+        pendingNames = request;
+        try { names = await localObjectNames(session.context, ns, slot.resource, token, request.signal); } catch { return; }
+        finally { if (pendingNames === request) pendingNames = undefined; }
+        if (lifetime.signal.aborted || version !== revision.current || !visible.current) return;
+      } else if (needsResourceCatalog(line, offset)) {
         if (!session.context.trim() || !token) return;
         catalog ??= localResourceCatalog(session.context, token, lifetime.signal).catch(error => {
           catalog = undefined; // A later Tab can retry discovery.
@@ -145,7 +164,7 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
         try { resources = await catalog; } catch { return; }
         if (lifetime.signal.aborted || version !== revision.current || !visible.current) return;
       }
-      const result = resources ? completeLocalCommand(line, offset, resources) : completeLocalCommand(line, offset);
+      const result = names ? completeLocalCommand(line, offset, [], names) : resources ? completeLocalCommand(line, offset, resources) : completeLocalCommand(line, offset);
       const next = Array.from(plainLine(result.line));
       if (next.length <= maxDraft) {
         draft = next;
@@ -160,6 +179,7 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
     }
     const input = term.onData(data => {
       if (!visible.current) return;
+      pendingNames?.abort();
       revision.current++;
       switch (data) {
         case "\x04":
@@ -199,6 +219,7 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
     window.addEventListener("resize", fit);
     controls.current = { focus() { fit(); term.focus(); }, interrupt };
     return () => {
+      pendingNames?.abort();
       lifetime.abort();
       running?.abort(); running = null;
       controls.current = null;
@@ -212,10 +233,16 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
 
   return <Box aria-label={localLabel(session)} role="region" sx={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, bgcolor: "var(--code-bg)" }}>
     <Box sx={{ display: "flex", alignItems: "center", gap: 1, px: 1 }}>
-      <Typography variant="caption" sx={{ flex: 1 }}>Read-only kubectl (or k): Tab to complete commands and resource types. {session.namespace ? `Namespace: ${session.namespace}.` : "No namespace selected; commands use the default namespace. Use -A explicitly for all namespaces."}</Typography>
+      <Typography variant="caption" sx={{ flex: 1 }}>Local API console · Type help for supported commands. Tab completes input; Enter runs it.</Typography>
       <Typography role="status" variant="caption">{status}</Typography>
+      {yaml !== undefined && <AppButton onClick={() => setViewYaml(true)}>View YAML</AppButton>}
       {status === "Running" && <AppButton onClick={() => { controls.current?.interrupt(); controls.current?.focus(); }}>Interrupt (Ctrl+C)</AppButton>}
     </Box>
+    {active && viewYaml && yaml !== undefined && <Dialog open fullWidth maxWidth="lg" aria-label="YAML output" onClose={() => { setViewYaml(false); setYaml(undefined); }}>
+      <DialogTitle>{describeYaml ? "YAML output · resource fields only" : "YAML output"}</DialogTitle>
+      <DialogContent sx={{ height: "65vh" }}><CodeBlock code={yaml} language="yaml" /></DialogContent>
+      <DialogActions><AppButton onClick={() => { setViewYaml(false); setYaml(undefined); }}>Close</AppButton></DialogActions>
+    </Dialog>}
     <Box ref={host} sx={{ flex: 1, minHeight: 0, overflow: "hidden" }} />
   </Box>;
 }

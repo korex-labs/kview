@@ -6,6 +6,7 @@ import DashboardSignalsPanel from "./DashboardSignalsPanel";
 import type { InspectTarget } from "./dashboardTypes";
 
 type Props = {
+  sourceContext?: string;
   token: string;
   item: NonNullable<ApiDashboardSignalsResponse["item"]>;
   metricsUsable: boolean;
@@ -28,6 +29,7 @@ type Props = {
 };
 
 export default function DashboardSignalsTab({
+  sourceContext,
   token,
   item,
   metricsUsable,
@@ -101,6 +103,7 @@ export default function DashboardSignalsTab({
       </Box>
 
       <DashboardSignalsPanel
+        sourceContext={sourceContext}
         token={token}
         signalPanel={signalPanel}
         signalFilter={signalFilter}

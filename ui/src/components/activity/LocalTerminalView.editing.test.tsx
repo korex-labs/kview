@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import React from "react";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import describePod from "./__fixtures__/describe-pod.stdout.json";
 import LocalTerminalView from "./LocalTerminalView";
 import { runLocalCommand } from "./runLocalCommand";
 import * as completion from "./completeLocalCommand";
@@ -97,7 +98,34 @@ it("fetches only for a resource slot and ignores a pending Tab after cursor or d
   term.input("\t"); await Promise.resolve(); await flush();
   expect(row()).toMatch(/widgets\.example\.io $/);
   term.input("demo"); term.input("\t"); await flush();
-  expect(fetcher).toHaveBeenCalledTimes(1); expect(runLocalCommand).not.toHaveBeenCalled();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(fetcher).toHaveBeenLastCalledWith("/api/console/names", expect.objectContaining({body: JSON.stringify({namespace: "team", resource: "widgets.example.io"})}));
+  term.input("x"); release(Response.json({names: ["demo-old"]})); await flush();
+  expect(row()).toMatch(/demox$/); expect(runLocalCommand).not.toHaveBeenCalled();
+});
+
+it("completes deployment/name only on Tab in the explicit tab context and namespace", async () => {
+  const fetcher = vi.fn().mockResolvedValue(Response.json({names:["worker"]})); vi.stubGlobal("fetch",fetcher);
+  const {term,flush,row}=mount(); term.resize(160, 24); term.input("k logs deployment/wo -n green");
+  for(let i=0;i<9;i++) term.input("\x1b[D");
+  expect(fetcher).not.toHaveBeenCalled(); term.input("\t"); await flush();
+  expect(fetcher).toHaveBeenCalledWith("/api/console/names",expect.objectContaining({headers:expect.objectContaining({"X-Kview-Context":"east"}),body:JSON.stringify({namespace:"green",resource:"deployment"})}));
+  expect(row()).toMatch(/deployment\/worker -n green$/); expect(runLocalCommand).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["blue", "", "k logs wo"], ["", "east", "k get pods wo"],
+  ["blue", "east", "k get -A pod/wo"], ["blue", "east", "k logs -n ../other wo"],
+  ["blue", "east", "k get pods --field-selector sta"], ["blue", "east", "k logs pod/worker conta"],
+])("does not look up names outside a supported position and scope (%s, %s, %s)", async (namespace, context, line) => {
+  const fetcher = vi.fn(); vi.stubGlobal("fetch", fetcher);
+  const a = mount();
+  a.view.rerender(<LocalTerminalView session={{ ...a.session, namespace, context }} token="fixture" active focusNonce={1} />);
+  const instances = vi.mocked(Terminal.prototype.open).mock.instances;
+  const term = instances[instances.length - 1] as Terminal;
+  term.input(line); term.input("\t");
+  await new Promise<void>(resolve => term.write("", resolve));
+  expect(fetcher).not.toHaveBeenCalled(); expect(runLocalCommand).not.toHaveBeenCalled();
 });
 
 it("discards old-context results across session replacement and caps displayed catalog matches", async () => {
@@ -153,4 +181,66 @@ it.each([ ["kubectl get pods", true], ["k get pods -A", true], ["k get pods -o j
   const lines = Array.from({ length: 4 }, (_, i) => term.buffer.active.getLine(i + 1)!);
   expect(lines.map(l => l.translateToString(true))).toEqual(["NAME    READY", "first   1/1", "NAME    READY", "last"]);
   expect(lines.map(l => Boolean(l.getCell(0)?.isBold()))).toEqual([bold, false, false, false]);
+});
+
+it("keeps late Namespace list keys and values colored in mounted xterm", async () => {
+  // Same List envelope, member order, four-space indent and final LF as the
+  // embedded `k get ns -o json` printer. Enlarge it past the pretty buffer.
+  const items = Array.from({length: 650}, (_, i) => ({apiVersion: "v1", kind: "Namespace", metadata: {labels: {team: "platform"}, name: `team-${i}`}, status: {phase: "Active"}}));
+  const source = JSON.stringify({apiVersion: "v1", items, kind: "List", metadata: {resourceVersion: ""}}, null, 4) + "\n";
+  expect(source.length).toBeGreaterThan(128 * 1024);
+  vi.mocked(runLocalCommand).mockImplementation(async (_s, _t, _cmd, _signal, append) => {
+    for (let i = 0; i < source.length; i += 8192) append(source.slice(i, i + 8192));
+    return 0;
+  });
+  const { term, submit, row } = mount();
+  await submit("k get ns -o json");
+  const lines = term.buffer.active;
+  const y = lines.baseY + lines.cursorY - 5;
+  const kind = lines.getLine(y)!;
+  expect(kind.translateToString(true)).toBe('    "kind": "List",');
+  expect([kind.getCell(4)?.getFgColor(), kind.getCell(12)?.getFgColor()]).toEqual([4, 2]);
+  term.paste(kind.translateToString(true).trim());
+  await new Promise<void>(resolve => term.write("", resolve));
+  expect(row()).toMatch(/\$: "kind": "List",$/);
+});
+
+it("presents the captured describeOne Pod stdout, copying only the marshaled body", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+  vi.mocked(runLocalCommand).mockImplementation(async (_s, _t, _cmd, _signal, append) => {
+    for (const frame of describePod) for (const ch of frame) append(ch);
+    return 0;
+  });
+  const { view, term, submit } = mount();
+  await submit("k describe pod/web");
+  const lines = describePod.join("").trimEnd().split("\n");
+  const rows = lines.map((_, i) => term.buffer.active.getLine(i + 1)!);
+  expect(rows.map(row => row.translateToString(true))).toEqual(lines);
+  expect(rows[lines.indexOf("spec:")].getCell(0)?.getFgColor()).toBe(4);
+  expect(rows[rows.length - 1].getCell(2)?.isFgDefault()).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "View YAML" }));
+  const dialog = within(view.getByRole("dialog", { name: "YAML output · resource fields only" }));
+  await act(async () => { fireEvent.click(dialog.getByRole("button", { name: "Copy" })); });
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(describePod[1]);
+});
+
+it("opens the numbered YAML viewer, copies source alone and discards it on close or next run", async () => {
+  const yaml = "message: |-\n  hello: world\n";
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+  vi.mocked(runLocalCommand).mockImplementation(async (_s, _t, _line, _signal, append) => { append(yaml); return 0; });
+  const { view, submit } = mount();
+  await submit("helm get values example -o yaml");
+  fireEvent.click(view.getByRole("button", { name: "View YAML" }));
+  const dialog = within(view.getByRole("dialog", { name: "YAML output" }));
+  expect(dialog.getByText("2")).toBeTruthy();
+  await act(async () => { fireEvent.click(dialog.getByRole("button", { name: "Copy" })); });
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(yaml);
+  fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+  expect(view.queryByRole("button", { name: "View YAML" })).toBeNull();
+  await submit("k get pod -o yaml");
+  expect(view.getByRole("button", { name: "View YAML" })).toBeTruthy();
+  await submit("k logs pod");
+  expect(view.queryByRole("button", { name: "View YAML" })).toBeNull();
 });

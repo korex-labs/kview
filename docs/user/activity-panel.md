@@ -40,6 +40,17 @@ Choose **New Terminal** from the header terminal menu for a local read-only `kub
 
 Use `k get` (or `k list`) to read resources, `k describe TYPE/NAME` to inspect one object, and `k logs POD -c CONTAINER -f` to follow one container. `k events`, `k api-resources`, `k api-versions`, and `k version` are also available. Press Tab after `k get ` for types advertised by the session's cluster, including custom resources. Discovery lists types, not object names or access grants; Kubernetes still checks permissions when you run a command. Other inspection commands include `explain RESOURCE.FIELD` (OpenAPI v3), `top pod` and `top node` (when metrics are available), and `cluster-info`. Use `rollout history` or `rollout status` for a named workload. `wait` observes a named resource for creation, deletion, or a condition; waits are bounded and can be interrupted with Ctrl+C. This is not a host shell or a complete kubectl CLI: mutation, arbitrary API paths and proxy access are not supported.
 
+Press Tab at an object name (`k get pods ` or `k logs deployment/`) to suggest names from the first 100 metadata records in the tab’s context and namespace. A supported `-n NAMESPACE` override changes that lookup; all-namespace and cluster-scoped lookups do not suggest names. For filtered lists, try `k get pods -l app=web --field-selector=status.phase=Running`; Kubernetes applies both selectors. `k logs deployment/web -f` reports the pod it follows. It selects only pods controlled by the deployment’s ReplicaSets, preferring non-terminating, running, ready pods and breaking ties by name. Ctrl+C stops that tab’s stream without affecting another tab.
+
+The same local terminal supports `helm list`, `helm status NAME`, `helm history NAME`, and `helm get values NAME` through the embedded Helm v4 SDK. Use `h` as shorthand for `helm`. These commands read Helm release Secrets only in the session namespace. Status reports stored release metadata, not current workload health; values are user-supplied values, not computed defaults. Output defaults to JSON; use `-o yaml` for YAML. No Helm binary is needed.
+
+**Local terminal formatting**
+
+- `k describe pod/NAME` prints a summary, YAML resource fields, and optionally plain-text Events. The terminal highlights the resource fields. **View YAML** opens just those fields; **Copy** excludes the summary, Events, and viewer line numbers. This is not a full pod manifest. For the complete object, use `k get pod/NAME -o yaml`.
+- For successful YAML output, **View YAML** retains the original layout and offers folding and line numbers. The viewer is limited to 65,536 characters of output and 512 lines of YAML; larger reports remain highlighted in the terminal without a viewer snapshot. `describe` does not accept `-o`; its resource fields are highlighted automatically.
+- JSON keys, strings, numbers, and literals are colored, including on large `k get ns -o json` lists. Small results are indented for readability. Above 131,072 input characters, or when indentation and coloring would exceed the formatting budget, the terminal colors the original layout instead. Numbers are not rounded and duplicate keys are not removed.
+- Logs, watches and diagnostics remain plain. Interrupting a command keeps the output already received; it does not open a partial YAML viewer.
+
 **Port forwards** shows active port-forward sessions with local endpoint,
 remote port, service, pod, and actions to open or stop the forward.
 Leave **Local port** empty to try the remote port number first, then a free port.

@@ -13,13 +13,13 @@ import (
 
 // Register only options whose complete/validate/run lifecycle can execute in a
 // request. Do not mount upstream Cobra Run callbacks: CheckErr exits the process.
-func addInfoCommands(root *cobra.Command, f *cmdutil.Factory, streams genericiooptions.IOStreams) {
+func addInfoCommands(root *cobra.Command, f *cmdutil.Factory, streams genericiooptions.IOStreams, scope *requestScope) {
 	var showEvents bool
 	dc := &cobra.Command{Use: "describe RESOURCE NAME | RESOURCE/NAME", Short: "Describe one resource (generic fields)", Args: cobra.RangeArgs(1, 2), RunE: func(c *cobra.Command, args []string) error {
 		return describeOne(c.Context(), *f, args, streams, showEvents)
 	}}
 	dc.Flags().BoolVar(&showEvents, "show-events", true, "Include related events for a namespaced object")
-	lc := logCommand(f, streams)
+	lc := logCommand(f, streams, scope)
 	e := events.NewEventsFlags(nil, streams)
 	ec := &cobra.Command{Use: "events", Short: "List or watch events", Args: cobra.NoArgs, RunE: func(c *cobra.Command, a []string) error {
 		e.RESTClientGetter = *f

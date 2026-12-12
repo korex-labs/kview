@@ -139,7 +139,7 @@ export default function PodContainersTab(props: PodContainersTabProps) {
                         props.onOpenTerminal(ctn.name);
                       }}
                     >
-                      Terminal
+                      Container shell
                     </AppButton>
                     <AppButton
                       startIcon={<PlayCircleOutlineIcon />}

@@ -4,11 +4,11 @@ import TerminalIcon from "@mui/icons-material/Terminal";
 import { AppIconButton } from "../shared/AppActions";
 import { emitOpenTerminalSession } from "../../activityEvents";
 
-export type LocalTerminal = { id: string; context: string; namespace: string; number: number };
+export type LocalTerminal = { id: string; context: string; namespace: string; initialDraft?: string; number: number };
 export const localLabel = (s: LocalTerminal) => `Local ${s.number} · ${s.context} / ${s.namespace || "default namespace"}`;
 const Registry = createContext<{
   sessions: LocalTerminal[];
-  create: (context: string, namespace: string) => string;
+  create: (context: string, namespace: string, initialDraft?: string) => string;
   close: (id: string) => void;
 }>({ sessions: [], create: () => { throw new Error("Missing terminal registry"); }, close: () => {} });
 export const useLocalTerminals = () => useContext(Registry);
@@ -17,10 +17,10 @@ export function LocalTerminalProvider({ children }: { children: React.ReactNode 
   const [sessions, setSessions] = useState<LocalTerminal[]>([]);
   const counter = useRef(0);
   const close = useCallback((id: string) => setSessions(prev => prev.filter(s => s.id !== id)), []);
-  return <Registry.Provider value={{ sessions, create(context, namespace) {
+  return <Registry.Provider value={{ sessions, create(context, namespace, initialDraft) {
     const number = ++counter.current;
     const id = `local:${number}`;
-    setSessions(prev => [...prev, { id, number, context, namespace }]);
+    setSessions(prev => [...prev, { id, number, context, namespace, initialDraft }]);
     return id;
   }, close }}>{children}</Registry.Provider>;
 }

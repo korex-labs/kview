@@ -64,7 +64,7 @@ describe("PodContainersTab", () => {
     });
     const { rerender } = render(<PodContainersTab {...runningProps} />);
 
-    const terminal = screen.getByRole("button", { name: "Terminal" }) as HTMLButtonElement;
+    const terminal = screen.getByRole("button", { name: "Container shell" }) as HTMLButtonElement;
     const commands = screen.getByRole("button", { name: "Commands" }) as HTMLButtonElement;
     expect(terminal.disabled).toBe(false);
     expect(commands.disabled).toBe(false);
@@ -79,7 +79,7 @@ describe("PodContainersTab", () => {
         containers={[container({ name: "api", ready: false, state: "Waiting" })]}
       />,
     );
-    expect((screen.getByRole("button", { name: "Terminal" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Container shell" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Commands" }) as HTMLButtonElement).disabled).toBe(true);
   });
 

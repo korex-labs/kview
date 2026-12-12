@@ -59,6 +59,12 @@ export default function ActivityPanel({
     portForwards: 0,
   });
 
+  const previousTerminalCount = useRef(0);
+  useEffect(() => {
+    if (previousTerminalCount.current > 0 && tabCounts.terminals === 0 && tab === 2 && !covered) setOpen(false);
+    previousTerminalCount.current = tabCounts.terminals;
+  }, [tabCounts.terminals, tab, covered]);
+
   const updateOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
     setOpen(next);
   }, []);

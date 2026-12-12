@@ -12,28 +12,48 @@ function values(verb: string, flag: string, type: string) {
 
 // Like the dispatcher, tokenize on whitespace, not shell quoting. Consume flag
 // arguments before deciding whether we're at the verb, resource, or object name.
-function choices(words: string[], prefix: string): string[] | "resources" {
+type NameSlot = { resource: string; lead: string; namespace?: string };
+function choices(words: string[], prefix: string, suffix: string[]): string[] | "resources" | NameSlot {
   if (!words.length) return [...catalog.clients, "help"];
   if (!catalog.clients.includes(words[0])) return [];
+  const helm = words[0] === "helm" || words[0] === "h";
+  const helmFlags: Flags = { "-n": "string", "--namespace": "string", "-o": "string", "--output": "string" };
+  const commands: Record<string, Flags> = helm ? Object.fromEntries(["list", "status", "history", "get", "get values"].map(key => [key, helmFlags])) : verbs;
   let verb = "";
-  let flags: Flags = catalog.flags;
+  let flags: Flags = helm ? helmFlags : catalog.flags;
   let position = 0;
+  let first = "";
+  let namespace: string | undefined;
+  let all = false;
+  // Read flags identically on either side of the cursor. In particular, never
+  // mistake a selector or output-format argument for a namespace override.
+  function readFlag(tokens: string[], i: number) {
+    const word = tokens[i];
+    const [flag] = word.split("=");
+    if (!own(flags, flag)) return undefined;
+    const value = word.includes("=") ? word.slice(word.indexOf("=") + 1) : flags[flag] === "bool" ? "true" : tokens[++i];
+    if (flag === "-n" || flag === "--namespace") namespace = value;
+    if (flag === "-A" || flag === "--all-namespaces") all = value !== "false";
+    return { flag, value, end: i };
+  }
   let positionalOnly = false;
   for (let i = 1; i < words.length; i++) {
     const word = words[i];
     if (!positionalOnly && word === "--") { positionalOnly = true; continue; }
     if (!positionalOnly && word.startsWith("-")) {
-      const [flag] = word.split("=");
-      if (!own(flags, flag)) return [];
-      if (!word.includes("=") && flags[flag] !== "bool" && ++i === words.length) return values(verb, flag, flags[flag]);
+      const parsed = readFlag(words, i);
+      if (!parsed) return [];
+      if (parsed.value === undefined) return values(helm ? "version" : verb, parsed.flag, flags[parsed.flag]);
+      i = parsed.end;
     } else if (!verb) {
-      if (!own(verbs, word)) return [];
+      if (!own(commands, word)) return [];
       verb = word;
-      flags = verbs[verb];
-    } else if (!position && own(verbs, `${verb} ${word}`)) {
+      flags = commands[verb];
+    } else if (!position && own(commands, `${verb} ${word}`)) {
       verb += ` ${word}`;
-      flags = verbs[verb];
+      flags = commands[verb];
     } else {
+      if (!position) first = word;
       position++;
     }
   }
@@ -41,14 +61,38 @@ function choices(words: string[], prefix: string): string[] | "resources" {
     const eq = prefix.indexOf("=");
     if (eq < 0) return Object.keys(flags);
     const flag = prefix.slice(0, eq);
-    return own(flags, flag) ? values(verb, flag, flags[flag]).map(v => `${flag}=${v}`) : [];
+    return own(flags, flag) ? values(helm ? "version" : verb, flag, flags[flag]).map(v => `${flag}=${v}`) : [];
   }
-  if (!verb || (verb === "help" && !position)) return Object.keys(verbs).filter(v => !v.includes(" "));
+  if (!verb || (verb === "help" && !position)) return Object.keys(commands).filter(v => !v.includes(" "));
   if (!position && !positionalOnly) {
-    const children = Object.keys(verbs).filter(v => v.startsWith(`${verb} `)).map(v => v.slice(verb.length + 1));
+    const children = Object.keys(commands).filter(v => v.startsWith(`${verb} `)).map(v => v.slice(verb.length + 1));
     if (children.length) return children;
   }
+  if (helm) return !prefix && !positionalOnly ? Object.keys(flags) : [];
   if (["get", "list", "describe"].includes(verb) && !position && !prefix.includes("/")) return "resources";
+  const typed = ["get", "list", "describe", "wait", "rollout history", "rollout status"].includes(verb);
+  const logs = verb === "log" || verb === "logs";
+  const slash = prefix.indexOf("/");
+  const lead = slash >= 0 ? prefix.slice(0, slash + 1) : "";
+  let resource = "";
+  const multi = verb === "get" || verb === "list";
+  if (slash >= 0 && ((!position && (typed || logs)) || (multi && first.includes("/")))) resource = lead.slice(0, -1);
+  else if (typed && (position === 1 || (multi && position > 1)) && slash < 0) resource = first;
+  else if (!position && slash < 0 && (logs || verb === "top pod")) resource = "pods";
+  if (logs && !["pod", "po", "pods", "deployment"].includes(resource)) return [];
+  if (resource && /^[a-z0-9][a-z0-9.-]*$/.test(resource) && /^[a-z0-9.-]*$/.test(prefix.slice(lead.length))) {
+    // Flags after the cursor still determine the namespace of the command.
+    for (let i = 0; !positionalOnly && i < suffix.length; i++) {
+      const word = suffix[i];
+      if (word === "--") break;
+      if (!word.startsWith("-")) continue;
+      const parsed = readFlag(suffix, i);
+      if (parsed?.value === undefined) return [];
+      i = parsed.end;
+    }
+    if (!all) return { resource, lead, namespace };
+    return [];
+  }
   return !prefix && !positionalOnly ? Object.keys(flags) : [];
 }
 
@@ -59,18 +103,23 @@ function completionSlot(line: string, cursor: number) {
   const left = line.slice(0, cursor);
   const prefix = left.match(/\S*$/)![0];
   const before = left.slice(0, left.length - prefix.length);
-  return { before, prefix, choices: choices(before.match(/\S+/g) ?? [], prefix) };
+  return { before, prefix, choices: choices(before.match(/\S+/g) ?? [], prefix, line.slice(cursor).replace(/^\S*/, "").match(/\S+/g) ?? []) };
+}
+
+export function nameSlot(line: string, cursor: number) {
+  const slot = completionSlot(line, cursor).choices;
+  return typeof slot === "object" && !Array.isArray(slot) ? slot : undefined;
 }
 
 export function needsResourceCatalog(line: string, cursor: number) {
   return completionSlot(line, cursor).choices === "resources";
 }
 
-export function completeLocalCommand(line: string, cursor: number, resources: string[] = []) {
+export function completeLocalCommand(line: string, cursor: number, resources: string[] = [], names: string[] = []) {
   cursor = Math.max(0, Math.min(cursor, line.length));
   const slot = completionSlot(line, cursor);
-  const { before, prefix } = slot;
-  const candidates = slot.choices === "resources" ? resources : slot.choices;
+  const { before, prefix, choices } = slot;
+  const candidates = choices === "resources" ? resources : Array.isArray(choices) ? choices : names.map(n => choices.lead + n);
   const options = candidates.filter(v => v.startsWith(prefix)).sort();
   if (!options.length) return { line, cursor, options };
   let replacement = options[0];
