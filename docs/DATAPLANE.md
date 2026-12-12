@@ -267,6 +267,11 @@ write Kubernetes annotations or require cluster mutation permissions.
 comment; `DELETE /api/dataplane/signals/ack` clears it. Acknowledgements are
 pruned with dataplane cache retention.
 
+When persistence is enabled, acknowledgement changes become visible in memory
+only after the local write commits. Replacing or resetting signal history for
+one context must leave other contexts untouched. A failed replacement must
+preserve the previous records both in memory and after reopening the database.
+
 ### Runtime signal suppression
 
 Runtime suppression is applied in this fixed order:

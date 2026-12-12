@@ -361,10 +361,15 @@ type manager struct {
 	persistence   snapshotPersistence
 	migration     PersistenceMigrationStatus
 
-	signalHistoryMu sync.RWMutex
-	signalHistory   map[string]map[string]SignalHistoryRecord
-	signalAckMu     sync.RWMutex
-	signalAck       map[string]map[string]SignalAcknowledgementRecord
+	// History and acknowledgements share the context lock because attach uses both.
+	// Order: retention barrier -> context lock -> short map locks (never across I/O).
+	signalHistoryPruneMu sync.RWMutex
+	signalHistoryOpsMu   sync.Mutex
+	signalHistoryOps     map[string]*sync.Mutex
+	signalHistoryMu      sync.RWMutex
+	signalHistory        map[string]map[string]SignalHistoryRecord
+	signalAckMu          sync.RWMutex
+	signalAck            map[string]map[string]SignalAcknowledgementRecord
 
 	// Suppression lock order is prune barrier -> context operation lock -> map mutex.
 	// Global prune holds the barrier exclusively and therefore skips context locks.

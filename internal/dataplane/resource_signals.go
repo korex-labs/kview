@@ -539,9 +539,11 @@ func (m *manager) attachNamespaceSignalAcknowledgements(clusterName string, item
 	if len(items) == 0 || clusterName == "" {
 		return items
 	}
-	m.ensureSignalAcknowledgements(clusterName)
-	m.signalAckMu.RLock()
-	clusterAck := m.signalAck[clusterName]
+	defer m.lockSignalHistory(clusterName)()
+	clusterAck, err := m.loadSignalAcknowledgementsLocked(clusterName, m.currentPersistence())
+	if err == nil {
+		m.publishSignalAcknowledgementsLocked(clusterName, clusterAck)
+	}
 	for i := range items {
 		key := strings.TrimSpace(items[i].HistoryKey)
 		if key == "" {
@@ -560,7 +562,6 @@ func (m *manager) attachNamespaceSignalAcknowledgements(clusterName string, item
 			items[i].AckComment = ack.Comment
 		}
 	}
-	m.signalAckMu.RUnlock()
 	return items
 }
 

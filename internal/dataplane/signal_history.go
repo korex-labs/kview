@@ -1,8 +1,10 @@
 package dataplane
 
 import (
+	"maps"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -37,99 +39,144 @@ type SignalHistoryImportResult struct {
 	Replaced int `json:"replaced"`
 }
 
-func (m *manager) ensureSignalHistory(clusterName string) {
-	if clusterName == "" {
-		return
+func (m *manager) lockSignalHistory(cluster string) func() {
+	m.signalHistoryPruneMu.RLock()
+	m.signalHistoryOpsMu.Lock()
+	if m.signalHistoryOps == nil {
+		m.signalHistoryOps = make(map[string]*sync.Mutex)
 	}
-	now := time.Now().UTC()
-	maxAge := time.Duration(0)
-	if m.currentPersistence() != nil {
-		maxAge = m.EffectivePolicy(clusterName).PersistenceMaxAge()
+	lock := m.signalHistoryOps[cluster]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		m.signalHistoryOps[cluster] = lock
 	}
-	m.signalHistoryMu.Lock()
-	records, ok := m.signalHistory[clusterName]
-	for key, rec := range records {
-		if signalHistoryExpired(rec, now, maxAge) {
-			delete(records, key)
-		}
+	m.signalHistoryOpsMu.Unlock()
+	lock.Lock()
+	return func() {
+		lock.Unlock()
+		m.signalHistoryPruneMu.RUnlock()
 	}
-	m.signalHistoryMu.Unlock()
-	if ok {
-		return
-	}
-	loaded := map[string]SignalHistoryRecord{}
-	if sp := m.currentPersistence(); sp != nil {
-		if hist, err := sp.LoadSignalHistory(clusterName); err == nil && hist != nil {
-			for key, rec := range hist {
-				if signalHistoryExpired(rec, now, maxAge) {
-					delete(hist, key)
-				}
-			}
-			loaded = hist
-		}
-	}
-	m.signalHistoryMu.Lock()
-	if _, ok := m.signalHistory[clusterName]; !ok {
-		m.signalHistory[clusterName] = loaded
-	}
-	m.signalHistoryMu.Unlock()
 }
 
-func (m *manager) ensureSignalAcknowledgements(clusterName string) {
-	if clusterName == "" {
-		return
+// The caller holds lockSignalHistory. Stage lazy loads and expiry too: a
+// failed mutation must not install an empty map or prune a loaded mirror.
+func liveSignalRecords[T any](records map[string]T, maxAge time.Duration, expired func(T, time.Time, time.Duration) bool) map[string]T {
+	if records == nil {
+		return make(map[string]T)
 	}
-	now := time.Now().UTC()
-	maxAge := time.Duration(0)
-	if m.currentPersistence() != nil {
-		maxAge = m.EffectivePolicy(clusterName).PersistenceMaxAge()
-	}
-	m.signalAckMu.Lock()
-	records, ok := m.signalAck[clusterName]
-	for key, rec := range records {
-		if signalAcknowledgementExpired(rec, now, maxAge) {
-			delete(records, key)
-		}
-	}
-	m.signalAckMu.Unlock()
-	if ok {
-		return
-	}
-	loaded := map[string]SignalAcknowledgementRecord{}
-	if sp := m.currentPersistence(); sp != nil {
-		if ack, err := sp.LoadSignalAcknowledgements(clusterName); err == nil && ack != nil {
-			for key, rec := range ack {
-				if signalAcknowledgementExpired(rec, now, maxAge) {
-					delete(ack, key)
-				}
+	if maxAge > 0 {
+		now := time.Now().UTC()
+		for _, rec := range records {
+			if expired(rec, now, maxAge) {
+				records = maps.Clone(records)
+				maps.DeleteFunc(records, func(_ string, r T) bool { return expired(r, now, maxAge) })
+				break
 			}
-			loaded = ack
 		}
 	}
-	m.signalAckMu.Lock()
-	if _, ok := m.signalAck[clusterName]; !ok {
-		m.signalAck[clusterName] = loaded
+	return records
+}
+
+func (m *manager) loadSignalHistoryLocked(cluster string, sp snapshotPersistence) (map[string]SignalHistoryRecord, error) {
+	m.signalHistoryMu.RLock()
+	records := m.signalHistory[cluster]
+	m.signalHistoryMu.RUnlock()
+	var maxAge time.Duration
+	if sp != nil {
+		maxAge = m.EffectivePolicy(cluster).PersistenceMaxAge()
+		if records == nil {
+			var err error
+			records, err = sp.LoadSignalHistory(cluster)
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
-	m.signalAckMu.Unlock()
+	return liveSignalRecords(records, maxAge, signalHistoryExpired), nil
+}
+
+func (m *manager) publishSignalHistoryLocked(cluster string, records map[string]SignalHistoryRecord) {
+	m.signalHistoryMu.Lock()
+	defer m.signalHistoryMu.Unlock()
+	if m.signalHistory == nil {
+		m.signalHistory = make(map[string]map[string]SignalHistoryRecord)
+	}
+	m.signalHistory[cluster] = records
+}
+
+func (m *manager) ensureSignalHistory(cluster string) {
+	if cluster == "" {
+		return
+	}
+	defer m.lockSignalHistory(cluster)()
+	if records, err := m.loadSignalHistoryLocked(cluster, m.currentPersistence()); err == nil {
+		m.publishSignalHistoryLocked(cluster, records)
+	}
+}
+
+func (m *manager) loadSignalAcknowledgementsLocked(cluster string, sp snapshotPersistence) (map[string]SignalAcknowledgementRecord, error) {
+	m.signalAckMu.RLock()
+	records := m.signalAck[cluster]
+	m.signalAckMu.RUnlock()
+	var maxAge time.Duration
+	if sp != nil {
+		maxAge = m.EffectivePolicy(cluster).PersistenceMaxAge()
+		if records == nil {
+			var err error
+			records, err = sp.LoadSignalAcknowledgements(cluster)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	return liveSignalRecords(records, maxAge, signalAcknowledgementExpired), nil
+}
+
+func (m *manager) publishSignalAcknowledgementsLocked(cluster string, records map[string]SignalAcknowledgementRecord) {
+	m.signalAckMu.Lock()
+	defer m.signalAckMu.Unlock()
+	if m.signalAck == nil {
+		m.signalAck = make(map[string]map[string]SignalAcknowledgementRecord)
+	}
+	m.signalAck[cluster] = records
+}
+
+func (m *manager) ensureSignalAcknowledgements(cluster string) {
+	if cluster == "" {
+		return
+	}
+	defer m.lockSignalHistory(cluster)()
+	if records, err := m.loadSignalAcknowledgementsLocked(cluster, m.currentPersistence()); err == nil {
+		m.publishSignalAcknowledgementsLocked(cluster, records)
+	}
 }
 
 func (m *manager) attachSignalHistory(clusterName string, observedAt time.Time, items ...ClusterDashboardSignal) []ClusterDashboardSignal {
 	if len(items) == 0 || clusterName == "" {
 		return items
 	}
-	m.ensureSignalHistory(clusterName)
-	m.ensureSignalAcknowledgements(clusterName)
+	defer m.lockSignalHistory(clusterName)()
+	sp := m.currentPersistence()
+	clusterHistory, historyErr := m.loadSignalHistoryLocked(clusterName, sp)
+	clusterAck, ackErr := m.loadSignalAcknowledgementsLocked(clusterName, sp)
+	if ackErr == nil {
+		m.publishSignalAcknowledgementsLocked(clusterName, clusterAck)
+	}
 	observedUnix := observedAt.UTC().Unix()
 	changed := map[string]SignalHistoryRecord{}
-
-	m.signalHistoryMu.Lock()
-	clusterHistory := m.signalHistory[clusterName]
 	for i := range items {
 		key := signalHistoryIdentity(items[i])
 		if key == "" {
 			continue
 		}
-		rec := clusterHistory[key]
+		items[i].HistoryKey = key
+		if historyErr != nil {
+			continue
+		}
+		rec, ok := changed[key]
+		if !ok {
+			rec = clusterHistory[key]
+		}
 		if rec.FirstSeenAt <= 0 {
 			rec.FirstSeenAt = observedUnix
 		}
@@ -140,19 +187,13 @@ func (m *manager) attachSignalHistory(clusterName string, observedAt time.Time, 
 		rec.SeenCount++
 		observedDays7d := countSignalObservedDays(rec.ObservedDays, rec.LastSeenAt, 7)
 		observedDays30d := countSignalObservedDays(rec.ObservedDays, rec.LastSeenAt, 30)
-		clusterHistory[key] = rec
 		changed[key] = rec
-		items[i].HistoryKey = key
 		items[i].FirstSeenAt = rec.FirstSeenAt
 		items[i].LastSeenAt = rec.LastSeenAt
 		items[i].ObservedDays7d = observedDays7d
 		items[i].ObservedDays30d = observedDays30d
 		items[i].Recurring = observedDays7d >= 2
 	}
-	m.signalHistoryMu.Unlock()
-
-	m.signalAckMu.RLock()
-	clusterAck := m.signalAck[clusterName]
 	for i := range items {
 		if ack, ok := clusterAck[items[i].HistoryKey]; ok && ack.AcknowledgedAt > 0 {
 			items[i].Acknowledged = true
@@ -160,10 +201,9 @@ func (m *manager) attachSignalHistory(clusterName string, observedAt time.Time, 
 			items[i].AckComment = ack.Comment
 		}
 	}
-	m.signalAckMu.RUnlock()
-
-	if sp := m.currentPersistence(); sp != nil && len(changed) > 0 {
-		_ = sp.UpsertSignalHistory(clusterName, changed)
+	if historyErr == nil && (sp == nil || len(changed) == 0 || sp.UpsertSignalHistory(clusterName, changed) == nil) {
+		maps.Copy(clusterHistory, changed)
+		m.publishSignalHistoryLocked(clusterName, clusterHistory)
 	}
 	return items
 }
@@ -228,7 +268,12 @@ func (m *manager) AcknowledgeSignal(clusterName string, req SignalAcknowledgemen
 	if clusterName == "" || key == "" {
 		return SignalAcknowledgementRecord{}, nil
 	}
-	m.ensureSignalAcknowledgements(clusterName)
+	defer m.lockSignalHistory(clusterName)()
+	sp := m.currentPersistence()
+	current, err := m.loadSignalAcknowledgementsLocked(clusterName, sp)
+	if err != nil {
+		return SignalAcknowledgementRecord{}, err
+	}
 	now := time.Now().UTC().Unix()
 	comment := strings.TrimSpace(req.Comment)
 	rec := SignalAcknowledgementRecord{
@@ -236,20 +281,16 @@ func (m *manager) AcknowledgeSignal(clusterName string, req SignalAcknowledgemen
 		Comment:        comment,
 		UpdatedAt:      now,
 	}
-	m.signalAckMu.Lock()
-	if m.signalAck[clusterName] == nil {
-		m.signalAck[clusterName] = map[string]SignalAcknowledgementRecord{}
-	}
-	if existing := m.signalAck[clusterName][key]; existing.AcknowledgedAt > 0 {
+	if existing := current[key]; existing.AcknowledgedAt > 0 {
 		rec.AcknowledgedAt = existing.AcknowledgedAt
 	}
-	m.signalAck[clusterName][key] = rec
-	m.signalAckMu.Unlock()
-	if sp := m.currentPersistence(); sp != nil {
+	if sp != nil {
 		if err := sp.UpsertSignalAcknowledgement(clusterName, key, rec); err != nil {
 			return SignalAcknowledgementRecord{}, err
 		}
 	}
+	current[key] = rec
+	m.publishSignalAcknowledgementsLocked(clusterName, current)
 	return rec, nil
 }
 
@@ -258,27 +299,54 @@ func (m *manager) UnacknowledgeSignal(clusterName, historyKey string) error {
 	if clusterName == "" || key == "" {
 		return nil
 	}
-	m.ensureSignalAcknowledgements(clusterName)
-	m.signalAckMu.Lock()
-	if m.signalAck[clusterName] != nil {
-		delete(m.signalAck[clusterName], key)
+	defer m.lockSignalHistory(clusterName)()
+	sp := m.currentPersistence()
+	current, err := m.loadSignalAcknowledgementsLocked(clusterName, sp)
+	if err != nil {
+		return err
 	}
-	m.signalAckMu.Unlock()
-	if sp := m.currentPersistence(); sp != nil {
-		return sp.DeleteSignalAcknowledgement(clusterName, key)
+	if sp != nil {
+		if err := sp.DeleteSignalAcknowledgement(clusterName, key); err != nil {
+			return err
+		}
 	}
+	delete(current, key)
+	m.publishSignalAcknowledgementsLocked(clusterName, current)
 	return nil
+}
+
+func mergeSignalRecords[T any](current, cleaned map[string]T, strategy string) (next map[string]T, imported, skipped, replaced int) {
+	if strategy == "replaceSections" {
+		return cleaned, len(cleaned), 0, len(current)
+	}
+	next = maps.Clone(current)
+	for key, rec := range cleaned {
+		if _, exists := current[key]; exists {
+			if strategy == "keepMine" {
+				skipped++
+				continue
+			}
+			replaced++
+		}
+		next[key] = rec
+		imported++
+	}
+	return next, imported, skipped, replaced
 }
 
 func (m *manager) ExportSignalAcknowledgements(clusterName string) map[string]SignalAcknowledgementRecord {
 	if clusterName == "" {
 		return map[string]SignalAcknowledgementRecord{}
 	}
-	m.ensureSignalAcknowledgements(clusterName)
-	m.signalAckMu.RLock()
-	defer m.signalAckMu.RUnlock()
+	defer m.lockSignalHistory(clusterName)()
+	sp := m.currentPersistence()
+	current, err := m.loadSignalAcknowledgementsLocked(clusterName, sp)
+	if err != nil {
+		return map[string]SignalAcknowledgementRecord{}
+	}
+	m.publishSignalAcknowledgementsLocked(clusterName, current)
 	out := map[string]SignalAcknowledgementRecord{}
-	for key, rec := range m.signalAck[clusterName] {
+	for key, rec := range current {
 		if strings.TrimSpace(key) == "" || rec.AcknowledgedAt <= 0 {
 			continue
 		}
@@ -292,7 +360,12 @@ func (m *manager) ImportSignalAcknowledgements(clusterName string, incoming map[
 	if clusterName == "" {
 		return result, nil
 	}
-	m.ensureSignalAcknowledgements(clusterName)
+	defer m.lockSignalHistory(clusterName)()
+	sp := m.currentPersistence()
+	current, err := m.loadSignalAcknowledgementsLocked(clusterName, sp)
+	if err != nil {
+		return result, err
+	}
 	cleaned := map[string]SignalAcknowledgementRecord{}
 	for key, rec := range incoming {
 		key = strings.TrimSpace(key)
@@ -306,50 +379,14 @@ func (m *manager) ImportSignalAcknowledgements(clusterName string, incoming map[
 		}
 		cleaned[key] = rec
 	}
-
-	m.signalAckMu.Lock()
-	if m.signalAck[clusterName] == nil {
-		m.signalAck[clusterName] = map[string]SignalAcknowledgementRecord{}
-	}
-	current := m.signalAck[clusterName]
-	deleteKeys := []string{}
-	if strategy == "replaceSections" {
-		for key := range current {
-			if _, ok := cleaned[key]; !ok {
-				delete(current, key)
-				deleteKeys = append(deleteKeys, key)
-				result.Replaced++
-			}
+	var next map[string]SignalAcknowledgementRecord
+	next, result.Imported, result.Skipped, result.Replaced = mergeSignalRecords(current, cleaned, strategy)
+	if sp != nil {
+		if err := sp.ReplaceSignalAcknowledgements(clusterName, next); err != nil {
+			return SignalAcknowledgementImportResult{}, err
 		}
 	}
-	upserts := map[string]SignalAcknowledgementRecord{}
-	for key, rec := range cleaned {
-		_, exists := current[key]
-		if exists && strategy == "keepMine" {
-			result.Skipped++
-			continue
-		}
-		if exists {
-			result.Replaced++
-		}
-		current[key] = rec
-		upserts[key] = rec
-		result.Imported++
-	}
-	m.signalAckMu.Unlock()
-
-	if sp := m.currentPersistence(); sp != nil {
-		for _, key := range deleteKeys {
-			if err := sp.DeleteSignalAcknowledgement(clusterName, key); err != nil {
-				return result, err
-			}
-		}
-		for key, rec := range upserts {
-			if err := sp.UpsertSignalAcknowledgement(clusterName, key, rec); err != nil {
-				return result, err
-			}
-		}
-	}
+	m.publishSignalAcknowledgementsLocked(clusterName, next)
 	return result, nil
 }
 
@@ -357,11 +394,15 @@ func (m *manager) ExportSignalHistory(clusterName string) map[string]SignalHisto
 	if clusterName == "" {
 		return map[string]SignalHistoryRecord{}
 	}
-	m.ensureSignalHistory(clusterName)
-	m.signalHistoryMu.RLock()
-	defer m.signalHistoryMu.RUnlock()
+	defer m.lockSignalHistory(clusterName)()
+	sp := m.currentPersistence()
+	current, err := m.loadSignalHistoryLocked(clusterName, sp)
+	if err != nil {
+		return map[string]SignalHistoryRecord{}
+	}
+	m.publishSignalHistoryLocked(clusterName, current)
 	out := map[string]SignalHistoryRecord{}
-	for key, rec := range m.signalHistory[clusterName] {
+	for key, rec := range current {
 		if strings.TrimSpace(key) == "" || rec.LastSeenAt <= 0 {
 			continue
 		}
@@ -399,7 +440,12 @@ func (m *manager) ImportSignalHistory(clusterName string, incoming map[string]Si
 	if clusterName == "" {
 		return result, nil
 	}
-	m.ensureSignalHistory(clusterName)
+	defer m.lockSignalHistory(clusterName)()
+	sp := m.currentPersistence()
+	current, err := m.loadSignalHistoryLocked(clusterName, sp)
+	if err != nil {
+		return result, err
+	}
 	cleaned := map[string]SignalHistoryRecord{}
 	for key, rec := range incoming {
 		key = strings.TrimSpace(key)
@@ -410,48 +456,14 @@ func (m *manager) ImportSignalHistory(clusterName string, incoming map[string]Si
 			cleaned[key] = normalized
 		}
 	}
-
-	m.signalHistoryMu.Lock()
-	if m.signalHistory[clusterName] == nil {
-		m.signalHistory[clusterName] = map[string]SignalHistoryRecord{}
-	}
-	current := m.signalHistory[clusterName]
-	deleteKeys := []string{}
-	if strategy == "replaceSections" {
-		for key := range current {
-			if _, ok := cleaned[key]; !ok {
-				delete(current, key)
-				deleteKeys = append(deleteKeys, key)
-				result.Replaced++
-			}
+	var next map[string]SignalHistoryRecord
+	next, result.Imported, result.Skipped, result.Replaced = mergeSignalRecords(current, cleaned, strategy)
+	if sp != nil {
+		if err := sp.ReplaceSignalHistory(clusterName, next); err != nil {
+			return SignalHistoryImportResult{}, err
 		}
 	}
-	upserts := map[string]SignalHistoryRecord{}
-	for key, rec := range cleaned {
-		_, exists := current[key]
-		if exists && strategy == "keepMine" {
-			result.Skipped++
-			continue
-		}
-		if exists {
-			result.Replaced++
-		}
-		current[key] = rec
-		upserts[key] = rec
-		result.Imported++
-	}
-	m.signalHistoryMu.Unlock()
-
-	if sp := m.currentPersistence(); sp != nil {
-		for _, key := range deleteKeys {
-			if err := sp.DeleteSignalHistory(clusterName, key); err != nil {
-				return result, err
-			}
-		}
-		if err := sp.UpsertSignalHistory(clusterName, upserts); err != nil {
-			return result, err
-		}
-	}
+	m.publishSignalHistoryLocked(clusterName, next)
 	return result, nil
 }
 
@@ -459,31 +471,31 @@ func (m *manager) ResetSignalHistory(clusterName, historyKey string) (int, error
 	if clusterName == "" {
 		return 0, nil
 	}
-	m.ensureSignalHistory(clusterName)
-	key := strings.TrimSpace(historyKey)
-	m.signalHistoryMu.Lock()
-	current := m.signalHistory[clusterName]
-	keys := []string{}
-	if key != "" {
-		if _, ok := current[key]; ok {
-			delete(current, key)
-			keys = append(keys, key)
-		}
-	} else {
-		for currentKey := range current {
-			keys = append(keys, currentKey)
-		}
-		m.signalHistory[clusterName] = map[string]SignalHistoryRecord{}
+	defer m.lockSignalHistory(clusterName)()
+	sp := m.currentPersistence()
+	current, err := m.loadSignalHistoryLocked(clusterName, sp)
+	if err != nil {
+		return 0, err
 	}
-	m.signalHistoryMu.Unlock()
-	if sp := m.currentPersistence(); sp != nil {
-		for _, deleteKey := range keys {
-			if err := sp.DeleteSignalHistory(clusterName, deleteKey); err != nil {
-				return len(keys), err
+	key := strings.TrimSpace(historyKey)
+	if key != "" {
+		if sp != nil {
+			if err := sp.DeleteSignalHistory(clusterName, key); err != nil {
+				return 0, err
 			}
 		}
+		before := len(current)
+		delete(current, key)
+		m.publishSignalHistoryLocked(clusterName, current)
+		return before - len(current), nil
 	}
-	return len(keys), nil
+	if sp != nil {
+		if err := sp.ReplaceSignalHistory(clusterName, nil); err != nil {
+			return 0, err
+		}
+	}
+	m.publishSignalHistoryLocked(clusterName, map[string]SignalHistoryRecord{})
+	return len(current), nil
 }
 
 func signalHistoryIdentity(item ClusterDashboardSignal) string {

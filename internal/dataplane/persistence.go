@@ -52,10 +52,12 @@ type snapshotPersistence interface {
 	ListSnapshots(cluster string) ([]persistedSnapshotCell, error)
 	SearchName(cluster string, query string, limit int, offset int, scopes ...SearchScope) ([]dataplaneSearchRow, error)
 	LoadSignalHistory(cluster string) (map[string]SignalHistoryRecord, error)
+	ReplaceSignalHistory(cluster string, records map[string]SignalHistoryRecord) error
 	UpsertSignalHistory(cluster string, updates map[string]SignalHistoryRecord) error
 	DeleteSignalHistory(cluster, key string) error
 	PruneSignalHistoryOlderThan(cluster string, maxAge time.Duration) error
 	LoadSignalAcknowledgements(cluster string) (map[string]SignalAcknowledgementRecord, error)
+	ReplaceSignalAcknowledgements(cluster string, records map[string]SignalAcknowledgementRecord) error
 	UpsertSignalAcknowledgement(cluster, key string, rec SignalAcknowledgementRecord) error
 	DeleteSignalAcknowledgement(cluster, key string) error
 	PruneSignalAcknowledgementsOlderThan(cluster string, maxAge time.Duration) error
@@ -443,6 +445,49 @@ func (p *boltSnapshotPersistence) ListSnapshots(cluster string) ([]persistedSnap
 		})
 	})
 	return cells, err
+}
+
+func (p *boltSnapshotPersistence) ReplaceSignalHistory(cluster string, records map[string]SignalHistoryRecord) error {
+	return replaceSignalRecords(p, dataplaneSignalBucket, cluster, records)
+}
+
+func (p *boltSnapshotPersistence) ReplaceSignalAcknowledgements(cluster string, records map[string]SignalAcknowledgementRecord) error {
+	return replaceSignalRecords(p, dataplaneSignalAckBucket, cluster, records)
+}
+
+// A nil or empty replacement clears the entire context, including expired rows
+// that were filtered from the manager's mirror. Keep the existing v1 keys.
+func replaceSignalRecords[T SignalHistoryRecord | SignalAcknowledgementRecord](p *boltSnapshotPersistence, bucket []byte, cluster string, records map[string]T) error {
+	if p == nil || p.db == nil || cluster == "" {
+		return nil
+	}
+	prefix := signalHistoryKey(cluster, "")
+	return p.db.Update(func(tx *bolt.Tx) error {
+		b, err := tx.CreateBucketIfNotExists(bucket)
+		if err != nil {
+			return err
+		}
+		c := b.Cursor()
+		// Seek again after deletion: Next can skip the successor.
+		for k, _ := c.Seek(prefix); bytes.HasPrefix(k, prefix); k, _ = c.Seek(prefix) {
+			if err := c.Delete(); err != nil {
+				return err
+			}
+		}
+		for key, rec := range records {
+			if key == "" {
+				return errors.New("signal key is required")
+			}
+			payload, err := json.Marshal(rec)
+			if err != nil {
+				return err
+			}
+			if err := b.Put(signalHistoryKey(cluster, key), payload); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (p *boltSnapshotPersistence) LoadSignalHistory(cluster string) (map[string]SignalHistoryRecord, error) {

@@ -41,6 +41,10 @@ func (m *manager) stepPersistenceRetention(pass *persistenceRetentionPass) (bool
 	}
 	// Suppression operations take this barrier before currentPersistence. Taking
 	// persistenceMu first here would invert that order when a close is pending.
+	if pass.bucket == 2 || pass.bucket == 3 {
+		m.signalHistoryPruneMu.Lock()
+		defer m.signalHistoryPruneMu.Unlock()
+	}
 	suppression := pass.bucket == 4
 	if suppression {
 		m.signalSuppressionsPruneMu.Lock()
@@ -184,8 +188,7 @@ func signalSuppressionExpired(rec SignalSuppressionRecord, now time.Time, maxAge
 	return !valid || (maxAge > 0 && rec.UpdatedAt < now.Add(-maxAge).Unix())
 }
 
-// Delete only expired mirror values, never invalidate a whole history/ack map:
-// those maps can contain a newer publication whose durable write is in flight.
+// Reconcile only the expired record under the corresponding retention barrier.
 func (m *manager) pruneRetentionMirror(bucket int, key []byte, now time.Time, maxAge time.Duration) {
 	switch bucket {
 	case 2, 3:
