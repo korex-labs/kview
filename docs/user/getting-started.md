@@ -88,7 +88,9 @@ exec authentication plugins, kview also provides the effective kubeconfig file
 list through `KUBECONFIG` unless the exec environment already defines it.
 
 The startup dialog shows the default path and the exact readable files kview
-resolved for the current run.
+resolved for the current run. The main UI and local console use the same
+context definitions loaded at startup. Restart kview to pick up changes to
+those definitions, such as a new API server address.
 
 ## Background Namespace Loading
 

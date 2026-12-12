@@ -269,6 +269,16 @@ users:
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Neither the console nor the ordinary clients below may follow a later server edit.
+	replacement := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("request reached replacement API: %s", r.URL.Path)
+		http.NotFound(w, r)
+	}))
+	defer replacement.Close()
+	changed := strings.ReplaceAll(cfg, `server: "`+source.URL, `server: "`+replacement.URL)
+	if err := os.WriteFile(file, []byte(changed), 0600); err != nil {
+		t.Fatal(err)
+	}
 	s, _ := newTestServer(t)
 	s.mgr, s.token, s.readOnly = mgr, "synthetic", true
 	api := httptest.NewServer(s.Router())

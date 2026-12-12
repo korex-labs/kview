@@ -256,14 +256,19 @@ func (m *Manager) KubeconfigInfo() KubeconfigInfo {
 // RESTConfigForContext resolves only the named context in the manager's loaded
 // snapshot. Unlike a deferred loader it never falls back to in-cluster config.
 func (m *Manager) RESTConfigForContext(name string) (*rest.Config, error) {
+	return m.snapshotRESTConfig(name, nil)
+}
+
+func (m *Manager) snapshotRESTConfig(name string, access clientcmd.ConfigAccess) (*rest.Config, error) {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
 	if name == "" || m.rawConfig.Contexts[name] == nil {
+		m.mu.RUnlock()
 		return nil, ErrUnknownContext
 	}
 	// ClientConfig and ensureExecEnv may mutate nested exec configuration.
 	snapshot := m.rawConfig.DeepCopy()
-	cfg, err := clientcmd.NewNonInteractiveClientConfig(*snapshot, name, &clientcmd.ConfigOverrides{}, nil).ClientConfig()
+	m.mu.RUnlock()
+	cfg, err := clientcmd.NewNonInteractiveClientConfig(*snapshot, name, &clientcmd.ConfigOverrides{}, access).ClientConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -305,47 +310,7 @@ func (m *Manager) SetActiveContext(name string) error {
 }
 
 func (m *Manager) GetClients(ctx context.Context) (*Clients, string, error) {
-	m.mu.RLock()
-	active := m.activeContext
-	if c, ok := m.clients[active]; ok {
-		m.mu.RUnlock()
-		return c, active, nil
-	}
-	m.mu.RUnlock()
-
-	// Build rest.Config for the active context (supports exec plugins => OIDC-friendly)
-	overrides := &clientcmd.ConfigOverrides{CurrentContext: active}
-	loadingRules := buildLoadingRules(m.kubeconfigFiles, m.kubeconfigSet)
-	cc := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(loadingRules, overrides)
-
-	restCfg, err := cc.ClientConfig()
-	if err != nil {
-		return nil, active, fmt.Errorf("build rest config: %w", err)
-	}
-
-	ensureExecEnv(restCfg, m.kubeconfigFiles)
-
-	clientset, err := kubernetes.NewForConfig(restCfg)
-	if err != nil {
-		return nil, active, fmt.Errorf("new clientset: %w", err)
-	}
-
-	disc, err := discovery.NewDiscoveryClientForConfig(restCfg)
-	if err != nil {
-		return nil, active, fmt.Errorf("new discovery: %w", err)
-	}
-
-	clients := &Clients{
-		RestConfig: restCfg,
-		Clientset:  clientset,
-		Discovery:  disc,
-	}
-
-	m.mu.Lock()
-	m.clients[active] = clients
-	m.mu.Unlock()
-
-	return clients, active, nil
+	return m.GetClientsForContext(ctx, m.ActiveContext())
 }
 
 // GetClientsForContext returns clients for a specific context name without
@@ -362,16 +327,12 @@ func (m *Manager) GetClientsForContext(ctx context.Context, contextName string) 
 	}
 	m.mu.RUnlock()
 
-	overrides := &clientcmd.ConfigOverrides{CurrentContext: contextName}
-	loadingRules := buildLoadingRules(m.kubeconfigFiles, m.kubeconfigSet)
-	cc := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(loadingRules, overrides)
-
-	restCfg, err := cc.ClientConfig()
+	// Keep auth-provider persistence for ordinary clients, not a loader for the target.
+	access := buildLoadingRules(m.kubeconfigFiles, m.kubeconfigSet)
+	restCfg, err := m.snapshotRESTConfig(contextName, access)
 	if err != nil {
 		return nil, contextName, fmt.Errorf("build rest config: %w", err)
 	}
-
-	ensureExecEnv(restCfg, m.kubeconfigFiles)
 
 	clientset, err := kubernetes.NewForConfig(restCfg)
 	if err != nil {
