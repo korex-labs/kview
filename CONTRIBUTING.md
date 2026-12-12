@@ -46,6 +46,21 @@ must:
 
 ---
 
+## Review gates
+
+Use these gates for pull requests, features, architectural refactors and AI-assisted changes:
+
+- Look for an existing component, helper or pattern first. Extend or extract shared table logic, drawer layouts, action buttons and mutation dialogs rather than copying them.
+- Follow the [UI guide](docs/UI_UX_GUIDE.md): use shared tokens, style helpers and layout shells instead of repeated inline styles. Compare density, drawer layout, action placement, typography and spacing with neighboring views.
+- Check the [architecture](docs/ARCHITECTURE.md) and, for new or changed GET routes, the [read ownership map](docs/API_READ_OWNERSHIP.md). Update affected contracts and [operator Help](docs/user/CONTRACT.md) in the same change.
+- Gate actions with `POST /api/capabilities`. Hide or disable forbidden actions and explain denials where needed. Route cluster mutations through `POST /api/actions` unless the architecture requires an exception.
+- Use explicit interfaces, typed API responses and typed table rows instead of `any` or `as any`. Remove unused helpers, imports and orphaned components.
+- Return structured errors, log important operations in Activity and surface mutation failures in the UI.
+- Add tests for critical logic. Use the pinned Docker toolchain and the [verification tiers](AGENTS.md#verification-tiers) to select focused tests, `make check` or `make build` according to scope.
+- Before merging, review the diff for duplication, architectural drift and unrelated changes. Resolve them or split the change.
+
+---
+
 ## AI-assisted development
 
 AI assistance is expected and encouraged.
@@ -56,7 +71,7 @@ Rules for AI-generated changes:
 - Keep documentation up to date
 - Start with `AGENTS.md`, then read only the focused architecture, dataplane,
   read-ownership, keyboard, or UI contract relevant to the scoped change
-- Run verification with `make check` and build verification with `make build`; do not call host `go`, `npm`, `node`, or `local-*` targets unless explicitly asked
+- Do not call host `go`, `npm`, `node`, or `local-*` targets unless explicitly asked
 - Never commit, amend, tag, push, or mutate Git history/remotes unless specifically requested and confirmed by the project owner
 - Suggest conventional commit messages with meaningful bodies when asked
 

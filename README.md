@@ -11,6 +11,8 @@ kview is a **local, single-binary Kubernetes UI** for fast, view-first cluster e
 
 ---
 
+[Install and run](#getting-started) · [Operator guide](docs/user/index.md) · [Contributing](CONTRIBUTING.md) · [Architecture and contracts](#documentation)
+
 ## Screenshots
 
 | Cluster dashboard | Namespace signals | Pods list |
@@ -367,23 +369,6 @@ Built with React, Vite, TypeScript, and MUI. Uses shared resource list and drawe
 
 ## Documentation
 
-If you are an AI coding agent using this README as context, read these files before making changes:
-
-- [AGENTS.md](AGENTS.md)
-- then the focused architecture, dataplane, read-ownership, keyboard, or UI
-  contract relevant to the scoped change
-
-| Document | Purpose |
-|----------|---------|
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Active product and architecture planning queue |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Product architecture and boundaries |
-| [docs/DATAPLANE.md](docs/DATAPLANE.md) | Read-side dataplane, snapshots, projections, metadata |
-| [docs/API_READ_OWNERSHIP.md](docs/API_READ_OWNERSHIP.md) | Route-by-route read ownership map |
-| [docs/UI_UX_GUIDE.md](docs/UI_UX_GUIDE.md) | UI architecture and UX contracts |
-| [docs/KEYBOARD_FOCUS.md](docs/KEYBOARD_FOCUS.md) | Keyboard shortcut, Escape, and focus ownership rules |
-| [docs/user/](docs/user/) | End-user documentation consumed by in-app Help |
-| [docs/DEV_CHECKLIST.md](docs/DEV_CHECKLIST.md) | Review checklist for changes |
-| [AGENTS.md](AGENTS.md) | Canonical execution rules for AI-assisted development |
-| [docs/AI_AGENT_RULES.md](docs/AI_AGENT_RULES.md) | Compatibility pointer to `AGENTS.md` |
-
-Documentation is a contract. Update it in the same change whenever architecture, read ownership, UI contracts, or operator-visible behavior changes.
+- **Operators:** Use the [operator guide](docs/user/index.md) for navigation, resource inspection and safe actions. These pages are also available in the app’s Help. See the [changelog](CHANGELOG.md) for release history.
+- **Contributors:** Read [Contributing](CONTRIBUTING.md) for prerequisites, workflow and review gates. Follow the [Help authoring contract](docs/user/CONTRACT.md) when changing operator documentation. AI agents start with [AGENTS.md](AGENTS.md).
+- **Architecture:** Start with the [system overview](docs/ARCHITECTURE.md). For read paths, see the [dataplane](docs/DATAPLANE.md) and the separate [route ownership map](docs/API_READ_OWNERSHIP.md). For interface changes, see the [UI guide](docs/UI_UX_GUIDE.md), [view descriptors](docs/VIEW_DESCRIPTOR_CONTRACT.md) and [keyboard and focus rules](docs/KEYBOARD_FOCUS.md).

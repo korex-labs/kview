@@ -1,6 +1,8 @@
 # API read ownership
 
-This document maps how **GET** and read-shaped **`/api`** routes source data. It is maintained against `internal/server/server.go` and `internal/dataplane`. When you add or change a user-facing read route, update this file in the same change.
+This is an architecture guide for contributors, not a client API reference. It answers a question a request example cannot: does opening a view read local state, use a dataplane projection, or issue a Kubernetes request? It records ownership, freshness and fallback rules for **GET** and other read-shaped **`/api`** routes.
+
+Check route registration in [`internal/server/routes.go`](../internal/server/routes.go), the corresponding handler, and [`internal/dataplane`](../internal/dataplane). Update this guide when a read route or its data source changes. Keep client-facing request and response schemas separate from these implementation rules.
 
 ---
 
