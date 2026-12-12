@@ -36,6 +36,10 @@ sessions use the same terminal surface. Explicitly closing a connected Pod Debug
 terminal first sends `exit` to its shell; an ordinary connection loss does not
 guarantee that the ephemeral container has terminated.
 
+Choose **New Terminal** from the header terminal menu for a local read-only `kubectl` (alias `k`) session. It keeps its original context and namespace when you switch the main view. Use `-n` to override the namespace for one command. Up/Down recalls commands from this session; Ctrl+C interrupts its current command. The timestamp in the prompt marks completion; only `$` changes color with the result.
+
+Use `k get` (or `k list`) to read resources, `k describe TYPE/NAME` to inspect one object, and `k logs POD -c CONTAINER -f` to follow one container. `k events`, `k api-resources`, `k api-versions`, and `k version` are also available. Press Tab after `k get ` for types advertised by the session's cluster, including custom resources. Discovery lists types, not object names or access grants; Kubernetes still checks permissions when you run a command. Other inspection commands include `explain RESOURCE.FIELD` (OpenAPI v3), `top pod` and `top node` (when metrics are available), and `cluster-info`. Use `rollout history` or `rollout status` for a named workload. `wait` observes a named resource for creation, deletion, or a condition; waits are bounded and can be interrupted with Ctrl+C. This is not a host shell or a complete kubectl CLI: mutation, arbitrary API paths and proxy access are not supported.
+
 **Port forwards** shows active port-forward sessions with local endpoint,
 remote port, service, pod, and actions to open or stop the forward.
 Leave **Local port** empty to try the remote port number first, then a free port.

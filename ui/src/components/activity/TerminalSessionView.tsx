@@ -2,9 +2,9 @@ import React, { useCallback, useEffect, useRef } from "react";
 import { Box, Typography } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
 import { AppIconButton } from "../shared/AppActions";
-import { Terminal } from "@xterm/xterm";
-import { FitAddon } from "@xterm/addon-fit";
-import "@xterm/xterm/css/xterm.css";
+import type { Terminal } from "@xterm/xterm";
+import type { FitAddon } from "@xterm/addon-fit";
+import { createActivityXterm } from "./activityXterm";
 import { useKeyboardControls } from "../../keyboard/KeyboardProvider";
 
 type SessionSummary = {
@@ -55,14 +55,7 @@ export default function TerminalSessionView({
   }, []);
 
   useEffect(() => {
-    const term = new Terminal({
-      fontSize: 12,
-      convertEol: true,
-      cursorBlink: true,
-      scrollback: 2000,
-    });
-    const fitAddon = new FitAddon();
-    term.loadAddon(fitAddon);
+    const { term, fitAddon } = createActivityXterm();
     termRef.current = term;
     fitRef.current = fitAddon;
     let lastSentSize = { cols: 0, rows: 0 };

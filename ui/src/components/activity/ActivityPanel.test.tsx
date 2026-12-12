@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import React from "react";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { apiGet } from "../../api";
 import { UserSettingsProvider } from "../../settingsContext";
+import { LocalTerminalMenu, LocalTerminalProvider } from "./localTerminals";
 import ActivityPanel from "./ActivityPanel";
 import { overflowOnlyTabsProps, reservedSlotsTabsProps } from "../../theme/tabTokens";
 
@@ -14,7 +15,112 @@ vi.mock("../../investigationSnapshots", () => ({ listInvestigationSnapshots: () 
 vi.mock("./DeferredTerminalSessionView", () => ({ default: ({ id, active, focusNonce }: { id: string; active: boolean; focusNonce: number }) =>
   <textarea aria-label={`Terminal ${id}`} data-active={active} data-focus-nonce={focusNonce} /> }));
 
+const xterms = vi.hoisted(() => new Map<HTMLTextAreaElement, { input(data: string): void; writes: string[] }>());
+vi.mock("@xterm/xterm", () => ({ Terminal: class {
+  cols = 80;
+  textarea = document.createElement("textarea");
+  writes: string[] = [];
+  loadAddon() {}
+  open(host: HTMLElement) { host.appendChild(this.textarea); }
+  focus() { this.textarea.focus(); }
+  onData(input: (data: string) => void) {
+    xterms.set(this.textarea, { input, writes: this.writes });
+    return { dispose: () => xterms.delete(this.textarea) };
+  }
+  onResize() { return { dispose() {} }; }
+  write(text: string) { this.writes.push(text); }
+  dispose() { this.textarea.remove(); }
+} }));
+vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
+
 afterEach(() => { cleanup(); localStorage.clear(); vi.resetAllMocks(); });
+
+it("keeps independent local streams and drafts across navigation and cancels only the intended request", async () => {
+  vi.mocked(apiGet).mockResolvedValue({ items: [] });
+  const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
+  const requests: RequestInit[] = [];
+  vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit) => {
+    expect(url).toBe("/api/console/run");
+    requests.push(init);
+    return Promise.resolve(new Response(new ReadableStream<Uint8Array>({ start(controller) { streams.push(controller); } })));
+  }));
+  const shell = (context: string, namespace: string, covered = false, token = "fixture") => (
+    <UserSettingsProvider><LocalTerminalProvider key={token}>
+      <LocalTerminalMenu context={context} namespace={namespace} onReveal={() => {}} />
+      <div hidden={covered}><ActivityPanel token={token} initialOpen={false} covered={covered} /></div>
+    </LocalTerminalProvider></UserSettingsProvider>
+  );
+  const prompt = () => screen.getByRole("textbox", { name: "Local command" }) as HTMLTextAreaElement;
+  async function select(name: string | RegExp) {
+    fireEvent.click(screen.getByRole("button", { name: "Local terminals" }));
+    await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name })); });
+    const selected = await screen.findByRole("textbox", { name: "Local command" });
+    await waitFor(() => expect(document.activeElement).toBe(selected));
+  }
+  function type(text: string) { act(() => xterms.get(prompt())!.input(text)); }
+  function run(line: string) { type(line); type("\r"); }
+  async function chunk(index: number, raw: string) {
+    await act(async () => { streams[index].enqueue(new TextEncoder().encode(raw)); });
+  }
+  try {
+    const view = render(shell("east", "blue"));
+    await select("New Terminal");
+    const east = xterms.get(prompt())!;
+    expect(east.writes.join("").replace(/\x1b\[\d+m/g, "")).toContain("east/blue $: ");
+    type("\x1b[200~k get\rpos -wx\x1b[201~"); // bracketed multiline paste
+    expect(requests).toHaveLength(0);
+    type("\x7f"); type("\x1b[D"); type("\x1b[D"); type("\x1b[D"); type("\x1b[D");
+    type("d"); type("\r");
+    type("draft for east");
+    fireEvent.click(screen.getByRole("button", { name: "Collapse activity panel" }));
+    await chunk(0, '{"type":"stdout","text":"ea');
+    view.rerender(shell("west", "", true));
+    await chunk(0, 'st-only"}\n');
+    view.rerender(shell("west", ""));
+    await select("New Terminal");
+    run("kubectl get services");
+    expect(requests.map(r => [new Headers(r.headers).get("X-Kview-Context"), JSON.parse(String(r.body))])).toEqual([
+      ["east", { namespace: "blue", line: "k get pods -w" }], ["west", { namespace: "", line: "kubectl get services" }],
+    ]);
+    expect(new Headers(requests[0].headers).get("Authorization")).toBe("Bearer fixture");
+    expect(xterms.get(prompt())!.writes.join("")).not.toContain("east-only");
+    act(() => east.input("hidden input"));
+    await select(/^Local 1/);
+    expect(xterms.get(prompt())).toBe(east);
+    expect(east.writes.filter(text => text === "east-only")).toHaveLength(1);
+    expect(requests[0].signal?.aborted).toBe(false);
+    type("\x03");
+    expect(east.writes[east.writes.length - 1]).toContain("draft for east\x1b7");
+    expect(requests[0].signal?.aborted).toBe(true);
+    expect(requests[1].signal?.aborted).toBe(false);
+    await chunk(0, '{"type":"stdout","text":"late"}\n');
+    expect(east.writes.join("")).not.toContain("late");
+    const west = screen.getByRole("tab", { name: /^Local 2/ });
+    fireEvent.click(within(west).getByRole("button", { name: "Close terminal" }));
+    expect(requests[1].signal?.aborted).toBe(true);
+    expect(screen.queryByRole("tab", { name: /^Local 2/ })).toBeNull();
+    type("\x03"); // Clear the restored draft.
+    run("k help");
+    await chunk(2, JSON.stringify({ type: "stderr", text: "\x1b]52;c;payload\x07\n\x9b6n" }) + '\n{"type":"exit","code":1}\n');
+    expect(east.writes).toContain("]52;c;payload\n6n");
+    expect(screen.getByText("Exited 1").getAttribute("role")).toBe("status");
+    expect(east.writes.join("")).not.toContain("[exit 1]");
+    run("k get pods");
+    expect(new Headers(requests[3].headers).get("X-Kview-Context")).toBe("east");
+    view.rerender(shell("west", "", false, "replacement"));
+    expect(requests[3].signal?.aborted).toBe(true);
+    await select("New Terminal");
+    run("k get pods");
+    await select("New Terminal");
+    type("x"); type("\x01"); type("\x04"); // Delete under the cursor, do not exit yet.
+    expect(screen.getByRole("tab", { name: /^Local 2/ })).toBeTruthy();
+    type("\x04"); // EOF at an empty prompt closes only this tab.
+    expect(screen.queryByRole("tab", { name: /^Local 2/ })).toBeNull();
+    expect(requests[4].signal?.aborted).toBe(false);
+    view.unmount();
+    expect(requests[4].signal?.aborted).toBe(true);
+  } finally { vi.unstubAllGlobals(); }
+});
 
 it("uses explicit mobile overflow policies while preserving compact Activity navigation", async () => {
   expect(overflowOnlyTabsProps).toEqual({ variant: "scrollable", scrollButtons: "auto", allowScrollButtonsMobile: true });

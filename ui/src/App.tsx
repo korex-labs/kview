@@ -24,6 +24,7 @@ import {
 import { useConnectionState } from "./connectionState";
 import ConnectionBanner from "./components/shared/ConnectionBanner";
 import { AppIconButton } from "./components/shared/AppActions";
+import { LocalTerminalMenu, LocalTerminalProvider } from "./components/activity/localTerminals";
 import ActivityPanel from "./components/activity/ActivityPanel";
 import { ActiveContextProvider, useActiveContext } from "./activeContext";
 import MutationProvider from "./components/mutations/MutationProvider";
@@ -430,6 +431,7 @@ function AppInner() {
   const resourcesOpen = !helpOpen;
 
   return (
+    <LocalTerminalProvider key={token}>
     <ActiveContextProvider value={activeContext}>
       <SignalMemoryProvider
         token={token}
@@ -530,6 +532,8 @@ function AppInner() {
                   setHelpOpen((v) => !v);
                 }}
               />
+              <LocalTerminalMenu context={activeContext} namespace={namespace} disabled={!outreachReady}
+                onReveal={() => { setSettingsOpen(false); setHelpOpen(false); }} />
               <AppIconButton tooltip="Settings" label="Settings" aria-expanded={settingsOpen} data-testid="settings-toggle" color="inherit" onClick={() => setSettingsOpen(true)}>
                 <ConstructionIcon fontSize="small" />
               </AppIconButton>
@@ -745,7 +749,7 @@ function AppInner() {
           <Box sx={{ display: settingsOpen ? "none" : "contents" }}>
           <ActivityPanel
             token={token}
-            covered={helpOpen}
+            covered={helpOpen || settingsOpen}
             initialOpen={appState.activityPanelOpen ?? true}
             initialHeight={appState.activityPanelHeightPx}
             onOpenChange={handleActivityPanelOpenChange}
@@ -768,6 +772,7 @@ function AppInner() {
       </QuickSignalExclusionProvider>
       </SignalMemoryProvider>
     </ActiveContextProvider>
+    </LocalTerminalProvider>
   );
 }
 

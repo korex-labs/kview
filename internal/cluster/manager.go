@@ -253,6 +253,24 @@ func (m *Manager) KubeconfigInfo() KubeconfigInfo {
 	}
 }
 
+// RESTConfigForContext resolves only the named context in the manager's loaded
+// snapshot. Unlike a deferred loader it never falls back to in-cluster config.
+func (m *Manager) RESTConfigForContext(name string) (*rest.Config, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if name == "" || m.rawConfig.Contexts[name] == nil {
+		return nil, ErrUnknownContext
+	}
+	// ClientConfig and ensureExecEnv may mutate nested exec configuration.
+	snapshot := m.rawConfig.DeepCopy()
+	cfg, err := clientcmd.NewNonInteractiveClientConfig(*snapshot, name, &clientcmd.ConfigOverrides{}, nil).ClientConfig()
+	if err != nil {
+		return nil, err
+	}
+	ensureExecEnv(cfg, m.kubeconfigFiles)
+	return cfg, nil
+}
+
 func (m *Manager) ContextInfo(name string) (ContextInfo, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

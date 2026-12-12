@@ -23,6 +23,7 @@ import { AppIconButton } from "../shared/AppActions";
 import KeyValueChip from "../shared/KeyValueChip";
 import StatusChip from "../shared/StatusChip";
 import { apiGet, toApiError } from "../../api";
+import { localLabel, useLocalTerminals } from "./localTerminals";
 import TerminalSessionView from "./DeferredTerminalSessionView";
 import { apiDelete } from "../../sessionsApi";
 import { emitFocusLogsTab, emitOpenTerminalSession } from "../../activityEvents";
@@ -38,6 +39,16 @@ import {
   compactTableContainerSx,
   panelEmptyStateSx,
 } from "./activityUi";
+
+const LocalTerminalView = React.lazy(() => import("./LocalTerminalView"));
+
+// Keep Tab itself a direct child of Tabs so MUI still supplies selection,
+// keyboard navigation and the tab role. Tooltip adds no wrapper or tab stop.
+const TerminalTabRoot = React.forwardRef<HTMLDivElement, React.ComponentPropsWithoutRef<"div">>(
+  function TerminalTabRoot({ title, ...props }, ref) {
+    return <Tooltip title={title || ""} describeChild><div {...props} ref={ref} /></Tooltip>;
+  },
+);
 
 type Props = {
   panelOpen: boolean;
@@ -359,7 +370,9 @@ export default function ActivityTabs({
   const [liveWork, setLiveWork] = useState<LiveWork | null>(null);
   const [liveWorkErr, setLiveWorkErr] = useState<string | null>(null);
 
-  const [openTerminalIds, setOpenTerminalIds] = useState<string[]>([]);
+  const { sessions: localSessions, close: closeLocal } = useLocalTerminals();
+  const [podTerminalIds, setOpenTerminalIds] = useState<string[]>([]);
+  const openTerminalIds = useMemo(() => [...podTerminalIds, ...localSessions.map(s => s.id)], [podTerminalIds, localSessions]);
   const [activeTerminalId, setActiveTerminalId] = useState<string | null>(null);
   const [focusNonce, setFocusNonce] = useState(0);
   const logsScrollRef = useRef<HTMLDivElement | null>(null);
@@ -494,13 +507,12 @@ export default function ActivityTabs({
 
   useEffect(() => {
     if (!requestedTerminalId) return;
-    setOpenTerminalIds((prev) =>
-      prev.includes(requestedTerminalId) ? prev : [...prev, requestedTerminalId]
-    );
+    if (!requestedTerminalId.startsWith("local:")) {
+      setOpenTerminalIds((prev) => prev.includes(requestedTerminalId) ? prev : [...prev, requestedTerminalId]);
+    }
     setActiveTerminalId(requestedTerminalId);
     setFocusNonce((n) => n + 1);
-    reloadSessions();
-  }, [requestedTerminalId, requestedTerminalRequestKey, reloadSessions]);
+  }, [requestedTerminalId, requestedTerminalRequestKey]);
 
   useEffect(() => {
     if (openTerminalIds.length === 0) {
@@ -947,10 +959,13 @@ export default function ActivityTabs({
             >
               {openTerminalIds.map((id) => {
                 const info = sessionsById.get(id) || terminalInfoCacheRef.current.get(id);
-                const label = info?.targetContainer || info?.title || id;
+                const local = localSessions.find(s => s.id === id);
+                const label = local ? localLabel(local) : `Pod · ${info?.targetContainer || info?.title || id}`;
                 return (
                   <Tab
-                    component="div"
+                    component={local ? TerminalTabRoot : "div"}
+                    nativeButton={false}
+                    title={local ? label : undefined}
                     key={id}
                     label={
                       <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
@@ -966,7 +981,8 @@ export default function ActivityTabs({
                           onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
-                            window.dispatchEvent(new CustomEvent("kview-terminal-close-request", { detail: { id } }));
+                            if (local) closeLocal(id);
+                            else window.dispatchEvent(new CustomEvent("kview-terminal-close-request", { detail: { id } }));
                           }}
                         >
                           <CloseIcon sx={{ fontSize: 14 }} />
@@ -984,7 +1000,7 @@ export default function ActivityTabs({
           {openTerminalIds.length === 0 ? (
             <EmptyState message="No open terminal sessions." sx={panelEmptyStateSx} />
           ) : (
-            openTerminalIds.map((id) => (
+            podTerminalIds.map((id) => (
               <Box key={id} sx={{ display: id === activeTerminalId ? "block" : "none", height: "100%" }}>
                 <TerminalSessionView
                   id={id}
@@ -999,6 +1015,13 @@ export default function ActivityTabs({
               </Box>
             ))
           )}
+          {localSessions.map(session => (
+            <Box key={session.id} sx={{ display: session.id === activeTerminalId ? "block" : "none", height: "100%" }}>
+              <React.Suspense fallback={<div role="status">Loading terminal...</div>}>
+                <LocalTerminalView token={token} session={session} active={panelOpen && tab === 2 && session.id === activeTerminalId} focusNonce={focusNonce} />
+              </React.Suspense>
+            </Box>
+          ))}
         </Box>
         {!sessionsLoading && sessionsErr && (
           <Typography variant="caption" color="error">

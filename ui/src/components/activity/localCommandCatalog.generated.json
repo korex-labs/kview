@@ -1,0 +1,250 @@
+{
+  "clients": [
+    "k",
+    "kubectl"
+  ],
+  "flags": {
+    "--help": "bool",
+    "--namespace": "string",
+    "-h": "bool",
+    "-n": "string"
+  },
+  "formats": [
+    "wide",
+    "name",
+    "json",
+    "yaml"
+  ],
+  "resources": [
+    "cj",
+    "cm",
+    "configmaps",
+    "cronjobs",
+    "daemonsets",
+    "deploy",
+    "deployments",
+    "ds",
+    "endpoints",
+    "ep",
+    "ev",
+    "events",
+    "ing",
+    "ingresses",
+    "jobs",
+    "namespaces",
+    "netpol",
+    "networkpolicies",
+    "no",
+    "nodes",
+    "ns",
+    "persistentvolumeclaims",
+    "persistentvolumes",
+    "po",
+    "pods",
+    "pv",
+    "pvc",
+    "rc",
+    "replicasets",
+    "replicationcontrollers",
+    "rs",
+    "sa",
+    "secrets",
+    "serviceaccounts",
+    "services",
+    "statefulsets",
+    "sts",
+    "svc"
+  ],
+  "verbs": {
+    "api-resources": {
+      "--api-group": "string",
+      "--help": "bool",
+      "--namespace": "string",
+      "--namespaced": "bool",
+      "--no-headers": "bool",
+      "--output": "string",
+      "--verbs": "stringSlice",
+      "-h": "bool",
+      "-n": "string",
+      "-o": "string"
+    },
+    "api-versions": {
+      "--help": "bool",
+      "--namespace": "string",
+      "-h": "bool",
+      "-n": "string"
+    },
+    "cluster-info": {
+      "--help": "bool",
+      "--namespace": "string",
+      "-h": "bool",
+      "-n": "string"
+    },
+    "describe": {
+      "--help": "bool",
+      "--namespace": "string",
+      "--show-events": "bool",
+      "-h": "bool",
+      "-n": "string"
+    },
+    "events": {
+      "--all-namespaces": "bool",
+      "--chunk-size": "int64",
+      "--for": "string",
+      "--help": "bool",
+      "--namespace": "string",
+      "--no-headers": "bool",
+      "--types": "stringSlice",
+      "--watch": "bool",
+      "-A": "bool",
+      "-h": "bool",
+      "-n": "string",
+      "-w": "bool"
+    },
+    "explain": {
+      "--help": "bool",
+      "--namespace": "string",
+      "-h": "bool",
+      "-n": "string"
+    },
+    "get": {
+      "--all-namespaces": "bool",
+      "--field-selector": "string",
+      "--help": "bool",
+      "--namespace": "string",
+      "--no-headers": "bool",
+      "--output": "string",
+      "--selector": "string",
+      "--watch": "bool",
+      "-A": "bool",
+      "-h": "bool",
+      "-l": "string",
+      "-n": "string",
+      "-o": "string",
+      "-w": "bool"
+    },
+    "help": {
+      "--help": "bool",
+      "--namespace": "string",
+      "-h": "bool",
+      "-n": "string"
+    },
+    "list": {
+      "--all-namespaces": "bool",
+      "--field-selector": "string",
+      "--help": "bool",
+      "--namespace": "string",
+      "--no-headers": "bool",
+      "--output": "string",
+      "--selector": "string",
+      "--watch": "bool",
+      "-A": "bool",
+      "-h": "bool",
+      "-l": "string",
+      "-n": "string",
+      "-o": "string",
+      "-w": "bool"
+    },
+    "log": {
+      "--container": "string",
+      "--follow": "bool",
+      "--help": "bool",
+      "--limit-bytes": "int64",
+      "--namespace": "string",
+      "--previous": "bool",
+      "--since": "duration",
+      "--since-time": "string",
+      "--tail": "int64",
+      "--timestamps": "bool",
+      "-c": "string",
+      "-f": "bool",
+      "-h": "bool",
+      "-n": "string",
+      "-p": "bool"
+    },
+    "logs": {
+      "--container": "string",
+      "--follow": "bool",
+      "--help": "bool",
+      "--limit-bytes": "int64",
+      "--namespace": "string",
+      "--previous": "bool",
+      "--since": "duration",
+      "--since-time": "string",
+      "--tail": "int64",
+      "--timestamps": "bool",
+      "-c": "string",
+      "-f": "bool",
+      "-h": "bool",
+      "-n": "string",
+      "-p": "bool"
+    },
+    "rollout": {
+      "--help": "bool",
+      "--namespace": "string",
+      "-h": "bool",
+      "-n": "string"
+    },
+    "rollout history": {
+      "--help": "bool",
+      "--namespace": "string",
+      "--revision": "int64",
+      "-h": "bool",
+      "-n": "string"
+    },
+    "rollout status": {
+      "--help": "bool",
+      "--namespace": "string",
+      "--revision": "int64",
+      "--timeout": "duration",
+      "--watch": "bool",
+      "-h": "bool",
+      "-n": "string",
+      "-w": "bool"
+    },
+    "top": {
+      "--help": "bool",
+      "--namespace": "string",
+      "-h": "bool",
+      "-n": "string"
+    },
+    "top node": {
+      "--help": "bool",
+      "--namespace": "string",
+      "--no-headers": "bool",
+      "--selector": "string",
+      "--show-capacity": "bool",
+      "--sort-by": "string",
+      "-h": "bool",
+      "-l": "string",
+      "-n": "string"
+    },
+    "top pod": {
+      "--all-namespaces": "bool",
+      "--containers": "bool",
+      "--help": "bool",
+      "--namespace": "string",
+      "--no-headers": "bool",
+      "--selector": "string",
+      "--sort-by": "string",
+      "-A": "bool",
+      "-h": "bool",
+      "-l": "string",
+      "-n": "string"
+    },
+    "version": {
+      "--help": "bool",
+      "--namespace": "string",
+      "-h": "bool",
+      "-n": "string"
+    },
+    "wait": {
+      "--for": "string",
+      "--help": "bool",
+      "--namespace": "string",
+      "--timeout": "duration",
+      "-h": "bool",
+      "-n": "string"
+    }
+  }
+}

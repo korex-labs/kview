@@ -280,7 +280,7 @@ export default function ActivityPanel({
         }}
       >
         <ActivityTabs
-          panelOpen={open}
+          panelOpen={open && !covered}
           tab={tab}
           token={token}
           requestedTerminalId={requestedTerminalId}

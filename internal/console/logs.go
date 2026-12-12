@@ -1,0 +1,92 @@
+package console
+
+import (
+	"errors"
+	"github.com/spf13/cobra"
+	"io"
+	v1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/cli-runtime/pkg/genericiooptions"
+	cmdutil "k8s.io/kubectl/pkg/cmd/util"
+	"strings"
+	"time"
+)
+
+func podName(arg string) string {
+	p, name, ok := strings.Cut(arg, "/")
+	if ok && (p == "pod" || p == "pods" || p == "po") {
+		return name
+	}
+	return arg
+}
+
+func logCommand(f *cmdutil.Factory, streams genericiooptions.IOStreams) *cobra.Command {
+	var o v1.PodLogOptions
+	var tail, limit int64
+	var since time.Duration
+	var sinceTime string
+	c := &cobra.Command{Use: "logs POD [CONTAINER]", Short: "Read or follow one pod log stream", Aliases: []string{"log"}, Args: cobra.RangeArgs(1, 2), RunE: func(c *cobra.Command, args []string) error {
+		pod := podName(args[0])
+		if !validPart(pod) {
+			return errors.New("expected pod name or pod/name")
+		}
+		if len(args) == 2 {
+			if o.Container != "" {
+				return errors.New("container specified twice")
+			}
+			o.Container = args[1]
+		}
+		if o.Container != "" && !validPart(o.Container) {
+			return errors.New("invalid container")
+		}
+		if tail < -1 || limit < 0 || since < 0 || since > 0 && sinceTime != "" {
+			return errors.New("invalid log bounds")
+		}
+		if tail >= 0 {
+			o.TailLines = &tail
+		}
+		if limit > 0 {
+			o.LimitBytes = &limit
+		}
+		if since > 0 {
+			n := int64(since / time.Second)
+			if n == 0 {
+				n = 1
+			}
+			o.SinceSeconds = &n
+		}
+		if sinceTime != "" {
+			t, err := time.Parse(time.RFC3339, sinceTime)
+			if err != nil {
+				return err
+			}
+			mt := metav1.NewTime(t)
+			o.SinceTime = &mt
+		}
+		ns, _, err := (*f).ToRawKubeConfigLoader().Namespace()
+		if err != nil {
+			return err
+		}
+		client, err := (*f).KubernetesClientSet()
+		if err != nil {
+			return err
+		}
+		r, err := client.CoreV1().Pods(ns).GetLogs(pod, &o).Stream(c.Context())
+		if err != nil {
+			return err
+		}
+		defer r.Close()
+		_, err = io.Copy(streams.Out, r)
+		return err
+	}}
+	flags := c.Flags()
+	flags.StringVarP(&o.Container, "container", "c", "", "Container name")
+	flags.BoolVarP(&o.Follow, "follow", "f", false, "Follow until canceled")
+	flags.BoolVarP(&o.Previous, "previous", "p", false, "Previous container instance")
+	flags.Int64Var(&tail, "tail", -1, "Lines from the end")
+	flags.BoolVar(&o.Timestamps, "timestamps", false, "Include timestamps")
+	flags.DurationVar(&since, "since", 0, "Relative time window")
+	flags.StringVar(&sinceTime, "since-time", "", "RFC3339 start time")
+	flags.Int64Var(&limit, "limit-bytes", 0, "Maximum bytes")
+	return c
+}
