@@ -1,13 +1,13 @@
-## What changed
+## What changed and why
 
-Describe the change and the motivation.
+Describe the behavior before and after, or the behavior a refactor preserves.
 
-## How to verify
+## Risk and verification
 
-- [ ] `make check`
-- [ ] `make build`
-- [ ] Manual validation completed (if applicable)
+- What could go wrong? Which boundary or failure case did you check?
+- What actually ran? List relevant commands, selected tests and results.
+- What remains unverified, and why? Include manual steps if needed.
 
-## Notes
+## Contracts and rollout
 
-Include follow-ups, limitations, or rollout details.
+Note affected API, storage, Help or compatibility changes and any rollback constraints. Omit this section if not applicable.

@@ -11,7 +11,7 @@ Contributions are welcome, but the workflow is intentionally lightweight.
 1. Open an issue (optional but recommended for larger changes)
 2. Make small, focused commits
 3. Prefer clarity over cleverness
-4. Verify context switching with multiple kubeconfigs (no `.envrc` dependency)
+4. Verify context switching with synthetic kubeconfigs (no `.envrc` dependency)
 
 ---
 
@@ -52,12 +52,22 @@ Use these gates for pull requests, features, architectural refactors and AI-assi
 
 - Look for an existing component, helper or pattern first. Extend or extract shared table logic, drawer layouts, action buttons and mutation dialogs rather than copying them.
 - Follow the [UI guide](docs/UI_UX_GUIDE.md): use shared tokens, style helpers and layout shells instead of repeated inline styles. Compare density, drawer layout, action placement, typography and spacing with neighboring views.
-- Check the [architecture](docs/ARCHITECTURE.md) and, for new or changed GET routes, the [read ownership map](docs/API_READ_OWNERSHIP.md). Update affected contracts and [operator Help](docs/user/CONTRACT.md) in the same change.
+- Check the [architecture](docs/ARCHITECTURE.md) and [read ownership map](docs/API_READ_OWNERSHIP.md) for changed reads, including POST queries, downloads and streams. Document the source, freshness and fallback, or explain why snapshot semantics do not apply. Update affected contracts and [operator Help](docs/user/CONTRACT.md) in the same change.
 - Gate actions with `POST /api/capabilities`. Hide or disable forbidden actions and explain denials where needed. Route cluster mutations through `POST /api/actions` unless the architecture requires an exception.
 - Use explicit interfaces, typed API responses and typed table rows instead of `any` or `as any`. Remove unused helpers, imports and orphaned components.
 - Return structured errors, log important operations in Activity and surface mutation failures in the UI.
 - Add tests for critical logic. Use the pinned Docker toolchain and the [verification tiers](AGENTS.md#verification-tiers) to select focused tests, `make check` or `make build` according to scope.
 - Before merging, review the diff for duplication, architectural drift and unrelated changes. Resolve them or split the change.
+
+### Risk checks
+
+Apply only the rows relevant to the change. Use synthetic APIs, disposable stores and fixtures, not operator data.
+
+- **Target identity:** Carry the initiating context and resource identity through the request, not the current global selection. Use one configuration generation per operation. Test same-named resources in different contexts and assert the actual destination. For destructive actions on a specific instance, require a server-side UID precondition where supported; never silently retry by name.
+- **Async ownership:** Identify who cancels and releases each request, slot, socket or timer, including failed starts. Prevent overlapping polls and late results after close, delete or identity change. Test completion in reverse order and cancellation during handoff using barriers or controlled time, not sleeps.
+- **Durable state:** Serialize conflicting writes by scope. Commit each logical local replacement or reset atomically before publishing its in-memory mirror. Test failure after a partial write, reopen and preservation of unrelated scopes. State what happens to pending edits on navigation.
+- **Data integrity:** Keep control messages distinct from payloads. Bound bytes and retained work, not just rows or time. Test exact and exceeded limits, cancellation and partial results. Never silently truncate a command or present incomplete output as complete.
+- **Cached and historical views:** Bind results to the accepted scope, filters, policy and time boundary. Test missing observations separately from zero, and ensure invalid filters or later evidence cannot mislabel earlier data.
 
 ---
 

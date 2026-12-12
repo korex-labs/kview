@@ -86,6 +86,9 @@ If formatting tools exist:
 - Avoid weak typing and implicit assumptions.
 - Use explicit types, interfaces, or schemas where applicable.
 - Validate external inputs and API boundaries.
+- Apply the relevant [risk checks](CONTRIBUTING.md#risk-checks) before editing.
+  Trace the initiating action through its actual owners and consumers. Test the
+  boundary that can fail, not just a mocked helper or a displayed label.
 
 ---
 
@@ -102,7 +105,9 @@ If formatting tools exist:
 
 Ensure the repository remains clean and usable:
 
-- Respect .gitignore (do not commit generated or local files)
+- Keep ignored and local files out of commits. Regenerate tracked contracts
+  with their generator when inputs change; do not hand-edit them. Refresh
+  tracked UI assets only intentionally, as described in README.md.
 - Check for:
   - .editorconfig
   - lint configs
@@ -133,9 +138,10 @@ release-candidate run.
   local layout/copy adjustment.
 - **Small backend change:** run the directly affected Go package test(s). Add a
   broader package test only when the changed contract is shared.
-- **Coherent feature tranche / commit boundary:** run targeted tests first, then
+- **Coherent feature tranche:** run targeted tests first, then
   one `make check DOCKER_BUILD=0` and one `make build DOCKER_BUILD=0` after the
-  tranche is complete.
+  tranche is complete. A proposed commit split does not repeat these gates
+  or turn a docs-only or small change into a feature tranche.
 - **Release boundary or dependency/workflow changes:** run the basic check and
   relevant security audit. Full suites and coverage require an explicit reason
   and maintainer approval; they are not an automatic release ritual.
@@ -146,7 +152,8 @@ release-candidate run.
   `*.test.tsx` scenarios), and Go vet/tests for the eight contract/logic packages
   listed in `GO_CHECK_PACKAGES`. Check changed backend packages separately;
   the baseline does not cover the entire backend. No coverage or browser startup.
-- `make check-full` retains the complete non-browser suite for explicit use.
+- `make check-full` extends Go and Vitest coverage of test files. It does not
+  automatically run standalone Node tests or measure code coverage.
   For a specific UI regression, run only its file through `npm run test:full -- <file>`
   inside the pinned container, not the whole suite.
 - `make coverage` is opt-in; do not follow every check with a second full run.
@@ -164,29 +171,16 @@ notification and continue other independent work; do not poll it every minute.
 Use subagents only for genuinely independent or review-heavy workstreams, not
 for ordinary scoped fixes or planning questions.
 
-Run existing verification steps appropriate to the selected tier:
-  - tests
-  - linters
-  - build checks
+### Evidence for a change
 
-Examples:
-
-```
-make check
-make build
-npm test
-go test ./...
-```
-
-- Add tests when:
-  - introducing logic
-  - fixing bugs
-  - modifying shared behavior
-
-If tests cannot be run:
-
-- clearly state why
-- describe remaining risks
+- Use the pinned Docker toolchain. Map the diff to affected Go packages,
+  mounted UI scenarios, standalone Node tests and shared consumers as applicable.
+  Check what the selected commands actually ran; an empty selection is not a pass.
+- Add tests for new logic and shared behavior. For fixes, demonstrate the old
+  failure or explain why it cannot be reproduced and test the invariant directly.
+  For refactors, characterize existing behavior before moving ownership.
+- Report checks run, gaps and residual risk. Distinguish static analysis,
+  measured coverage, automated behavior and manual acceptance.
 
 ---
 
@@ -212,7 +206,7 @@ Update documentation when changing:
 - setup or tooling
 - user-facing views, controls, actions, settings, or troubleshooting behavior
 
-Keep documentation aligned with current behavior. Keep iteration plans and agent handoffs outside the repository. Record lasting decisions in the relevant product or architecture document.
+Keep documentation aligned with current behavior. Keep private plans and handoffs out of version control and public links. Record lasting decisions in the relevant product or architecture document.
 
 End-user documentation lives in `docs/user/` and is consumed by in-app Help.
 When adding or changing a user-facing feature:
@@ -247,14 +241,15 @@ Verification:
 
 ---
 
-## Planing and reasoning
+## Planning and checkpoints
 
-If provided with a big/complex prompt, decided if planning step if needed and if so,
-suggest and agree on the plan first, then split it into implementation steps and
-implement step-by-step with intermediate tests and verifications.
+An audit or plan is not approval to implement its recommendations. Separate
+confirmed failures from risks to investigate and optional improvements.
 
-Upon each step completion, clearly state completed steps and pending steps,
-so that user clearly understands the progress and current state.
+For complex work, agree on scope and group related changes into independently
+reviewable checkpoints. Keep the fix, regression test and affected contracts
+together. Separate unrelated refactors and migrations. Report verification,
+remaining risks and the next checkpoint at each coherent boundary.
 
 ---
 
