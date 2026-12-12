@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import React from "react";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createTerminalSession } from "../../../sessionsApi";
-import { apiGet, apiGetWithContext } from "../../../api";
+import DataplaneSearchDrawer from "../../search/DataplaneSearchDrawer";
+import { apiGet, apiGetWithContext, setApiDefaultContext } from "../../../api";
 import { ActiveContextProvider } from "../../../activeContext";
 import { UserSettingsProvider } from "../../../settingsContext";
 import KeyboardProvider from "../../../keyboard/KeyboardProvider";
@@ -24,7 +24,6 @@ vi.mock("../../mutations/useResourceCapabilities", () => ({ useResourceCapabilit
 vi.mock("../../mutations/useMutationDialog", () => ({ useMutationDialog: () => ({ open: vi.fn() }) }));
 vi.mock("./PodActions", () => ({ default: () => null }));
 
-vi.mock("../../../sessionsApi", () => ({ createTerminalSession: vi.fn().mockResolvedValue("session-test") }));
 
 const details = {
   summary: { uid: "pod-uid", name: "api", namespace: "prod", phase: "Running", ready: "1/1", restarts: 0, maxRestarts: 0 },
@@ -33,14 +32,15 @@ const details = {
   yaml: "apiVersion: v1\nkind: Pod\nmetadata:\n  name: api\n",
 };
 
-function Harness() {
+function Harness({ search = false }: { search?: boolean }) {
   return <ActiveContextProvider value="test"><UserSettingsProvider><KeyboardProvider
     settingsOpen={false} keyboardSettings={defaultKeyboardSettings()}
     onFocusGlobalSearch={vi.fn()} onSelectSection={vi.fn()} onOpenSettings={vi.fn()}
-  ><PodDrawer open token="test" namespace="prod" podName="api" onClose={vi.fn()} /></KeyboardProvider></UserSettingsProvider></ActiveContextProvider>;
+  >{search ? <DataplaneSearchDrawer token="test" item={{ cluster: "west", kind: "pods", namespace: "prod", name: "api" }} onClose={vi.fn()} />
+      : <PodDrawer open token="test" namespace="prod" podName="api" onClose={vi.fn()} />}</KeyboardProvider></UserSettingsProvider></ActiveContextProvider>;
 }
 
-afterEach(() => { cleanup(); localStorage.clear(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); localStorage.clear(); vi.clearAllMocks(); vi.unstubAllGlobals(); setApiDefaultContext(""); });
 
 it("automatically matches loaded Pod labels on Overview without another Pod read", async () => {
   vi.mocked(apiGet).mockResolvedValue({ active: "test", item: details });
@@ -100,20 +100,51 @@ it("opens only the named PriorityClass and returns to the Pod overview", async (
 });
 
 describe("PodDrawer terminal launch", () => {
+  it("keeps a search Pod in its own context through the terminal POST", async () => {
+    setApiDefaultContext("east");
+    const post = vi.fn().mockResolvedValue(Response.json({ item: { id: "session-test" } }));
+    vi.stubGlobal("fetch", post);
+    let resolve!: (value: unknown) => void;
+    vi.mocked(apiGet).mockReturnValue(new Promise(done => { resolve = done; }));
+    render(<Harness search />);
+    await waitFor(() => expect(apiGet).toHaveBeenCalledWith("/api/namespaces/prod/pods/api", "test", expect.objectContaining({ headers: { "X-Kview-Context": "west" } })));
+    setApiDefaultContext("north");
+    await act(async () => { resolve({ active: "west", item: { ...details, containers: [{ name: "app", state: "Running" }] } }); });
+    const button = await screen.findByRole("button", { name: "Container shell" });
+    await act(async () => { fireEvent.click(button); });
+    expect(post).toHaveBeenCalledExactlyOnceWith("/api/sessions/terminal", expect.objectContaining({
+      method: "POST", headers: expect.objectContaining({ "X-Kview-Context": "west" }),
+    }));
+  });
+
+  it.each(["", "other"])("blocks sessions with an unconfirmed response context %s", async active => {
+    vi.mocked(apiGet).mockResolvedValue({ active, item: { ...details, containers: [{ name: "app", state: "Running" }] } });
+    const post = vi.fn();
+    vi.stubGlobal("fetch", post);
+    await act(async () => { render(<Harness />); });
+    for (const name of ["Container shell", "Port forward"]) {
+      const button = screen.getByRole("button", { name }) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+      fireEvent.click(button);
+    }
+    expect(post).not.toHaveBeenCalled();
+  });
   it.each([0, 1, 2])("keeps selection only when needed (%s running containers)", async (count) => {
     const containers = Array.from({ length: count }, (_, i) => ({ name: `container-${i}`, state: "Running", ready: true }));
-    vi.mocked(apiGet).mockResolvedValue({ item: { ...details, containers: [...containers, { name: "finished", state: "Terminated" }] } });
+    const post = vi.fn().mockResolvedValue(Response.json({ item: { id: "session-test" } }));
+    vi.stubGlobal("fetch", post);
+    vi.mocked(apiGet).mockResolvedValue({ active: "test", item: { ...details, containers: [...containers, { name: "finished", state: "Terminated" }] } });
     await act(async () => { render(<Harness />); });
     const button = screen.getByRole("button", { name: "Container shell" });
     expect((button as HTMLButtonElement).disabled).toBe(count === 0);
     await act(async () => { fireEvent.click(button); });
     if (count === 2) {
-      expect(createTerminalSession).not.toHaveBeenCalled();
+      expect(post).not.toHaveBeenCalled();
       expect(screen.getAllByRole("menuitem")).toHaveLength(2);
       await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "container-1" })); });
     } else expect(screen.queryByRole("menuitem")).toBeNull();
-    if (count) expect(createTerminalSession).toHaveBeenCalledExactlyOnceWith({ namespace: "prod", pod: "api", container: `container-${count - 1}`, title: `api / container-${count - 1}` }, "test");
-    else expect(createTerminalSession).not.toHaveBeenCalled();
+    expect(post).toHaveBeenCalledTimes(count ? 1 : 0);
+    if (count) expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({ namespace: "prod", pod: "api", container: `container-${count - 1}`, title: `api / container-${count - 1}` });
   });
 });
 

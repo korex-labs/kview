@@ -21,6 +21,15 @@ export default function DataplaneSearchDrawer({ token, item, onClose, onNavigate
   const namespace = item?.namespace || "";
   const name = item?.name || null;
 
+  // A search result can open before the shell finishes switching contexts.
+  if (item?.kind === "pods" && destination === "details") {
+    if (!item.cluster?.trim()) return null;
+    return <ActiveContextProvider value={item.cluster}>
+      <ResourceIdentityDrawer key={JSON.stringify([item.cluster, namespace, name])} token={token}
+        identity={{ resource: item.kind, namespace, name: item.name }} open={open} onClose={onClose} />
+    </ActiveContextProvider>;
+  }
+
   if (destination === "resource-map" && item) {
     const identity = searchResultMapIdentity(item);
     if (!identity) return null;

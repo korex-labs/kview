@@ -49,7 +49,7 @@ describe("DataplaneSearchDrawer", () => {
   });
 
   it("dispatches fixed Kubernetes search results through the shared drawer", () => {
-    render(<DataplaneSearchDrawer token="token" item={item("pods", "prod", "api")} onClose={vi.fn()} />);
-    expect(screen.getByText("fixed:pods:prod/api")).toBeTruthy();
+    render(<DataplaneSearchDrawer token="token" item={{ ...item("pods", "prod", "api"), cluster: "west" }} onClose={vi.fn()} />);
+    expect(screen.getByText("fixed:pods:prod/api").getAttribute("data-context")).toBe("west");
   });
 });

@@ -560,9 +560,10 @@ function PodDrawerContent(props: PodDrawerProps) {
 
   const requestKey = JSON.stringify([activeContext, props.token, ns, name]);
   const [loadedKey, setLoadedKey] = useState("");
-  const logUID = props.open && tab === 5 && !offline && props.token && activeContext && loadedKey === requestKey
-    && activeContext === detailContext && details?.summary.name === name && details?.summary.namespace === ns
-    ? details?.summary.uid || "" : "";
+  const sessionTargetReady = Boolean(props.open && !offline && props.token && activeContext.trim() && ns && name
+    && loadedKey === requestKey && activeContext === detailContext
+    && details?.summary.name === name && details?.summary.namespace === ns);
+  const logUID = sessionTargetReady && tab === 5 ? details?.summary.uid || "" : "";
   const { lines: logLines, notices, restart, stop: stopLogs } = usePodLogStreams(logWsBase, activeContext || "",
     logUID, props.token, selected, previousLogs, lineLimit, followPreferenceRef);
 
@@ -573,7 +574,7 @@ function PodDrawerContent(props: PodDrawerProps) {
 
   const openTerminalForContainer = async (containerName: string) => {
     const target = (details?.containers || []).find((ctn) => ctn.name === containerName);
-    if (!name || !containerName || offline || !isContainerActionAvailable(target)) return;
+    if (!name || !containerName || !sessionTargetReady || !isContainerActionAvailable(target)) return;
     try {
       setCreatingTerminal(true);
       const sessionId = await createTerminalSession(
@@ -583,7 +584,8 @@ function PodDrawerContent(props: PodDrawerProps) {
           container: containerName,
           title: `${name} / ${containerName}`,
         },
-        props.token
+        props.token,
+        detailContext
       );
       emitOpenTerminalSession({
         sessionId,
@@ -670,7 +672,7 @@ function PodDrawerContent(props: PodDrawerProps) {
   }, [activeContext, details?.containers, name, ns, offline, openMutationDialog, props.token, runningCommand]);
 
   const handleCreatePortForward = async () => {
-    if (!name || offline || actionableContainers.length === 0) return;
+    if (!name || !sessionTargetReady || actionableContainers.length === 0) return;
     const remote = Number(portForwardRemotePort);
     if (!Number.isFinite(remote) || remote <= 0) {
       setPortForwardError("Remote port must be a positive number.");
@@ -715,6 +717,8 @@ function PodDrawerContent(props: PodDrawerProps) {
     setTab(props.initialTab === "logs" ? 5 : 0);
     setPreviousLogs(false);
     setLoadedKey("");
+    setTerminalMenuAnchor(null);
+    setPortForwardDialogOpen(false);
     const controller = new AbortController();
     let cancelled = false;
     setErr("");
@@ -967,7 +971,7 @@ function PodDrawerContent(props: PodDrawerProps) {
   }, [actionableContainers]);
 
   const handleOpenPortForwardDialog = useCallback(() => {
-    if (offline || actionableContainers.length === 0) return;
+    if (!sessionTargetReady || actionableContainers.length === 0) return;
     setPortForwardError("");
     if (knownPodPortOptions.length > 0) {
       setPortForwardRemotePort(knownPodPortOptions[0].value);
@@ -976,7 +980,7 @@ function PodDrawerContent(props: PodDrawerProps) {
     }
     setPortForwardLocalPort("");
     setPortForwardDialogOpen(true);
-  }, [actionableContainers.length, knownPodPortOptions, offline]);
+  }, [actionableContainers.length, knownPodPortOptions, sessionTargetReady]);
 
   const customCommandKeyboardActions = useMemo(
     () => buildCustomCommandContextualActions({
@@ -1373,7 +1377,7 @@ function PodDrawerContent(props: PodDrawerProps) {
                       )}
                       <AppButton
                         startIcon={<TerminalIcon />}
-                        disabled={offline || creatingTerminal || actionableContainers.length === 0}
+                        disabled={!sessionTargetReady || creatingTerminal || actionableContainers.length === 0}
                         onClick={(e) => {
                           if (!details) return;
                           if (commandContainers.length === 1) {
@@ -1397,7 +1401,7 @@ function PodDrawerContent(props: PodDrawerProps) {
                       ) : null}
                       <AppButton
                         startIcon={<CableIcon />}
-                        disabled={offline || creatingPortForward || actionableContainers.length === 0}
+                        disabled={!sessionTargetReady || creatingPortForward || actionableContainers.length === 0}
                         onClick={handleOpenPortForwardDialog}
                       >
                         Port forward
@@ -1529,7 +1533,7 @@ function PodDrawerContent(props: PodDrawerProps) {
                   qosClass={summary?.qosClass}
                   metricsUsable={metricsUsable}
                   offline={offline}
-                  creatingTerminal={creatingTerminal}
+                  creatingTerminal={!sessionTargetReady || creatingTerminal}
                   runningCommand={runningCommand}
                   matchingCommandCounts={Object.fromEntries(
                     Object.entries(matchingCommandsByContainer).map(([containerName, commands]) => [containerName, commands.length]),

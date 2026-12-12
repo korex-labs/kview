@@ -14,6 +14,14 @@ function view(context = "first", token = "fixture") {
     onChangeRemotePort={() => {}} onChangeLocalPort={() => {}} onClose={() => {}}
     onSubmit={() => { void createPortForwardSession(request, token).catch(() => {}); }} /></ActiveContextProvider>;
 }
+it("does not fall back to a global context for an unbound forward", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  await expect(createPortForwardSession({ namespace: "ns", pod: "pod", remotePort: 80 }, "fixture"))
+    .rejects.toThrow("Missing port-forward context");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 async function click(name: string) {
   await act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
 }

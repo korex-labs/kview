@@ -38,7 +38,9 @@ and includes cluster, kind, namespace, priority, source, queued time, running
 time, and work key.
 
 **Terminals** shows open terminal sessions. Multiple terminal sessions can be
-open at once and are represented as tabs inside the Activity Panel. Pod Debug
+open at once and are represented as tabs inside the Activity Panel. **Container shell**
+and **Port forward** use the context of the Pod drawer. If the Pod details do not
+match that context, reopen the Pod before starting a session. Pod Debug
 sessions use the same terminal surface. Explicitly closing a connected Pod Debug
 terminal first sends `exit` to its shell; an ordinary connection loss does not
 guarantee that the ephemeral container has terminated.

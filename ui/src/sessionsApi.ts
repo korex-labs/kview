@@ -1,4 +1,4 @@
-import { apiPost, apiPostWithContext } from "./api";
+import { apiPostWithContext } from "./api";
 import type { CustomCommandOutputType } from "./settings";
 
 export async function apiDelete(path: string, token: string): Promise<void> {
@@ -47,8 +47,8 @@ type TerminalSessionResponse = {
   };
 };
 
-export async function createTerminalSession(req: TerminalSessionRequest, token: string): Promise<string> {
-  const res = await apiPost<TerminalSessionResponse>("/api/sessions/terminal", token, req);
+export async function createTerminalSession(req: TerminalSessionRequest, token: string, context: string): Promise<string> {
+  const res = await apiPostWithContext<TerminalSessionResponse>("/api/sessions/terminal", token, context, req);
   return res.item.id;
 }
 
@@ -112,11 +112,12 @@ export async function createPortForwardSession(
 ): Promise<PortForwardSessionResponse> {
   const form = submittingForward;
   const path = "/api/sessions/portforward";
-  const context = form?.context || "";
+  const context = form?.context;
+  if (!context?.trim()) throw new Error("Missing port-forward context");
   if (form?.retry && !form.retry(req, token, context)) throw new Error("Port-forward target changed");
   const body = form?.retry ? { ...req, localPort: undefined, freePort: true } : req;
   try {
-    return await apiPost<PortForwardSessionResponse>(path, token, body, context ? { headers: { "X-Kview-Context": context } } : undefined);
+    return await apiPostWithContext<PortForwardSessionResponse>(path, token, context, body);
   } catch (error) {
     const failure = error as { status?: number; code?: string } | null;
     if (form && !form.retry && req.localPort && failure?.status === 409 && failure.code === "local_port_in_use") {
