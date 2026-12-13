@@ -5,6 +5,7 @@ import SettingsAddDialog from "./shared/SettingsAddDialog";
 import CloseIcon from "@mui/icons-material/Close";
 import DataplaneCacheSettings from "./DataplaneCacheSettings";
 import HistorySettings from "./HistorySettings";
+import McpSettings from "./McpSettings";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
@@ -240,7 +241,7 @@ function sourceErrors(rule: ResourceAutoTagRuleDefinition | ResourceMacroExtract
   };
 }
 
-type SettingsSection = "appearance" | "profiles" | "keyboard" | "smartFilters" | "resourceTags" | "linksMacros" | "commands" | "actions" | "dataplane" | "importExport";
+type SettingsSection = "appearance" | "profiles" | "keyboard" | "smartFilters" | "resourceTags" | "linksMacros" | "commands" | "actions" | "dataplane" | "integrations" | "importExport";
 type DataplaneTab = "overview" | "enrichment" | "metrics" | "signals" | "history" | "cache";
 type LinksMacrosTab = "manual" | "extractors" | "links";
 type ResourceTagsTab = "manual" | "auto";
@@ -309,6 +310,7 @@ const sections: Array<{ id: SettingsSection; label: string; icon: SettingsIconNa
   { id: "commands", label: "Pod Debug & Commands", icon: "commands" },
   { id: "actions", label: "Custom Actions", icon: "actions" },
   { id: "dataplane", label: "Dataplane", icon: "dataplane" },
+  { id: "integrations", label: "Integrations", icon: "integrations" },
   { id: "importExport", label: "Import / Export", icon: "importExport" },
 ];
 
@@ -3070,6 +3072,8 @@ export default function SettingsView({
           <HistorySettings token={token} context={activeContext} scope={dataplaneEditScope}
             active={section === "dataplane" && dataplaneTab === "history"} />
         </Box>
+        {section === "integrations" && <McpSettings token={token} activeContext={activeContext}
+          activeNamespace={activeNamespace} namespaces={namespaceOptions} />}
         {section === "importExport" ? renderImportExport() : null}
       </Box>
     {renderCreationDialog()}

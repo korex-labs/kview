@@ -166,6 +166,12 @@ Failures are silent and do not block Kubernetes work or update checks. If the
 collection endpoint is unavailable, leaving this option off keeps all ordinary
 kview functionality available.
 
+## Integrations: MCP
+
+Allow a trusted local agent to read cached signal metadata. Access is off by default. Choose all or selected contexts and namespaces independently. A namespace selection applies to **every** allowed context, regardless of which one is open in the UI. For example, select `shop` and all contexts to allow that namespace across contexts without exposing other namespaces.
+
+Choose a duration, grant access and transfer the one-time key privately. Names and timestamps may reach the agent’s model provider. Revoke access to change scope or replace a lost key. Switching profiles does not revoke or extend access. Stopping kview ends the grant. This feature requires a numeric loopback listener.
+
 ## Profiles
 
 Profiles are local snapshots of kview settings sections. Create a profile from

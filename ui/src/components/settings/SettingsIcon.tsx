@@ -4,6 +4,7 @@ import CachedOutlinedIcon from "@mui/icons-material/CachedOutlined";
 import CloudSyncOutlinedIcon from "@mui/icons-material/CloudSyncOutlined";
 import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
 import DownloadOutlinedIcon from "@mui/icons-material/DownloadOutlined";
+import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
 import FilterAltOutlinedIcon from "@mui/icons-material/FilterAltOutlined";
 import HubOutlinedIcon from "@mui/icons-material/HubOutlined";
 import KeyboardOutlinedIcon from "@mui/icons-material/KeyboardOutlined";
@@ -29,6 +30,7 @@ export type SettingsIconName =
   | "commands"
   | "actions"
   | "dataplane"
+  | "integrations"
   | "importExport"
   | "overview"
   | "enrichment"
@@ -70,6 +72,8 @@ export default function SettingsIcon({ name, size = 18 }: Props) {
       return <RocketLaunchOutlinedIcon sx={sx} />;
     case "dataplane":
       return <CloudSyncOutlinedIcon sx={sx} />;
+    case "integrations":
+      return <ExtensionOutlinedIcon sx={sx} />;
     case "importExport":
       return <UploadFileOutlinedIcon sx={sx} />;
     case "overview":
