@@ -121,6 +121,34 @@ afterEach(() => {
 });
 
 describe("SettingsView dataplane edits", () => {
+  it("autosaves cache age globally and resets a scoped snapshot TTL to inheritance", () => {
+    const initial = defaultUserSettings();
+    initial.dataplane.global.snapshots.ttlSec.pods = 37;
+    initial.dataplane.contextOverrides.other = { dashboard: { signalLimit: 17 } };
+    saveUserSettings(initial);
+    renderSettings();
+    fireEvent.click(screen.getByTestId("settings-nav-dataplane"));
+    fireEvent.click(screen.getByTestId("settings-dataplane-tab-cache"));
+    const age = () => screen.getByRole("spinbutton", { name: /^Max persisted age/ }) as HTMLInputElement;
+    const ttl = () => screen.getByRole("spinbutton", { name: /^Pods TTL/ }) as HTMLInputElement;
+    fireEvent.change(age(), { target: { value: "12" } });
+    expect(loadUserSettings().dataplane.global.persistence.maxAgeHours).toBe(12);
+
+    fireEvent.click(screen.getByRole("button", { name: "This context" }));
+    expect(age().value).toBe("12");
+    expect(ttl().value).toBe("37");
+    fireEvent.change(ttl(), { target: { value: "61" } });
+    const edited = loadUserSettings().dataplane;
+    expect(edited.global.snapshots.ttlSec.pods).toBe(37);
+    expect(edited.contextOverrides).toEqual({
+      ...initial.dataplane.contextOverrides,
+      "kind-test": { snapshots: { ttlSec: { pods: 61 } } },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reset to global" }));
+    expect(ttl().value).toBe("37");
+    expect(loadUserSettings().dataplane.contextOverrides).toEqual(initial.dataplane.contextOverrides);
+  });
+
   it("autosaves global defaults and sparse context edits, then resets to inheritance across remount", () => {
     const initial = defaultUserSettings();
     initial.dataplane.global.backgroundBudget.longRunNoticeSec = 45;

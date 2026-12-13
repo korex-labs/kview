@@ -3,6 +3,7 @@ import { useStatisticsConsent, setStatisticsConsent } from "../../installationSt
 import { overflowOnlyTabsProps } from "../../theme/tabTokens";
 import SettingsAddDialog from "./shared/SettingsAddDialog";
 import CloseIcon from "@mui/icons-material/Close";
+import DataplaneCacheSettings from "./DataplaneCacheSettings";
 import HistorySettings from "./HistorySettings";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -45,7 +46,6 @@ import {
   compactSignalOverrideForScope,
   defaultDataplaneSettings,
   dataplaneNamespaceWarmResourceKeys,
-  dataplaneTTLResourceKeys,
   exportFullProfileJSON,
   newSmartFilterRule,
   normalizeKeyboardSettings,
@@ -984,14 +984,6 @@ export default function SettingsView({
 
   const setAllContextEnrichment = (patch: Partial<DataplaneSettings["allContextEnrichment"]>) => {
     patchDataplaneSection("allContextEnrichment", patch);
-  };
-
-  const setDataplaneSnapshots = (patch: Partial<DataplaneSettings["snapshots"]>) => {
-    patchDataplaneSection("snapshots", patch);
-  };
-
-  const setDataplanePersistence = (patch: Partial<DataplaneSettings["persistence"]>) => {
-    patchDataplaneSection("persistence", patch);
   };
 
   const setDataplaneObservers = (patch: Partial<DataplaneSettings["observers"]>) => {
@@ -2610,52 +2602,20 @@ export default function SettingsView({
         )}
 
         {dataplaneTab === "cache" && (
-          <>
-            <SettingSection
-              title="Persisted Dataplane Cache"
-              icon={<SettingsIcon name="persistence" />}
-              hint="Persisted snapshots keep the last observed list data on this device for restart recovery and cached quick access search. Results are stale until refreshed by the cluster."
-            >
-              <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-                <SettingRow label="Persist dataplane snapshots" hint="Stores eligible dataplane list snapshots on disk so kview can hydrate the cache on restart." checked={dp.persistence.enabled} onChange={autoToggle((v) => setDataplanePersistence({ enabled: v }), ["persistence", "enabled"])} overrideState={os(["persistence", "enabled"])} onReset={() => resetOverridePath(["persistence", "enabled"])} />
-                <SettingRow label="Manual refresh bypasses TTL" hint="A user-triggered refresh fetches live data even when the cached snapshot is still inside its TTL." checked={dp.snapshots.manualRefreshBypassesTtl} onChange={autoToggle((v) => setDataplaneSnapshots({ manualRefreshBypassesTtl: v }), ["snapshots", "manualRefreshBypassesTtl"])} overrideState={os(["snapshots", "manualRefreshBypassesTtl"])} onReset={() => resetOverridePath(["snapshots", "manualRefreshBypassesTtl"])} />
-                <SettingRow label="Invalidate after known mutations" hint="Drops affected cached snapshots after kview performs a known mutating action." checked={dp.snapshots.invalidateAfterKnownMutations} onChange={autoToggle((v) => setDataplaneSnapshots({ invalidateAfterKnownMutations: v }), ["snapshots", "invalidateAfterKnownMutations"])} overrideState={os(["snapshots", "invalidateAfterKnownMutations"])} onReset={() => resetOverridePath(["snapshots", "invalidateAfterKnownMutations"])} />
-              </Box>
-              <Box sx={{ maxWidth: 240 }}>
-                <SettingField
-                  label="Max persisted age"
-                  hint="Snapshots older than this age are not hydrated on restart and are removed from the bbolt cache during persistence cleanup."
-                  type="number"
-                  unit="h"
-                  value={dp.persistence.maxAgeHours}
-                  onChange={autoNum((v) => setDataplanePersistence({ maxAgeHours: v }), ["persistence", "maxAgeHours"])}
-                  overrideState={os(["persistence", "maxAgeHours"])}
-                  onReset={() => resetOverridePath(["persistence", "maxAgeHours"])}
-                />
-              </Box>
-            </SettingSection>
-
-            <SettingSection
-              title="Snapshot TTLs"
-              icon={<SettingsIcon name="ttl" />}
-              hint="TTL values control how long cached list snapshots are treated as fresh before dataplane schedules a live refresh. They do not override manual refresh when bypass is enabled."
-            >
-              <SettingGrid variant="three">
-                {dataplaneTTLResourceKeys.map((key) => (
-                  <SettingField
-                    key={key}
-                    label={`${getResourceLabel(key as ListResourceKey)} TTL`}
-                    type="number"
-                    unit="s"
-                    value={dp.snapshots.ttlSec[key]}
-                    onChange={autoNum((v) => setDataplaneSnapshots({ ttlSec: { ...dp.snapshots.ttlSec, [key]: v } }), ["snapshots", "ttlSec", key])}
-                    overrideState={os(["snapshots", "ttlSec", key])}
-                    onReset={() => resetOverridePath(["snapshots", "ttlSec", key])}
-                  />
-                ))}
-              </SettingGrid>
-            </SettingSection>
-          </>
+          <DataplaneCacheSettings
+            dp={dp}
+            patchSection={patchDataplaneSection}
+            bindNum={(path, update) => ({
+              onChange: autoNum(update, path),
+              overrideState: os(path),
+              onReset: () => resetOverridePath(path),
+            })}
+            bindToggle={(path, update) => ({
+              onChange: autoToggle(update, path),
+              overrideState: os(path),
+              onReset: () => resetOverridePath(path),
+            })}
+          />
         )}
 
         {dataplaneTab === "signals" && (
