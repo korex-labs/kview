@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { commands, paths, resolve, selectTests } from './affected-tests.mjs';
+import { ciPlan, commands, paths, resolve, selectTests } from './affected-tests.mjs';
 
 const files = [
   'internal/server/http_test.go', 'internal/kube/dto/pod_test.go',
@@ -11,6 +11,24 @@ const files = [
   'scripts/affected-tests.test.mjs',
 ];
 const select = (...changed) => selectTests(changed, files);
+
+test('CI applies limits after subtracting baseline and never truncates the plan', () => {
+  const ui = Array.from({ length: 10 }, (_, i) => `src/View${i}.test.tsx`);
+  const go = ['./a', './b', './c'];
+  const plan = { kind: 'targeted', go: [...go, './base'], ui: [...ui, 'src/unit.test.ts'], node: ['scripts/affected-tests.test.mjs'], reasons: [] };
+  const exact = ciPlan(plan, ['./base']);
+  assert.deepEqual(exact.go, go);
+  assert.deepEqual(exact.ui, ui);
+  assert.equal(commands(exact).length, 2);
+  for (const over of [ciPlan(plan, []), ciPlan({ ...plan, go, ui: [...ui, 'src/Extra.test.tsx'] }, [])]) {
+    assert.equal(over.kind, 'fallback');
+    assert.ok(over.reasons.length);
+    assert.deepEqual(commands(over), []);
+  }
+  assert.equal(ciPlan(select('internal/server/http.go'), ['./internal/server']).kind, 'baseline');
+  assert.equal(ciPlan(select('Makefile'), []).kind, 'fallback');
+  assert.equal(ciPlan(select('README.md'), []).kind, 'docs-only');
+});
 
 test('unknown base is explicit and never silently replaced by another ref', () => {
   const calls = [];

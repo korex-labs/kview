@@ -120,15 +120,22 @@ release-tag: install-git-hooks
 check: install-git-hooks docker-image prepare-cache
 	$(DOCKER_RUN) make local-check GO_PARALLELISM=$(GO_PARALLELISM)
 
-# No E2E environment, browser, kubeconfig mount or network for Node fixtures.
-OFFLINE_NODE=docker run --rm --pull=never --network none --cpus=$(DOCKER_CPUS) --memory=$(DOCKER_MEMORY) \
+# No E2E environment or kubeconfig mounts. Only Go checks need module downloads.
+OFFLINE_NODE=$(TEST_CONTAINER) --network none
+TEST_CONTAINER=docker run --rm --pull=never --cpus=$(DOCKER_CPUS) --memory=$(DOCKER_MEMORY) \
 	-u $(shell id -u):$(shell id -g) -e HOME=/tmp -v "$(CURDIR):/workspace" -w /workspace
 
 .PHONY: test-node
 test-node: docker-image
 	$(OFFLINE_NODE) $(DOCKER_IMAGE) node scripts/test-node.mjs
 
-export AFFECTED_BASE AFFECTED_HEAD
+export AFFECTED_BASE AFFECTED_HEAD GO_CHECK_PACKAGES
+.PHONY: check-affected
+check-affected: docker-image
+	$(TEST_CONTAINER) -e AFFECTED_BASE -e GO_CHECK_PACKAGES -e GOMAXPROCS=$(GOMAXPROCS) \
+		-e GOCACHE=/workspace/.cache/go-build -e GOMODCACHE=/workspace/.cache/go-mod \
+		$(DOCKER_IMAGE) sh -c 'node scripts/affected-tests.mjs "$${AFFECTED_BASE:-unknown-base}" HEAD --ci'
+
 .PHONY: affected-plan test-selector
 test-selector: docker-image
 	$(OFFLINE_NODE) $(DOCKER_IMAGE) node --test scripts/affected-tests.test.mjs

@@ -76,6 +76,17 @@ export function selectTests(changed, files) {
   return { kind, go: sorted(go), ui: sorted(ui), node: sorted(node), reasons: sorted(reasons) };
 }
 
+// Only after make check and test-selector. Never silently take the first N.
+export function ciPlan(plan, baseline) {
+  if (plan.kind !== 'targeted') return plan;
+  const go = plan.go.filter(pkg => !baseline.includes(pkg));
+  const ui = plan.ui.filter(file => file.endsWith('.test.tsx'));
+  const reasons = [];
+  if (go.length > 3 || ui.length > 10) reasons.push(`Over budget: ${go.length}/3 Go packages, ${ui.length}/10 mounted files`);
+  const kind = reasons.length ? 'fallback' : go.length || ui.length ? 'targeted' : 'baseline';
+  return { kind, go, ui, node: [], reasons };
+}
+
 export function commands(plan, base, head) {
   if (plan.kind === 'fallback') return [];
   if (plan.kind === 'docs-only') return [['git', 'diff', '--check', base, head, '--']];
@@ -100,21 +111,35 @@ export function resolve(ref, label, query = git) {
 }
 
 export function main(args) {
-  if (args.length < 2 || args.length > 3 || (args.length === 3 && args[2] !== '--run') ||
+  if (args.length < 2 || args.length > 3 || (args.length === 3 && !['--run', '--ci'].includes(args[2])) ||
       args.slice(0, 2).some(ref => !ref || ref.startsWith('-'))) {
-    console.error('Usage: node scripts/affected-tests.mjs BASE HEAD [--run]');
+    console.error('Usage: node scripts/affected-tests.mjs BASE HEAD [--run|--ci]');
     return 2;
   }
   const run = args.length === 3;
+  const ci = args[2] === '--ci';
   try {
-    const base = resolve(args[0], 'base');
     const head = resolve(args[1], 'head');
+    let base;
+    try {
+      base = resolve(args[0], 'base');
+    } catch (error) {
+      if (!ci) throw error;
+      console.warn('::warning::Unknown base. Baseline only; review changes manually.');
+      return 0;
+    }
     const changed = paths(git('diff', '--no-renames', '--name-only', '-z', base, head, '--'));
-    const plan = selectTests(changed, paths(git('ls-tree', '-r', '-z', '--name-only', head)));
+    const selected = selectTests(changed, paths(git('ls-tree', '-r', '-z', '--name-only', head)));
+    const plan = ci ? ciPlan(selected, (process.env.GO_CHECK_PACKAGES ?? '').split(/\s+/)) : selected;
     const jobs = commands(plan, base, head).map(argv => ({
       cwd: argv[1] === 'node_modules/vitest/vitest.mjs' ? 'ui' : '.', argv,
     }));
-    console.log(JSON.stringify({ mode: run ? 'run' : 'dry-run', base, head, changed, ...plan, commands: jobs }, null, 2));
+    console.log(JSON.stringify({ mode: ci ? 'ci' : run ? 'run' : 'dry-run', base, head, changed, ...plan, commands: jobs }, null, 2));
+    if (ci && plan.kind === 'baseline') return 0;
+    if (ci && plan.kind === 'fallback') {
+      console.warn('::warning::Affected checks skipped: incomplete or over budget. Review the targets and reasons above manually.');
+      return 0;
+    }
     if (!jobs.length) throw new Error('No safe complete selection');
     if (!run) return 0;
     if (resolve('HEAD', 'checkout') !== head) throw new Error('Check out the requested head before running');

@@ -71,10 +71,13 @@ a browser and are intentionally excluded. Never glob all `ui/e2e` tests here.
 ### Affected test preview
 
 `make affected-plan AFFECTED_BASE=HEAD~1` compares committed trees (override
-`AFFECTED_HEAD` for a historical diff). CI previews the merge checkout against
-its PR base or the push against its previous SHA. The selector tests are
-required; the preview is advisory and does not execute the listed commands.
-Keep the normal baseline. Review shared consumers manually: directory and
+`AFFECTED_HEAD` for a historical diff). After the baseline and selector tests, CI runs
+`make check-affected` on the merge checkout against the PR base or on the push
+against its previous SHA. It skips already covered Go packages, logic tests and
+selector tests. A complete selection of up to three additional Go packages and
+ten mounted files runs sequentially by suite with a ten-minute step timeout.
+Test failures and timeouts fail CI. Larger or incomplete selections warn and
+list manual targets when known; they never run a truncated subset. Review shared consumers manually: directory and
 filename matches are not a transitive dependency analysis. Empty, unknown or
 partly unmapped diffs require review, not an automatic full run. For a complete
 plan within an approved budget, use `node scripts/affected-tests.mjs BASE HEAD --run`

@@ -50,16 +50,12 @@ jobs:
       - name: Test affected selection rules
         run: make test-selector DOCKER_BUILD=0
 
-      - name: Preview affected tests (advisory only)
+      - name: Run affected tests within budget
         if: github.event_name == 'pull_request' || github.event_name == 'push'
-        continue-on-error: true
+        timeout-minutes: 10
         env:
           AFFECTED_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          make affected-plan DOCKER_BUILD=0 || {
-            echo '::warning::Incomplete selection. Review the diff and choose additional tests manually.'
-            exit 1
-          }
+        run: make check-affected DOCKER_BUILD=0
 
       - name: Run Go lint in Docker
         run: make lint-go
