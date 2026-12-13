@@ -150,6 +150,56 @@ func TestBoltSnapshotPersistenceMigrationFreshDB(t *testing.T) {
 	}
 }
 
+func TestBoltSnapshotPersistenceMigrationRollbackOnSchemaCollision(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cache.bbolt")
+	open := func() *bolt.DB {
+		t.Helper()
+		db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return db
+	}
+	db := open()
+	// A nested bucket at the schema key rejects Put after the migration creates the other buckets.
+	err := db.Update(func(tx *bolt.Tx) error {
+		if _, err := tx.CreateBucket(dataplaneSnapshotBucket); err != nil {
+			return err
+		}
+		meta, err := tx.CreateBucket(dataplaneMetaBucket)
+		if err != nil {
+			return err
+		}
+		_, err = meta.CreateBucket(dataplaneSchemaKey)
+		return err
+	})
+	if closeErr := db.Close(); closeErr != nil || err != nil {
+		t.Fatalf("seed: %v, close: %v", err, closeErr)
+	}
+	store, err := openBoltSnapshotPersistence(path)
+	if store != nil {
+		_ = store.Close()
+		t.Fatal("unexpected store after failed migration")
+	}
+	if !errors.Is(err, bolt.ErrIncompatibleValue) {
+		t.Fatalf("migration error: %v", err)
+	}
+	db = open()
+	defer func() { _ = db.Close() }()
+	if err := db.View(func(tx *bolt.Tx) error {
+		meta := tx.Bucket(dataplaneMetaBucket)
+		if tx.Bucket(dataplaneSnapshotBucket) == nil || meta == nil || meta.Bucket(dataplaneSchemaKey) == nil {
+			return errors.New("original buckets lost after rollback")
+		}
+		if tx.Bucket(dataplaneSearchBucket) != nil || tx.Bucket(dataplaneSignalAckBucket) != nil {
+			return errors.New("partial migration persisted after reopen")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestBoltSnapshotPersistenceMigrationFromV1(t *testing.T) {
 	path := t.TempDir() + "/cache.bbolt"
 	db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: time.Second})
