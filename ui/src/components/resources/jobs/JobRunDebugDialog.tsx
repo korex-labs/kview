@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Alert,
   Box,
@@ -17,6 +17,7 @@ import StopCircleIcon from "@mui/icons-material/StopCircle";
 import { apiPostWithContext } from "../../../api";
 import { DialogActionButton } from "../../shared/AppActions";
 import { useActiveContext } from "../../../activeContext";
+import { JobDebugOutput } from "./jobDebugOutput";
 
 type SourceKind = "Job" | "CronJob";
 
@@ -25,22 +26,6 @@ export type DebugSession = {
   context: string;
   namespace: string;
   jobName?: string;
-};
-
-type DebugRecord = {
-  type: "status" | "event" | "log" | "pod";
-  timestamp: number;
-  level?: string;
-  phase?: string;
-  message?: string;
-  jobName?: string;
-  pod?: string;
-  container?: string;
-  line?: string;
-  eventType?: string;
-  reason?: string;
-  involvedKind?: string;
-  involvedName?: string;
 };
 
 function wsURL(path: string, token: string) {
@@ -76,7 +61,7 @@ export default function JobRunDebugDialog({
 }) {
   const activeContext = useActiveContext();
   const [session, setSession] = useState<DebugSession | null>(null);
-  const [records, setRecords] = useState<DebugRecord[]>([]);
+  const [{ records, omitted, phase }, setOutput] = useState(() => new JobDebugOutput().snapshot());
   const [error, setError] = useState("");
   const [tab, setTab] = useState(0);
   const [stopping, setStopping] = useState(false);
@@ -88,7 +73,9 @@ export default function JobRunDebugDialog({
     if (!open || !activeContext || startedRef.current) return;
     startedRef.current = true;
     setSession(providedSession ?? null);
-    setRecords([]);
+    const output = new JobDebugOutput();
+    let flush: number | undefined;
+    setOutput(output.snapshot());
     setError("");
     setTab(0);
     setStopping(false);
@@ -105,14 +92,22 @@ export default function JobRunDebugDialog({
       ws = new WebSocket(wsURL(`/api/job-runs/${encodeURIComponent(started.id)}/ws`, token));
       ws.onmessage = (event) => {
         try {
-          const rec = JSON.parse(String(event.data)) as DebugRecord;
-          setRecords((prev) => [...prev, rec]);
+          if (cancelled) return;
+          const rec = output.push(String(event.data));
+          if (flush === undefined) {
+            flush = window.setTimeout(() => {
+              flush = undefined;
+              setOutput(output.snapshot());
+            }, 100);
+          }
           if (rec.jobName) onStarted?.(rec.jobName);
         } catch {
           // Ignore malformed stream records; the connection itself remains useful.
         }
       };
-      ws.onerror = () => setError("Debug stream connection failed.");
+      ws.onerror = () => {
+        if (!cancelled) setError("Debug stream connection failed.");
+      };
     };
 
     const start = async () => {
@@ -135,6 +130,7 @@ export default function JobRunDebugDialog({
 
     return () => {
       cancelled = true;
+      window.clearTimeout(flush);
       ws?.close();
       if (sessionID) {
         void fetch(`/api/job-runs/${encodeURIComponent(sessionID)}`, {
@@ -150,10 +146,7 @@ export default function JobRunDebugDialog({
     startedRef.current = false;
   }, [open]);
 
-  const latestPhase = useMemo(() => {
-    const status = [...records].reverse().find((r) => r.type === "status" && r.phase);
-    return status?.phase || (session ? "waiting" : "creating");
-  }, [records, session]);
+  const latestPhase = phase || (session ? "waiting" : "creating");
 
   const logs = records.filter((r) => r.type === "log");
   const events = records.filter((r) => r.type === "event");
@@ -164,7 +157,7 @@ export default function JobRunDebugDialog({
     const el = outputRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
-  }, [records.length, tab]);
+  }, [records, tab]);
 
   async function stopRun() {
     if (!session?.id || !activeContext || stopping) return;
@@ -195,6 +188,7 @@ export default function JobRunDebugDialog({
       </DialogTitle>
       <DialogContent dividers sx={{ minHeight: 520 }}>
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+        {omitted && <Alert severity="warning" sx={{ mb: 2 }}>Earlier debug output was omitted. Only recent records are shown.</Alert>}
         {!session && !error && (
           <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 2 }}>
             <CircularProgress size={18} />

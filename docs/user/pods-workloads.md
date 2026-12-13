@@ -180,6 +180,11 @@ kview starts the Job and opens a debug dialog that streams:
 The debug dialog includes **Stop job**. Press it once to arm the destructive
 action, then press **Confirm stop job** to stop the debug Job. kview requires
 the original Job UID and will not delete a replacement with the same name.
+
+Job debug keeps a rolling window of up to 2,048 records and 4 MiB of text per
+session. Lines longer than 64 KiB are marked `[truncated]`. The dialog warns
+when older records have been dropped. Reconnecting cannot recover those records.
+
 Closing the dialog stops watching the debug session; it does not mean the normal Job or
 CronJob action succeeded without checking the final Job state.
 

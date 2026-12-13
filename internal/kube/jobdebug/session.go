@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gorilla/websocket"
 	batchv1 "k8s.io/api/batch/v1"
@@ -25,6 +26,11 @@ import (
 const (
 	sessionTTL          = 30 * time.Minute
 	finalLogSweepWindow = 5 * time.Second
+	maxLineBytes        = 64 << 10
+	maxSessionBytes     = 4 << 20 // string payload; record headers are bounded separately
+	maxRecords          = 2048
+	writeTimeout        = 5 * time.Second
+	truncated           = " [truncated]"
 )
 
 type SourceKind string
@@ -82,12 +88,16 @@ type Session struct {
 	clients    *cluster.Clients
 	cancel     context.CancelFunc
 
-	mu      sync.Mutex
-	records []Record
-	closed  bool
-	jobName string
-	jobUID  types.UID
-	logged  map[string]bool
+	mu            sync.Mutex
+	records       []Record // circular slots indexed by absolute sequence % maxRecords
+	first, next   uint64
+	retainedBytes int
+	terminal      *Record // held until final capture ends; charged against both limits
+	changed       chan struct{}
+	closed        bool
+	jobName       string
+	jobUID        types.UID
+	logged        map[string]bool
 }
 
 func (m *Manager) Start(ctx context.Context, clients *cluster.Clients, req StartRequest) (*StartResponse, error) {
@@ -203,27 +213,61 @@ func (m *Manager) expireLater(id string, ttl time.Duration) {
 }
 
 func (s *Session) Stream(ctx context.Context, conn *websocket.Conn) {
-	idx := 0
-	for {
+	// Detect disconnects even while idle. This socket is output-only.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer func() { _ = conn.Close() }()
+	go func() {
+		_, _, _ = conn.NextReader()
+		cancel()
+	}()
+	// Interrupt even an in-flight write, without cancelling the Job or other readers.
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	s.stream(ctx, func(rec Record) error {
+		if err := conn.SetWriteDeadline(time.Now().Add(writeTimeout)); err != nil {
+			return err
+		}
+		return conn.WriteJSON(rec)
+	})
+}
+
+func (s *Session) stream(ctx context.Context, write func(Record) error) {
+	var cursor uint64
+	for ctx.Err() == nil {
 		s.mu.Lock()
-		if idx < len(s.records) {
-			rec := s.records[idx]
-			idx++
+		if cursor < s.next {
+			// Snapshot one record with the gap so continuous eviction cannot
+			// starve a slow reader with an endless series of warnings.
+			seq := max(cursor, s.first)
+			rec := s.records[seq%maxRecords]
 			s.mu.Unlock()
-			if err := conn.WriteJSON(rec); err != nil {
+			if seq > cursor {
+				warning := Record{Type: "status", Level: "warning", Reason: "OutputOmitted",
+					Timestamp: time.Now().Unix(), Message: fmt.Sprintf("%d earlier debug records omitted", seq-cursor)}
+				if write(warning) != nil || ctx.Err() != nil {
+					return
+				}
+			}
+			if write(rec) != nil {
 				return
 			}
+			cursor = seq + 1
 			continue
 		}
-		closed := s.closed
-		s.mu.Unlock()
-		if closed {
+		if s.closed {
+			s.mu.Unlock()
 			return
 		}
+		if s.changed == nil {
+			s.changed = make(chan struct{})
+		}
+		changed := s.changed
+		s.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(200 * time.Millisecond):
+		case <-changed:
 		}
 	}
 }
@@ -395,19 +439,32 @@ func (s *Session) streamContainerLogs(ctx context.Context, pod, container string
 	}
 	defer func() { _ = stream.Close() }()
 
-	reader := bufio.NewReader(stream)
-	for {
-		line, err := reader.ReadString('\n')
-		if strings.TrimRight(line, "\r\n") != "" {
-			line = strings.TrimRight(line, "\r\n")
-			if previous {
-				line = "[previous] " + line
+	s.readLogs(ctx, stream, pod, container, previous)
+}
+
+func (s *Session) readLogs(ctx context.Context, stream io.Reader, pod, container string, previous bool) {
+	// Allow an exact-size line plus CRLF. On overflow retain only the first
+	// fragment and drain the rest, never treating fragments as new lines.
+	reader := bufio.NewReaderSize(stream, maxLineBytes+2)
+	draining := false
+	for ctx.Err() == nil {
+		part, err := reader.ReadSlice('\n')
+		if !draining {
+			line := string(part)
+			if err != bufio.ErrBufferFull {
+				line = strings.TrimRight(line, "\r\n")
 			}
-			s.markLoggedContainer(pod, container, previous)
-			s.append(Record{Type: "log", Pod: pod, Container: container, Line: line})
+			if line != "" {
+				if previous {
+					line = "[previous] " + line
+				}
+				s.markLoggedContainer(pod, container, previous)
+				s.append(Record{Type: "log", Pod: pod, Container: container, Line: line})
+			}
 		}
-		if err != nil {
-			if err != io.EOF {
+		draining = err == bufio.ErrBufferFull
+		if err != nil && !draining {
+			if err != io.EOF && ctx.Err() == nil {
 				s.append(Record{Type: "status", Level: "warning", Phase: "running", Pod: pod, Container: container, Message: "logs ended: " + err.Error()})
 			}
 			return
@@ -456,9 +513,71 @@ func (s *Session) append(rec Record) {
 	if rec.Timestamp == 0 {
 		rec.Timestamp = time.Now().Unix()
 	}
+	// Own the bytes, including short substrings of large source buffers.
+	for _, field := range []*string{&rec.Type, &rec.Level, &rec.Phase, &rec.Message, &rec.JobName,
+		&rec.Pod, &rec.Container, &rec.Line, &rec.EventType, &rec.Reason, &rec.InvolvedKind, &rec.InvolvedName} {
+		if len(*field) > maxLineBytes {
+			end := maxLineBytes - len(truncated)
+			for end > 0 && !utf8.RuneStart((*field)[end]) {
+				end--
+			}
+			*field = (*field)[:end] + truncated
+		} else {
+			*field = strings.Clone(*field)
+		}
+	}
 	s.mu.Lock()
-	s.records = append(s.records, rec)
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	terminal := rec.Type == "status" && (rec.Phase == "succeeded" || rec.Phase == "failed" || rec.Phase == "stopped")
+	if terminal && s.terminal != nil {
+		return
+	}
+	count := s.next - s.first + 1
+	if s.terminal != nil {
+		count++
+	}
+	s.retainedBytes += rec.payloadBytes()
+	for count > maxRecords || s.retainedBytes > maxSessionBytes {
+		i := s.first % maxRecords
+		s.retainedBytes -= s.records[i].payloadBytes()
+		s.records[i] = Record{}
+		s.first++
+		count--
+	}
+	if terminal {
+		// The final sweep can itself exceed the window. Publish the outcome
+		// exactly once, after capture, so it remains the last phase on replay.
+		s.terminal = &rec
+		return
+	}
+	s.publishLocked(rec)
+}
+
+func (r Record) payloadBytes() int {
+	return len(r.Type) + len(r.Level) + len(r.Phase) + len(r.Message) + len(r.JobName) +
+		len(r.Pod) + len(r.Container) + len(r.Line) + len(r.EventType) + len(r.Reason) +
+		len(r.InvolvedKind) + len(r.InvolvedName)
+}
+
+func (s *Session) publishLocked(rec Record) {
+	i := s.next % maxRecords
+	if i == uint64(len(s.records)) {
+		s.records = append(s.records, rec)
+	} else {
+		s.records[i] = rec
+	}
+	s.next++
+	s.wakeLocked()
+}
+
+func (s *Session) wakeLocked() {
+	if s.changed != nil {
+		close(s.changed)
+		s.changed = nil
+	}
 }
 
 func (s *Session) fail(err error) {
@@ -469,7 +588,12 @@ func (s *Session) fail(err error) {
 func (s *Session) close() {
 	s.mu.Lock()
 	if !s.closed {
+		if s.terminal != nil {
+			s.publishLocked(*s.terminal)
+			s.terminal = nil
+		}
 		s.closed = true
+		s.wakeLocked()
 	}
 	s.mu.Unlock()
 }
