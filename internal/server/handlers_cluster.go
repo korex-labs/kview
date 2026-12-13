@@ -21,7 +21,23 @@ import (
 	pvs "github.com/korex-labs/kview/v5/internal/kube/resource/persistentvolumes"
 )
 
+func (s *Server) clusterDetails(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	values := r.Header.Values("X-Kview-Context")
+	if len(values) != 1 || strings.TrimSpace(values[0]) == "" {
+		writeErrorResponse(w, http.StatusBadRequest, "expected one X-Kview-Context header")
+		return
+	}
+	details, err := s.mgr.Details(r.Context(), values[0])
+	if err != nil {
+		writeErrorResponse(w, http.StatusNotFound, "unknown context")
+		return
+	}
+	writeJSON(w, http.StatusOK, details)
+}
+
 func (s *Server) registerClusterResourceRoutes(api chi.Router) {
+	api.Get("/cluster/details", s.clusterDetails)
 	s.registerControlInspectionRoutes(api)
 	s.registerStorageRoutes(api)
 	s.registerPDBRoutes(api)

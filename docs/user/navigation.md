@@ -8,6 +8,12 @@ drawers.
 Navigation keeps cluster scope, namespace scope, resource views, background
 activity, and search reachable without leaving the current workflow.
 
+## Cluster details
+
+Choose **Cluster details** in the header to inspect the selected context. The configured user is a kubeconfig entry, not a verified identity. The endpoint shows only the origin. The API check reads the Kubernetes version once when opened; it does not check workload health. For exec and auth-provider configurations the check is skipped (unknown) to avoid running credential plugins.
+
+**Download incomplete template** saves only this context, its namespace and cluster origin. Restore any API path prefix, configure trust and authentication, and verify the destination before use. This is not a working login or a backup.
+
 ## Sidebar
 
 The sidebar contains:

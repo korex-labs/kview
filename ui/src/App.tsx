@@ -9,6 +9,7 @@ import BrightnessAutoIcon from "@mui/icons-material/BrightnessAuto";
 import ConstructionIcon from "@mui/icons-material/Construction";
 import HelpOutlineIcon from "@mui/icons-material/HelpOutlineOutlined";
 import HeaderLogo from "./components/HeaderLogo";
+import ClusterDetailsButton from "./components/ClusterDetailsDialog";
 import Sidebar from "./components/Sidebar";
 import { apiGet, apiGetWithContext, apiPost, setApiDefaultContext } from "./api";
 import type { ApiContextsResponse, ApiNamespacesListResponse, ApiViewResourcesResponse, InvestigationSnapshot } from "./types/api";
@@ -525,6 +526,7 @@ function AppInner() {
                 </Box>
               ) : null}
               <Box sx={{ flexGrow: 1 }} />
+              {outreachReady && activeContext ? <ClusterDetailsButton context={activeContext} token={token} /> : null}
               <HelpSelector
                 open={helpOpen}
                 onToggle={() => {
