@@ -37,12 +37,16 @@ const details = {
 };
 class Socket {
   static instances: Socket[] = [];
-  onmessage: ((event: { data: string }) => void) | null = null;
+  onmessage: ((event: { data: string | ArrayBuffer }) => void) | null = null;
   onerror: (() => void) | null = null;
   onclose: ((event: { wasClean: boolean }) => void) | null = null;
   close = vi.fn();
   constructor(readonly url: string) { Socket.instances.push(this); }
-  message(data: string) { this.onmessage?.({ data }); }
+  binaryType = "blob";
+  message(text: string) {
+    expect(this.binaryType).toBe("arraybuffer");
+    this.onmessage?.({ data: new TextEncoder().encode(text).buffer });
+  }
 }
 function Harness({ context = "fixture-a", token = "fixture-token", namespace = "fixture", podName = "sample", open = true, initialTab = "logs" as "logs" | "overview" } = {}) {
   return <ActiveContextProvider value={context}><UserSettingsProvider>
@@ -473,12 +477,37 @@ describe("Pod logs sources", () => {
     }
   });
 
+  it("flushes bursts in arrival order and discards queued rows after a source change", async () => {
+    const view = await act(async () => render(<Harness />));
+    const source = latest();
+    vi.useFakeTimers();
+    try {
+      act(() => { for (let i = 0; i < 10; i++) source.message(`row-${i}`); });
+      const output = () => document.querySelector("pre code")?.textContent;
+      expect(output()).not.toContain("row-9");
+      act(() => { vi.advanceTimersByTime(16); });
+      expect(output()).toBe(Array.from({ length: 10 }, (_, i) => `row-${i}`).join("\n"));
+      act(() => { for (let i = 0; i < 10; i++) source.message(`retired-${i}`); });
+      fireEvent.click(button("History"));
+      act(() => { latest().message("previous"); vi.advanceTimersByTime(32); });
+      expect(output()).toBe("previous");
+      view.unmount();
+    } finally { vi.useRealTimers(); }
+  });
+
   it("keeps previous-container failures visible and permits an explicit retry", async () => {
     await act(async () => { render(<Harness />); });
     fireEvent.click(button("History"));
     const failed = latest();
+    expect(new URL(failed.url).searchParams.get("framing")).toBe("binary");
+    const data = JSON.stringify({ __kviewLogStream: true, type: "error", message: "previous terminated container not found" });
+    act(() => failed.message(data));
+    expect(JSON.parse(document.querySelector("pre code")!.textContent!)).toEqual(JSON.parse(data));
+    expect(screen.queryByText(/Log stream failed:/)).toBeNull();
+    act(() => failed.message("хвост 🌍"));
+    expect(document.querySelector("pre code")?.textContent).toContain("хвост 🌍");
     act(() => {
-      failed.message(JSON.stringify({ __kviewLogStream: true, type: "error", message: "previous terminated container not found" }));
+      failed.onmessage?.({ data });
       failed.onclose?.({ wasClean: false });
     });
     expect(screen.getByText("Log stream failed: previous terminated container not found")).toBeTruthy();

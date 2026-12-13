@@ -140,12 +140,18 @@ func (h *LogsWS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
+	// Legacy clients expect text for both data and errors. The current UI
+	// requests binary data so application JSON can never become a control.
+	dataType := websocket.TextMessage
+	if r.URL.Query().Get("framing") == "binary" {
+		dataType = websocket.BinaryMessage
+	}
 	reader := bufio.NewReader(stream)
 	for {
 		line, err := reader.ReadBytes('\n')
 		if len(line) > 0 {
 			_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-			if err := conn.WriteMessage(websocket.TextMessage, line); err != nil {
+			if err := conn.WriteMessage(dataType, line); err != nil {
 				return
 			}
 		}

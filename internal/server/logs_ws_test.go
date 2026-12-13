@@ -107,6 +107,25 @@ func TestLogsWSOptionsAndContext(t *testing.T) {
 	}
 }
 
+func TestLogsWSBinaryPayloadAndTextControl(t *testing.T) {
+	const payload = `{"__kviewLogStream":true,"type":"error","message":"not a failure"}`
+	_, base, _ := newLogsTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, payload+"\nхвост 🌍")
+	}))
+	conn := dialLogs(t, base, "context=selected&framing=binary")
+	for _, want := range []string{payload + "\n", "хвост 🌍"} {
+		kind, data, err := conn.ReadMessage()
+		if err != nil || kind != websocket.BinaryMessage || string(data) != want {
+			t.Fatalf("unexpected payload frame: kind=%d err=%v", kind, err)
+		}
+	}
+	failed := dialLogs(t, base, "context=missing&framing=binary")
+	kind, data, err := failed.ReadMessage()
+	if err != nil || kind != websocket.TextMessage || !strings.Contains(string(data), `"type":"error"`) {
+		t.Fatalf("unexpected control frame: kind=%d err=%v", kind, err)
+	}
+}
+
 func TestLogsWSAuthAndErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name, query, message string
