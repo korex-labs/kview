@@ -120,6 +120,14 @@ release-tag: install-git-hooks
 check: install-git-hooks docker-image prepare-cache
 	$(DOCKER_RUN) make local-check GO_PARALLELISM=$(GO_PARALLELISM)
 
+# No E2E environment, browser, kubeconfig mount or network for Node fixtures.
+OFFLINE_NODE=docker run --rm --pull=never --network none --cpus=$(DOCKER_CPUS) --memory=$(DOCKER_MEMORY) \
+	-u $(shell id -u):$(shell id -g) -e HOME=/tmp -v "$(CURDIR):/workspace" -w /workspace
+
+.PHONY: test-node
+test-node: docker-image
+	$(OFFLINE_NODE) $(DOCKER_IMAGE) node scripts/test-node.mjs
+
 # Explicit extended suite; no coverage or browser E2E.
 check-full: install-git-hooks docker-image prepare-cache
 	$(DOCKER_RUN) make local-check UI_TEST_SCRIPT=test:full GO_TEST_FLAGS= GO_CHECK_PACKAGES=./... GO_PARALLELISM=$(GO_PARALLELISM)

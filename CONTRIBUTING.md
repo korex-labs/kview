@@ -59,6 +59,15 @@ Use these gates for pull requests, features, architectural refactors and AI-assi
 - Add tests for critical logic. Use the pinned Docker toolchain and the [verification tiers](AGENTS.md#verification-tiers) to select focused tests, `make check` or `make build` according to scope.
 - Before merging, review the diff for duplication, architectural drift and unrelated changes. Resolve them or split the change.
 
+### Standalone Node checks
+
+After `make check` installs UI dependencies, run `make test-node` in a Git
+checkout. CI runs this separately after either verification tier. The offline
+allowlist in `scripts/test-node.mjs` includes Worker/SQLite, pure helpers and
+fixtures that mock browser launch. Review imports and calls before adding a
+file: built-UI tests, `dataplane-copy-collisions` and `scoped-privacy` require
+a browser and are intentionally excluded. Never glob all `ui/e2e` tests here.
+
 ### Risk checks
 
 Apply only the rows relevant to the change. Use synthetic APIs, disposable stores and fixtures, not operator data.

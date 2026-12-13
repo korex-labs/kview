@@ -41,6 +41,9 @@ jobs:
             make check
           fi
 
+      - name: Run offline Node fixtures in Docker
+        run: make test-node DOCKER_BUILD=0
+
       - name: Run Go lint in Docker
         run: make lint-go
 

@@ -52,6 +52,19 @@ test("rejects invalid schema, UUID, version, oversized bodies, methods and paths
   assert.equal(env.sqlite.prepare("SELECT count(*) AS n FROM installations").get().n, 0);
   env.sqlite.close();
 });
+test("failed activity write rolls back the registry and returns an empty non-cacheable 503", async t => {
+  const env = database();
+  t.after(() => env.sqlite.close());
+  env.sqlite.exec(`CREATE TRIGGER fail_activity BEFORE INSERT ON daily_activity
+    BEGIN SELECT RAISE(ABORT, 'activity unavailable'); END`);
+  const res = await worker.fetch(request({ installation_id: id, version: "5.2.1" }), env, {});
+  assert.equal(res.status, 503);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  assert.equal(await res.text(), "");
+  for (const table of ["installations", "daily_activity", "daily_totals"]) {
+    assert.equal(env.sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get().n, 0, table);
+  }
+});
 test("cleanup bounds raw deletion and preserves historical totals and first seen", async () => {
   const env = database();
   const insert = env.sqlite.prepare("INSERT INTO daily_activity VALUES (?, '2000-01-01', '1.0.0', 'XX')");
@@ -104,6 +117,32 @@ test("manual reporting SQL executes against the deployed schema", () => {
   }
   env.sqlite.close();
 });
+test("release proxy never caches failed or invalid upstream replies", async t => {
+  const savedCaches = globalThis.caches;
+  t.after(() => { globalThis.caches = savedCaches; });
+  const events = [];
+  globalThis.caches = { default: {
+    async match() { events.push("match"); },
+    async put() { events.push("put"); },
+  } };
+  const ctx = { waitUntil() { events.push("waitUntil"); } };
+  const req = new Request("https://korex-labs.com/api/kview/releases/latest");
+  for (const [upstream, status] of [
+    [() => { throw new Error("offline"); }, 503],
+    [() => new Response("not JSON"), 503],
+    [() => new Response("x".repeat(65537)), 503],
+    [() => Response.json({ tag_name: "v5.2.1", html_url: "https://example.invalid/" }), 502],
+    [() => new Response(null, { status: 429 }), 502],
+  ]) {
+    events.length = 0;
+    const mock = t.mock.method(globalThis, "fetch", async () => { events.push("fetch"); return upstream(); });
+    const res = await worker.fetch(req, {}, ctx);
+    mock.mock.restore();
+    assert.equal(res.status, status);
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    assert.deepEqual(events, ["match", "fetch"]);
+  }
+});
 test("release proxy rejects redirects without following or caching them", async () => {
   const savedFetch = globalThis.fetch;
   const savedCaches = globalThis.caches;
@@ -151,23 +190,27 @@ test("Worker secret authenticates only fixed GitHub fetch and never enters cache
 test("release cache is separate from D1/statistics and strips unrelated metadata", async () => {
   const savedFetch = globalThis.fetch;
   const savedCaches = globalThis.caches;
-  let cached; let calls = 0;
+  let cached;
+  const events = [];
   globalThis.caches = { default: {
-    async match() { return cached?.clone(); }, async put(_key, value) { cached = value; },
+    async match() { events.push("match"); return cached?.clone(); },
+    async put(_key, value) { events.push("put"); cached = value; },
   } };
   globalThis.fetch = async (url, options) => {
-    calls++; assert.equal(url, "https://api.github.com/repos/korex-labs/kview/releases/latest");
+    events.push("fetch");
+    assert.equal(url, "https://api.github.com/repos/korex-labs/kview/releases/latest");
     assert.equal(options.headers.Authorization, undefined);
     assert.equal(options.redirect, "manual");
     return Response.json({ tag_name: "v5.2.1", html_url: "https://github.com/korex-labs/kview/releases/tag/v5.2.1", author: "discard" });
   };
   try {
-    const pending = []; const ctx = { waitUntil(p) { pending.push(p); } };
+    const pending = []; const ctx = { waitUntil(p) { events.push("waitUntil"); pending.push(p); } };
     const req = new Request("https://korex-labs.com/api/kview/releases/latest?ignored=1");
     assert.equal((await worker.fetch(req, {}, ctx)).status, 200);
     await Promise.all(pending);
     const res = await worker.fetch(req, {}, ctx);
-    assert.equal(calls, 1); assert.equal(res.headers.get("cache-control"), "public, max-age=21600");
+    assert.deepEqual(events, ["match", "fetch", "put", "waitUntil", "match"]);
+    assert.equal(res.headers.get("cache-control"), "public, max-age=21600");
     assert.deepEqual(await res.json(), { tag_name: "v5.2.1", html_url: "https://github.com/korex-labs/kview/releases/tag/v5.2.1" });
   } finally { globalThis.fetch = savedFetch; globalThis.caches = savedCaches; }
 });
