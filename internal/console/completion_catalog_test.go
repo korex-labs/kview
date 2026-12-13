@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"maps"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -60,7 +61,27 @@ func TestCompletionCatalog(t *testing.T) {
 			types[alias] = true
 		}
 	}
-	data, err := json.MarshalIndent(map[string]any{"clients": slices.Sorted(maps.Keys(clients)), "verbs": verbs, "flags": flags(root), "resources": slices.Sorted(maps.Keys(types)), "formats": outputFormats}, "", "  ")
+	// Match the registered top-level handler, including all its aliases.
+	var helmClients []string
+	for name, handler := range clients {
+		if reflect.ValueOf(handler).Pointer() == reflect.ValueOf(helm).Pointer() {
+			helmClients = append(helmClients, name)
+		}
+	}
+	slices.Sort(helmClients)
+	set, _, _ := helmFlags("")
+	helmOptions := map[string]string{}
+	set.VisitAll(func(f *pflag.Flag) {
+		helmOptions["--"+f.Name] = f.Name
+		if f.Shorthand != "" {
+			helmOptions["-"+f.Shorthand] = f.Name
+		}
+	})
+	data, err := json.MarshalIndent(map[string]any{
+		"clients": slices.Sorted(maps.Keys(clients)), "verbs": verbs, "flags": flags(root),
+		"resources": slices.Sorted(maps.Keys(types)), "formats": outputFormats,
+		"helm": map[string]any{"clients": helmClients, "forms": helmForms, "flags": helmOptions, "formats": helmFormats},
+	}, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}

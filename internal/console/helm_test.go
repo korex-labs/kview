@@ -38,6 +38,7 @@ func TestHelmConsole(t *testing.T) {
 		forbidden           bool
 	}{
 		{"helm list", "owner=helm", `[{"name":"app","namespace":"demo","revision":2,"status":"deployed"}]`, false},
+		{"h --namespace=demo list -o=json", "owner=helm", `[{"name":"app","namespace":"demo","revision":2,"status":"deployed"}]`, false},
 		{"helm -n demo status app", "name=app,owner=helm", `{"name":"app","namespace":"demo","revision":2,"status":"deployed"}`, false},
 		{"helm history app", "name=app,owner=helm", `[{"name":"app","namespace":"demo","revision":1,"status":"deployed"},{"name":"app","namespace":"demo","revision":2,"status":"deployed"}]`, false},
 		{"helm get values app -o yaml", "name=app,owner=helm", "image: v2", false},
@@ -166,7 +167,11 @@ func TestHelmStorageCancel(t *testing.T) {
 }
 
 func TestHelmRejectsBeforeIO(t *testing.T) {
-	for _, line := range []string{"helm list -A", "helm list -n other", "helm list --kubeconfig=/etc/config", "helm list --kube-context=x", "helm install name chart", "helm status ../name", "helm list -o template", "helm get values app --all"} {
+	for _, line := range []string{
+		"h status", "helm history app extra", "h get values", "helm get manifest app", "h list app",
+		"h --namespace=other list", "helm list -A", "helm list -n other", "helm list --kubeconfig=/etc/config",
+		"helm list --kube-context=x", "helm install name chart", "helm status ../name", "helm list -o template", "helm get values app --all",
+	} {
 		if err := Run(context.Background(), nil, "demo", line, genericiooptions.IOStreams{}); err == nil {
 			t.Error(line)
 		}

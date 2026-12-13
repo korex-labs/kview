@@ -309,6 +309,17 @@ users:
 			t.Fatalf("got %d want %d", res.StatusCode, tc.status)
 		}
 	}
+	t.Run("command byte boundaries", func(t *testing.T) {
+		for _, exact := range []string{strings.Repeat("<", 8192), strings.Repeat("🌿", 2048)} {
+			for extra, want := range map[string]int{"": 200, "x": 413} {
+				res := do(ctx, "a", exact+extra, "synthetic", "")
+				res.Body.Close()
+				if res.StatusCode != want {
+					t.Fatalf("%d decoded bytes: got %d want %d", len(exact+extra), res.StatusCode, want)
+				}
+			}
+		}
+	})
 	t.Run("large PodList", func(t *testing.T) {
 		res := do(ctx, "a", "k get pods -l fixture=large -o json", "synthetic", "")
 		defer res.Body.Close()

@@ -12,6 +12,19 @@ function stream(chunks: Uint8Array[], append = vi.fn(), signal = new AbortContro
 }
 afterEach(() => vi.unstubAllGlobals());
 
+it("posts an exact escaped command intact but rejects one extra byte before fetch", async () => {
+  const fetcher = vi.fn(async (_url: string, _init: RequestInit) => new Response('{"type":"exit","code":0}'));
+  vi.stubGlobal("fetch", fetcher);
+  const line = '"\\'.repeat(4096);
+  const run = (input: string) => runLocalCommand(session, "fixture", input, new AbortController().signal, vi.fn());
+  expect(await run(line)).toBe(0);
+  const body = String(fetcher.mock.calls[0][1].body);
+  expect(bytes(body).length).toBeGreaterThan(16384);
+  expect(JSON.parse(body).line).toBe(line);
+  await expect(run("🌿".repeat(2048) + "x")).rejects.toThrow("8192 UTF-8 bytes");
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
 it("consumes split UTF-8 then a coalesced read larger than the frame limit, including exit", async () => {
   const text = "🌿\n<&\"".repeat(8000);
   const frame = JSON.stringify({ type: "stdout", text }) + "\n";

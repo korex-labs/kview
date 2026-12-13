@@ -2,11 +2,28 @@ import { expect, it } from "vitest";
 import { completeLocalCommand, nameSlot } from "./completeLocalCommand";
 
 // Marker denotes a UTF-16 cursor position before and after the edit.
-function complete(input: string) {
+function complete(input: string, namespace?: string) {
   const cursor = input.indexOf("|");
-  const result = completeLocalCommand(input.replace("|", ""), cursor, ["pods", "po", "svc", "persistentvolumes", "persistentvolumeclaims"]);
+  const result = completeLocalCommand(input.replace("|", ""), cursor, ["pods", "po", "svc", "persistentvolumes", "persistentvolumeclaims"], [], namespace);
   return { text: result.line.slice(0, result.cursor) + "|" + result.line.slice(result.cursor), options: result.options };
 }
+
+it.each([
+  ["helm li|", "helm list |"], ["h hi|", "h history |"],
+  ["h -n b|", "h -n blue |"], ["helm list --namespace=b|", "helm list --namespace=blue |"],
+  ["helm get -n blue v|", "helm get -n blue values |"],
+  ["h status app -o j|", "h status app -o json |"],
+  ["helm get values app --output=y|", "helm get values app --output=yaml |"],
+])("completes catalog Helm forms and selected namespace: %s", (input, text) => {
+  expect(complete(input, "blue")).toEqual({ text, options: [] });
+});
+
+it.each(["h status |", "helm list extra -|", "helm get manifest app -|", "h -A li|", "h get values app extra -|",
+  "helm --namespace=other st|", "h -o template li|", "h install -|", "helm get values po|"])(
+  "does not suggest unsupported Helm arguments or Kubernetes names: %s", input => {
+    expect(complete(input, "blue")).toEqual({ text: input, options: [] });
+    expect(nameSlot(input.slice(0, -1), input.length - 1)).toBeUndefined();
+  });
 
 it.each([
   ["ku|", "kubectl |"], ["help|", "help |"], ["helm get v|", "helm get values |"], ["helm st|", "helm status |"], ["h get v|", "h get values |"], ["kubectl g|", "kubectl get |"],

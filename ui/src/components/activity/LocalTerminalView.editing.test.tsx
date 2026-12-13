@@ -48,6 +48,39 @@ it("bounds history per session and restores the draft and insertion point after 
   const b = mount(2); b.term.input("\x1b[A"); await b.flush(); expect(b.row()).toBe("[03:04:05] east/blue $: ");
 });
 
+it("rejects a +1 byte middle paste atomically and accepts exactly 8192 UTF-8 bytes", async () => {
+  vi.mocked(runLocalCommand).mockResolvedValue(0);
+  const { term, row, flush, submit } = mount(); await flush();
+  term.input("a🌿"); term.input("\x1b[D");
+  const middle = "界".repeat(2729);
+  term.paste(middle + "\n"); await flush();
+  expect(row()).toMatch(/a🌿$/);
+  expect(runLocalCommand).not.toHaveBeenCalled();
+  term.paste(middle); term.input("x"); await flush();
+  expect(runLocalCommand).not.toHaveBeenCalled();
+  await submit("");
+  expect(vi.mocked(runLocalCommand).mock.calls[0][2]).toBe(`a${middle}🌿`);
+});
+
+it("rejects oversized completion without replacing the draft or moving the cursor", async () => {
+  vi.mocked(runLocalCommand).mockResolvedValue(0);
+  const { term, submit } = mount();
+  const suffix = " " + "界".repeat(2729);
+  term.input("ku" + suffix); term.input("\x01"); term.input("\x1b[C"); term.input("\x1b[C");
+  term.input("\t");
+  expect(runLocalCommand).not.toHaveBeenCalled();
+  await submit("b");
+  expect(vi.mocked(runLocalCommand).mock.calls[0][2]).toBe("kub" + suffix);
+});
+
+it("completes only the selected Helm namespace without discovery or execution", async () => {
+  const fetcher = vi.fn(); vi.stubGlobal("fetch", fetcher);
+  const { term, row, flush } = mount();
+  term.input("h -n b"); term.input("\t"); await flush();
+  expect(row()).toMatch(/h -n blue $/);
+  expect(fetcher).not.toHaveBeenCalled(); expect(runLocalCommand).not.toHaveBeenCalled();
+});
+
 it("keeps narrow input on one row and restores the frozen full prompt when widened", async () => {
   const { term, row, flush } = mount();
   await flush(); term.resize(12, 24); await flush();
@@ -75,7 +108,7 @@ it("applies a unique catalog completion without submitting it", async () => {
 it("passes UTF-16 offsets to Tab and inserts at the returned cursor after listing choices", async () => {
   const complete = vi.spyOn(completion, "completeLocalCommand").mockReturnValue({ line: "🐈pods!", cursor: 6, options: ["pods", "podsets"] });
   const { term, flush, row } = mount(); term.input("🐈po!"); term.input("\x1b[D"); term.input("\t"); term.input("?");
-  await flush(); expect(complete).toHaveBeenCalledWith("🐈po!", 4);
+  await flush(); expect(complete).toHaveBeenCalledWith("🐈po!", 4, undefined, undefined, "blue");
   expect(term.buffer.active.getLine(1)?.translateToString(true)).toBe("pods  podsets");
   expect(row()).toBe("[03:04:05] east/blue $: 🐈pods?!"); expect(runLocalCommand).not.toHaveBeenCalled();
 });

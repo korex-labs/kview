@@ -4,12 +4,12 @@ import CodeBlock from "../shared/CodeBlock";
 import { AppButton } from "../shared/AppActions";
 import { createActivityXterm } from "./activityXterm";
 import { localLabel, useLocalTerminals, type LocalTerminal } from "./localTerminals";
+import { commandLimitMessage, commandTooLong } from "./runLocalCommandLimits";
 import { runLocalCommand } from "./runLocalCommand";
 import { localObjectNames, localResourceCatalog } from "./localResourceCatalog";
 import { completeLocalCommand, nameSlot, needsResourceCatalog } from "./completeLocalCommand";
 import { localTerminalOutput, plainLine, plainOutput } from "./localTerminalOutput";
 
-const maxDraft = 8192;
 const maxHistory = 100;
 const colors = { ready: "", success: "\x1b[32m", failed: "\x1b[31m", interrupted: "\x1b[33m" };
 
@@ -108,9 +108,16 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
       completed("interrupted", "Interrupted");
       draw();
     }
+    function rejected(line: string) {
+      if (!commandTooLong(line)) return false;
+      term.write(`\r\n${commandLimitMessage}; input rejected.\r\n`);
+      draw();
+      return true;
+    }
     async function submit() {
       if (running) return;
       const line = draft.join("");
+      if (rejected(line)) return;
       draft = []; cursor = 0;
       index = history.length;
       term.write(`\r\x1b[2K${styled(`${time} ${scope} `)}${line}\r\n`);
@@ -164,12 +171,11 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
         try { resources = await catalog; } catch { return; }
         if (lifetime.signal.aborted || version !== revision.current || !visible.current) return;
       }
-      const result = names ? completeLocalCommand(line, offset, [], names) : resources ? completeLocalCommand(line, offset, resources) : completeLocalCommand(line, offset);
-      const next = Array.from(plainLine(result.line));
-      if (next.length <= maxDraft) {
-        draft = next;
-        cursor = Array.from(plainLine(result.line.slice(0, result.cursor))).length;
-      }
+      const result = completeLocalCommand(line, offset, resources, names, session.namespace);
+      const next = plainLine(result.line);
+      if (rejected(next)) return;
+      draft = Array.from(next);
+      cursor = Array.from(plainLine(result.line.slice(0, result.cursor))).length;
       if (result.options.length > 1) {
         const shown = result.options.slice(0, 24);
         const more = result.options.length - shown.length;
@@ -204,7 +210,9 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
         default: {
           if (data.startsWith("\x1b[200~") && data.endsWith("\x1b[201~")) data = data.slice(6, -6);
           else if (data.startsWith("\x1b")) return;
-          const chars = Array.from(plainLine(data)).slice(0, maxDraft - draft.length);
+          const insert = plainLine(data);
+          if (rejected(draft.slice(0, cursor).join("") + insert + draft.slice(cursor).join(""))) return;
+          const chars = Array.from(insert);
           draft.splice(cursor, 0, ...chars);
           cursor += chars.length;
         }

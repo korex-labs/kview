@@ -10,17 +10,52 @@ function values(verb: string, flag: string, type: string) {
   return verb === "version" ? ["json", "yaml"] : catalog.formats;
 }
 
+// Only predict the next token. Release names are entered literally; never
+// send a Helm argument to kubectl resource discovery or name lookup.
+function helmChoices(words: string[], prefix: string, selected?: string): string[] {
+  const { forms, formats } = catalog.helm;
+  const flags: Flags = catalog.helm.flags;
+  const valuesFor = (flag: string) => flags[flag] === "output" ? formats : selected ? [selected] : [];
+  let matches = forms;
+  let position = 0;
+  let positionalOnly = false;
+  for (let i = 1; i < words.length; i++) {
+    const word = words[i];
+    if (!positionalOnly && word === "--") { positionalOnly = true; continue; }
+    if (!positionalOnly && word.startsWith("-")) {
+      const [flag] = word.split("=");
+      if (!own(flags, flag)) return [];
+      const value = word.includes("=") ? word.slice(flag.length + 1) : words[++i];
+      if (value === undefined) return valuesFor(flag);
+      if (!value || ((flags[flag] === "output" || selected !== undefined) && !valuesFor(flag).includes(value))) return [];
+      continue;
+    }
+    matches = matches.filter(({ path, release }) => path[position] === word ||
+      (release && position === path.length && !word.startsWith("-")));
+    if (!matches.length) return [];
+    position++;
+  }
+  if (!positionalOnly && prefix.startsWith("-")) {
+    const [flag] = prefix.split("=");
+    if (!prefix.includes("=")) return Object.keys(flags);
+    return own(flags, flag) ? valuesFor(flag).map(v => `${flag}=${v}`) : [];
+  }
+  const next = matches.flatMap(({ path }) => path.slice(position, position + 1));
+  if (next.length) return [...new Set(next)];
+  return !prefix && !positionalOnly && matches.some(({ path, release }) => position === path.length + Number(release))
+    ? Object.keys(flags) : [];
+}
+
 // Like the dispatcher, tokenize on whitespace, not shell quoting. Consume flag
 // arguments before deciding whether we're at the verb, resource, or object name.
 type NameSlot = { resource: string; lead: string; namespace?: string };
-function choices(words: string[], prefix: string, suffix: string[]): string[] | "resources" | NameSlot {
+function choices(words: string[], prefix: string, suffix: string[], selected?: string): string[] | "resources" | NameSlot {
   if (!words.length) return [...catalog.clients, "help"];
   if (!catalog.clients.includes(words[0])) return [];
-  const helm = words[0] === "helm" || words[0] === "h";
-  const helmFlags: Flags = { "-n": "string", "--namespace": "string", "-o": "string", "--output": "string" };
-  const commands: Record<string, Flags> = helm ? Object.fromEntries(["list", "status", "history", "get", "get values"].map(key => [key, helmFlags])) : verbs;
+  if (catalog.helm.clients.includes(words[0])) return helmChoices(words, prefix, selected);
+  const commands = verbs;
   let verb = "";
-  let flags: Flags = helm ? helmFlags : catalog.flags;
+  let flags: Flags = catalog.flags;
   let position = 0;
   let first = "";
   let namespace: string | undefined;
@@ -43,7 +78,7 @@ function choices(words: string[], prefix: string, suffix: string[]): string[] | 
     if (!positionalOnly && word.startsWith("-")) {
       const parsed = readFlag(words, i);
       if (!parsed) return [];
-      if (parsed.value === undefined) return values(helm ? "version" : verb, parsed.flag, flags[parsed.flag]);
+      if (parsed.value === undefined) return values(verb, parsed.flag, flags[parsed.flag]);
       i = parsed.end;
     } else if (!verb) {
       if (!own(commands, word)) return [];
@@ -61,14 +96,13 @@ function choices(words: string[], prefix: string, suffix: string[]): string[] | 
     const eq = prefix.indexOf("=");
     if (eq < 0) return Object.keys(flags);
     const flag = prefix.slice(0, eq);
-    return own(flags, flag) ? values(helm ? "version" : verb, flag, flags[flag]).map(v => `${flag}=${v}`) : [];
+    return own(flags, flag) ? values(verb, flag, flags[flag]).map(v => `${flag}=${v}`) : [];
   }
   if (!verb || (verb === "help" && !position)) return Object.keys(commands).filter(v => !v.includes(" "));
   if (!position && !positionalOnly) {
     const children = Object.keys(commands).filter(v => v.startsWith(`${verb} `)).map(v => v.slice(verb.length + 1));
     if (children.length) return children;
   }
-  if (helm) return !prefix && !positionalOnly ? Object.keys(flags) : [];
   if (["get", "list", "describe"].includes(verb) && !position && !prefix.includes("/")) return "resources";
   const typed = ["get", "list", "describe", "wait", "rollout history", "rollout status"].includes(verb);
   const logs = verb === "log" || verb === "logs";
@@ -98,12 +132,12 @@ function choices(words: string[], prefix: string, suffix: string[]): string[] | 
 
 // Cursor offsets use JS string (UTF-16) indices. Options are display-only;
 // a unique match is committed immediately, never executed.
-function completionSlot(line: string, cursor: number) {
+function completionSlot(line: string, cursor: number, selected?: string) {
   cursor = Math.max(0, Math.min(cursor, line.length));
   const left = line.slice(0, cursor);
   const prefix = left.match(/\S*$/)![0];
   const before = left.slice(0, left.length - prefix.length);
-  return { before, prefix, choices: choices(before.match(/\S+/g) ?? [], prefix, line.slice(cursor).replace(/^\S*/, "").match(/\S+/g) ?? []) };
+  return { before, prefix, choices: choices(before.match(/\S+/g) ?? [], prefix, line.slice(cursor).replace(/^\S*/, "").match(/\S+/g) ?? [], selected) };
 }
 
 export function nameSlot(line: string, cursor: number) {
@@ -115,9 +149,9 @@ export function needsResourceCatalog(line: string, cursor: number) {
   return completionSlot(line, cursor).choices === "resources";
 }
 
-export function completeLocalCommand(line: string, cursor: number, resources: string[] = [], names: string[] = []) {
+export function completeLocalCommand(line: string, cursor: number, resources: string[] = [], names: string[] = [], selected?: string) {
   cursor = Math.max(0, Math.min(cursor, line.length));
-  const slot = completionSlot(line, cursor);
+  const slot = completionSlot(line, cursor, selected);
   const { before, prefix, choices } = slot;
   const candidates = choices === "resources" ? resources : Array.isArray(choices) ? choices : names.map(n => choices.lead + n);
   const options = candidates.filter(v => v.startsWith(prefix)).sort();

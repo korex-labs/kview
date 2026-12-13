@@ -1,9 +1,11 @@
 import type { LocalTerminal } from "./localTerminals";
+import { commandLimitMessage, commandTooLong } from "./runLocalCommandLimits";
 
 // Bound an unterminated or malformed NDJSON frame independently of scrollback.
 const maxFrame = 1024 * 1024;
 export async function runLocalCommand(session: LocalTerminal, token: string, line: string,
   signal: AbortSignal, append: (text: string, stream?: "stdout" | "stderr") => void): Promise<number> {
+  if (commandTooLong(line)) throw new Error(commandLimitMessage);
   const res = await fetch("/api/console/run", {
     method: "POST", cache: "no-store", signal,
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "X-Kview-Context": session.context },

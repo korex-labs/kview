@@ -17,6 +17,49 @@
     "json",
     "yaml"
   ],
+  "helm": {
+    "clients": [
+      "h",
+      "helm"
+    ],
+    "flags": {
+      "--namespace": "namespace",
+      "--output": "output",
+      "-n": "namespace",
+      "-o": "output"
+    },
+    "formats": [
+      "json",
+      "yaml"
+    ],
+    "forms": [
+      {
+        "path": [
+          "list"
+        ],
+        "release": false
+      },
+      {
+        "path": [
+          "status"
+        ],
+        "release": true
+      },
+      {
+        "path": [
+          "history"
+        ],
+        "release": true
+      },
+      {
+        "path": [
+          "get",
+          "values"
+        ],
+        "release": true
+      }
+    ]
+  },
   "resources": [
     "cj",
     "cm",

@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"sigs.k8s.io/yaml"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -28,13 +29,34 @@ type helmRow struct {
 	Status    string `json:"status"`
 }
 
-// Read storage metadata rather than running the upstream status action: that
-// action follows the stored manifest and fetches arbitrary workload resources.
-func helm(ctx context.Context, cfg *rest.Config, namespace string, args []string, streams genericiooptions.IOStreams) error {
+// Only these complete positional forms dispatch. Completion uses the same
+// paths, release slots and flag definitions, never a separate Helm grammar.
+type helmForm struct {
+	Path    []string `json:"path"`
+	Release bool     `json:"release"`
+}
+
+var helmForms = []helmForm{
+	{[]string{"list"}, false},
+	{[]string{"status"}, true},
+	{[]string{"history"}, true},
+	{[]string{"get", "values"}, true},
+}
+
+var helmFormats = []string{"json", "yaml"}
+
+func helmFlags(namespace string) (*pflag.FlagSet, *string, *string) {
 	flags := pflag.NewFlagSet("helm", pflag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	ns := flags.StringP("namespace", "n", namespace, "Selected namespace")
-	format := flags.StringP("output", "o", "json", "json or yaml")
+	format := flags.StringP("output", "o", helmFormats[0], strings.Join(helmFormats, " or "))
+	return flags, ns, format
+}
+
+// Read storage metadata rather than running the upstream status action: that
+// action follows the stored manifest and fetches arbitrary workload resources.
+func helm(ctx context.Context, cfg *rest.Config, namespace string, args []string, streams genericiooptions.IOStreams) error {
+	flags, ns, format := helmFlags(namespace)
 	if err := flags.Parse(args); err != nil {
 		return errors.New("unsupported helm flag or missing flag value")
 	}
@@ -42,19 +64,28 @@ func helm(ctx context.Context, cfg *rest.Config, namespace string, args []string
 	if len(validation.IsDNS1123Label(namespace)) != 0 || *ns != namespace {
 		return errors.New("helm requires the selected namespace")
 	}
-	if *format != "json" && *format != "yaml" {
+	if !slices.Contains(helmFormats, *format) {
 		return errors.New("expected json or yaml")
 	}
 	name := ""
 	op := ""
-	switch {
-	case len(args) == 1 && args[0] == "list":
-		op = "list"
-	case len(args) == 2 && (args[0] == "status" || args[0] == "history"):
-		op, name = args[0], args[1]
-	case len(args) == 3 && args[0] == "get" && args[1] == "values":
-		op, name = "values", args[2]
-	default:
+	for _, form := range helmForms {
+		n := len(form.Path)
+		if len(args) < n || !slices.Equal(args[:n], form.Path) {
+			continue
+		}
+		if form.Release {
+			if len(args) != n+1 {
+				continue
+			}
+			name = args[n]
+		} else if len(args) != n {
+			continue
+		}
+		op = strings.Join(form.Path, " ")
+		break
+	}
+	if op == "" {
 		return errors.New("expected helm list, status NAME, history NAME or get values NAME")
 	}
 	selector := labels.Set{"owner": "helm"}
@@ -158,7 +189,7 @@ func helm(ctx context.Context, cfg *rest.Config, namespace string, args []string
 	case "status":
 		r := latest[name]
 		result = helmRow{name, namespace, r.Version, r.Info.Status.String()}
-	case "values":
+	case "get values":
 		result = latest[name].Config
 		if latest[name].Config == nil {
 			result = map[string]any{}

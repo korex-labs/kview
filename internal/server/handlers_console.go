@@ -144,6 +144,11 @@ func (s *Server) consoleNames(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string][]string{"names": names})
 }
 
+// JSON can expand a single byte to six (\uXXXX). Reserve room for the
+// namespace and framing independently of the decoded UTF-8 command limit.
+const consoleLineBytes = 8192
+const consoleRequestBytes = 6*consoleLineBytes + 1024
+
 func (s *Server) runConsole(w http.ResponseWriter, r *http.Request) {
 	cfg, ok := s.consoleConfig(w, r)
 	if !ok {
@@ -153,10 +158,14 @@ func (s *Server) runConsole(w http.ResponseWriter, r *http.Request) {
 		Namespace *string `json:"namespace"`
 		Line      *string `json:"line"`
 	}
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, consoleRequestBytes))
 	d.DisallowUnknownFields()
 	if d.Decode(&body) != nil || body.Namespace == nil || body.Line == nil || d.Decode(new(any)) != io.EOF {
 		writeErrorResponse(w, 400, "invalid console request")
+		return
+	}
+	if len(*body.Line) > consoleLineBytes {
+		writeErrorResponse(w, http.StatusRequestEntityTooLarge, "command exceeds 8192 UTF-8 bytes")
 		return
 	}
 	ctx, cancel := context.WithCancel(r.Context())
