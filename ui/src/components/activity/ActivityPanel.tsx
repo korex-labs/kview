@@ -152,6 +152,8 @@ export default function ActivityPanel({
 
   useEffect(() => {
     const onFocusPortForwards = () => {
+      setRequestedTerminalId(null);
+      setRequestKey((v) => v + 1);
       updateOpen(true);
       setTab(3);
     };

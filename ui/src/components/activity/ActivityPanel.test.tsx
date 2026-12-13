@@ -3,12 +3,15 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { apiGet } from "../../api";
+import { apiDelete } from "../../sessionsApi";
+import { emitFocusPortForwardsTab } from "../../activityEvents";
 import { UserSettingsProvider } from "../../settingsContext";
 import { LocalTerminalMenu, LocalTerminalProvider } from "./localTerminals";
 import ActivityPanel from "./ActivityPanel";
 import { overflowOnlyTabsProps, reservedSlotsTabsProps } from "../../theme/tabTokens";
 
 vi.mock("../../api", async (original) => ({ ...await original<typeof import("../../api")>(), apiGet: vi.fn() }));
+vi.mock("../../sessionsApi", async (original) => ({ ...await original<typeof import("../../sessionsApi")>(), apiDelete: vi.fn() }));
 vi.mock("../../connectionState", () => ({ useConnectionState: () => ({ health: "healthy", backendHealth: "healthy", clusterHealth: "healthy" }) }));
 vi.mock("../../utils/usePageVisible", () => ({ default: () => true }));
 vi.mock("../../investigationSnapshots", () => ({ listInvestigationSnapshots: () => Promise.resolve([]) }));
@@ -37,7 +40,7 @@ vi.mock("@xterm/xterm", () => ({ Terminal: class {
 } }));
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
 
-afterEach(() => { cleanup(); localStorage.clear(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); localStorage.clear(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.resetAllMocks(); });
 
 it("keeps independent local streams and drafts across navigation and cancels only the intended request", async () => {
   vi.mocked(apiGet).mockResolvedValue({ items: [] });
@@ -70,7 +73,7 @@ it("keeps independent local streams and drafts across navigation and cancels onl
     const view = render(shell("east", "blue"));
     await select("New Terminal");
     const east = xterms.get(prompt())!;
-    expect(east.writes.join("").replace(/\x1b\[\d+m/g, "")).toContain("east/blue $: ");
+    expect(east.writes.join("").split("\x1b").join("").replace(/\[\d+m/g, "")).toContain("east/blue $: ");
     type("\x1b[200~k get\rpos -wx\x1b[201~"); // bracketed multiline paste
     expect(requests).toHaveLength(0);
     type("\x7f"); type("\x1b[D"); type("\x1b[D"); type("\x1b[D"); type("\x1b[D");
@@ -322,4 +325,80 @@ it("keeps session nodes mounted and close events separate from tab selection", a
   } finally {
     window.removeEventListener("kview-terminal-close-request", closeRequest);
   }
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+it("serializes discovery and ignores a late inventory after terminal and port deletion", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  vi.stubGlobal("WebSocket", class {
+    static OPEN = 1;
+    readyState = 1;
+    send() {}
+    close() {}
+  });
+  const snapshot = { items: [
+    { id: "pod-session", type: "terminal", title: "Pod shell", status: "running" },
+    { id: "forward", type: "portforward", title: "Port", status: "running" },
+    { id: "other", type: "terminal", title: "Other shell", status: "running" },
+  ] };
+  const stale = deferred<typeof snapshot>();
+  const fresh = deferred<typeof snapshot>();
+  const requests = vi.fn().mockResolvedValueOnce(snapshot)
+    .mockReturnValueOnce(stale.promise).mockReturnValueOnce(fresh.promise).mockResolvedValue({ items: [] });
+  vi.mocked(apiGet).mockImplementation(async path => path === "/api/sessions" ? requests() : { items: [] });
+  const deletion = deferred<void>();
+  vi.mocked(apiDelete).mockReturnValueOnce(deletion.promise).mockRejectedValueOnce({ status: 404 });
+  await act(async () => { render(<UserSettingsProvider><ActivityPanel token="fixture" /></UserSettingsProvider>); });
+  await act(async () => { fireEvent.click(screen.getByRole("tab", { name: /^Terminals/ })); });
+  await screen.findByRole("textbox");
+  const other = screen.getByLabelText("Terminal other");
+  expect(requests).toHaveBeenCalledTimes(1);
+  await act(async () => { vi.advanceTimersByTime(15000); });
+  expect(requests).toHaveBeenCalledTimes(2);
+  const pod = screen.getByRole("tab", { name: /Pod shell/ });
+  fireEvent.click(within(pod).getByRole("button", { name: "Close terminal" }));
+  expect(apiDelete).toHaveBeenCalledWith("/api/sessions/pod-session", "fixture");
+  await act(async () => { deletion.resolve(); });
+  await act(async () => { emitFocusPortForwardsTab(); });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Stop port forward" })); });
+  expect(apiDelete).toHaveBeenCalledWith("/api/sessions/forward", "fixture");
+  expect(requests).toHaveBeenCalledTimes(2);
+  await act(async () => { stale.resolve(snapshot); });
+  expect(requests).toHaveBeenCalledTimes(3);
+  expect(screen.queryByText("forward")).toBeNull();
+  expect(screen.queryByText(/Pod shell/)).toBeNull();
+  expect(screen.getByLabelText("Terminal other")).toBe(other);
+  await act(async () => { fresh.resolve({ items: [] }); });
+  fireEvent.click(screen.getByRole("button", { name: "Collapse activity panel" }));
+  await act(async () => { vi.advanceTimersByTime(5000); });
+  expect(requests).toHaveBeenCalledTimes(4);
+  expect(screen.getByLabelText("Terminal other")).toBe(other);
+});
+
+it("pauses collapsed local-only polling but discovers Pods on return and refreshes on port focus", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  const inventory = vi.fn().mockResolvedValueOnce({ items: [] }).mockResolvedValue({ items: [
+    { id: "discovered", type: "terminal", title: "Discovered", status: "running" },
+  ] });
+  vi.mocked(apiGet).mockImplementation(async path => path === "/api/sessions" ? inventory() : { items: [] });
+  await act(async () => { render(<UserSettingsProvider><LocalTerminalProvider>
+    <LocalTerminalMenu context="east" namespace="blue" onReveal={() => {}} />
+    <ActivityPanel token="fixture" />
+  </LocalTerminalProvider></UserSettingsProvider>); });
+  fireEvent.click(screen.getByRole("button", { name: "Local terminals" }));
+  await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "New Terminal" })); });
+  await screen.findByRole("textbox", { name: "Local command" });
+  fireEvent.click(screen.getByRole("button", { name: "Collapse activity panel" }));
+  await act(async () => { vi.advanceTimersByTime(15000); });
+  expect(inventory).toHaveBeenCalledTimes(1);
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Expand activity panel" })); });
+  expect(screen.getByLabelText("Terminal discovered")).toBeTruthy();
+  await act(async () => { emitFocusPortForwardsTab(); });
+  await act(async () => { emitFocusPortForwardsTab(); });
+  expect(inventory).toHaveBeenCalledTimes(4);
 });

@@ -482,28 +482,78 @@ export default function ActivityTabs({
     return () => window.clearInterval(id);
   }, [offline, pageVisible, panelOpen, tab, reloadLiveWork]);
 
-  const reloadSessions = useCallback(() => {
-    if (offline) return;
-    setSessionsLoading(true);
-    setSessionsErr(null);
-    apiGet<{ items: Session[] }>("/api/sessions", token)
-      .then((res) => {
-        setSessions(res.items || []);
-      })
-      .catch((e) => {
-        if (sessionsLengthRef.current === 0) setSessionsErr(String(e));
-      })
-      .finally(() => setSessionsLoading(false));
-  }, [offline, token]);
+  // Keep polling while a Pod terminal is mounted, even when docked out of
+  // sight. Local tabs alone need discovery only on a visible inventory tab.
+  const inventoryEnabled = !offline && pageVisible &&
+    (podTerminalIds.length > 0 || (panelOpen && (tab === 2 || tab === 3)));
+  const inventory = useRef<{
+    refresh: (invalidate?: boolean) => void;
+    pause: () => void;
+  } | null>(null);
 
-  useEffect(() => {
-    if (offline || !pageVisible) return;
-    if (!panelOpen && openTerminalIds.length === 0) return;
-    if (panelOpen && tab !== 2 && tab !== 3 && openTerminalIds.length === 0) return;
-    reloadSessions();
-    const id = window.setInterval(reloadSessions, 5000);
-    return () => window.clearInterval(id);
-  }, [offline, pageVisible, panelOpen, tab, openTerminalIds.length, reloadSessions]);
+  React.useLayoutEffect(() => {
+    let pending: AbortController | null = null;
+    let queued = false;
+    let timer: number | undefined;
+
+    const load = async () => {
+      if (timer === undefined || pending) return;
+      const request = new AbortController();
+      pending = request;
+      setSessionsLoading(sessionsLengthRef.current === 0);
+      setSessionsErr(null);
+      try {
+        const res = await apiGet<{ items: Session[] }>("/api/sessions", token, { signal: request.signal });
+        if (request.signal.aborted) return;
+        const items = res.items || [];
+        setSessions(items);
+        const terminals = items.filter((s) => s.type === "terminal");
+        terminals.forEach((s) => terminalInfoCacheRef.current.set(s.id, s));
+        // Missing from a snapshot does not mean an attached shell was closed.
+        setOpenTerminalIds((prev) => [...new Set([...prev, ...terminals.map((s) => s.id)])]);
+      } catch (e) {
+        if (!request.signal.aborted && sessionsLengthRef.current === 0) setSessionsErr(String(e));
+      } finally {
+        pending = null;
+        if (!request.signal.aborted) setSessionsLoading(false);
+        if (queued) {
+          queued = false;
+          void load();
+        }
+      }
+    };
+
+    inventory.current = {
+      refresh(invalidate = false) {
+        if (timer === undefined) {
+          if (invalidate) return;
+          timer = window.setInterval(() => { void load(); }, 5000);
+        }
+        if (pending) {
+          // Coalesce explicit discovery; DELETE also fences the old snapshot.
+          queued = true;
+          if (invalidate) pending.abort();
+        } else {
+          void load();
+        }
+      },
+      pause() {
+        window.clearInterval(timer);
+        timer = undefined;
+        queued = false;
+        pending?.abort();
+      },
+    };
+    return () => {
+      inventory.current?.pause();
+      inventory.current = null;
+    };
+  }, [token]);
+
+  React.useLayoutEffect(() => {
+    if (inventoryEnabled) inventory.current?.refresh();
+    else inventory.current?.pause();
+  }, [inventoryEnabled, requestedTerminalRequestKey, token]);
 
   useEffect(() => {
     if (!requestedTerminalId) return;
@@ -531,7 +581,6 @@ export default function ActivityTabs({
     sessions.forEach((s) => map.set(s.id, s));
     return map;
   }, [sessions]);
-  const terminalSessions = useMemo(() => sessions.filter((s) => s.type === "terminal"), [sessions]);
   const portForwardSessions = useMemo(
     () =>
       sessions.filter(
@@ -574,24 +623,24 @@ export default function ActivityTabs({
   );
 
   const terminateSession = async (id: string) => {
+    const owner = inventory.current;
     try {
       await apiDelete(`/api/sessions/${encodeURIComponent(id)}`, token);
-      setOpenTerminalIds((prev) => prev.filter((item) => item !== id));
-      setActiveTerminalId((prev) => (prev === id ? null : prev));
-      reloadSessions();
-      reloadActivities();
     } catch (e) {
+      if (owner !== inventory.current) return;
       const apiErr = toApiError(e);
-      if (apiErr.status === 404) {
-        // Session is already closed on backend (e.g. shell exited via Ctrl+D).
-        setOpenTerminalIds((prev) => prev.filter((item) => item !== id));
-        setActiveTerminalId((prev) => (prev === id ? null : prev));
-        reloadSessions();
+      if (apiErr.status !== 404) {
+        setSessionsErr(apiErr.message || "Unable to terminate session.");
         return;
       }
-      const msg = apiErr.message || "Unable to terminate session.";
-      setSessionsErr(msg);
     }
+    if (!owner || owner !== inventory.current) return;
+    terminalInfoCacheRef.current.delete(id);
+    setSessions((prev) => prev.filter((item) => item.id !== id));
+    setOpenTerminalIds((prev) => prev.filter((item) => item !== id));
+    setActiveTerminalId((prev) => (prev === id ? null : prev));
+    owner.refresh(true);
+    reloadActivities();
   };
 
   useEffect(() => {
@@ -620,26 +669,6 @@ export default function ActivityTabs({
     const id = window.setInterval(loadOnce, 5000);
     return () => window.clearInterval(id);
   }, [tab, panelOpen, offline, pageVisible, token, mergeRuntimeLogs]);
-
-  useEffect(() => {
-    terminalSessions.forEach((s) => {
-      terminalInfoCacheRef.current.set(s.id, s);
-    });
-    const nextIds = new Set(terminalSessions.map((s) => s.id));
-    setOpenTerminalIds((prev) => {
-      const merged = [...prev];
-      nextIds.forEach((id) => {
-        if (!merged.includes(id)) merged.push(id);
-      });
-      return merged;
-    });
-    setActiveTerminalId((prev) => {
-      if (prev) {
-        return prev;
-      }
-      return terminalSessions[0]?.id || null;
-    });
-  }, [terminalSessions]);
 
   useEffect(() => {
     if (tab !== 4) return;
