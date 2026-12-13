@@ -76,8 +76,11 @@ wraps to two rows in narrow drawers. Icon controls have tooltips and selected st
   archive is partial, check `errors.txt` for omitted sources. Filter,
   Pretty JSON and Wrap do not affect the file. Downloading or cancelling does not
   pause Follow, change containers or clear the viewer. Select up to 32 containers.
-  The server reads up to 8 MiB per source and 32 MiB in total; narrow the range
-  or selection if a source exceeds these limits.
+  kview counts up to 8 MiB per source and 32 MiB in total before time filtering.
+  Even a short interval far in the past can exceed these limits. Try fewer
+  sources or a more recent start time. If kview detects a container restart
+  during export, it returns no file (HTTP 409). Retry once the container settles.
+  Kubernetes status can lag, so the download is not an atomic snapshot.
 - <kbd>L</kbd> opens Logs when a Pod drawer is focused; pressing it again does
   not open a duplicate stream.
 

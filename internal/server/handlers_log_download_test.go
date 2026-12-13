@@ -173,6 +173,62 @@ func TestLogDownloadIdentity(t *testing.T) {
 		})
 	}
 }
+func TestLogDownloadSameUIDRestart(t *testing.T) {
+	for _, tc := range []struct {
+		container, instance, group, before, after string
+		status                                    int
+	}{
+		{"app", "both", "containerStatuses", `"restartCount":1`, `"restartCount":2`, 409},
+		{"init", "current", "initContainerStatuses", `"containerID":"old"`, `"containerID":"new"`, 409},
+		{"debug", "previous", "ephemeralContainerStatuses", `"lastState":{"terminated":{"containerID":"old"}}`, `"lastState":{"terminated":{"containerID":"new"}}`, 409},
+		{"app", "current", "containerStatuses", `"ready":false`, `"ready":true`, 200},
+	} {
+		t.Run(tc.container+"-"+tc.instance, func(t *testing.T) {
+			var logs atomic.Int32
+			s, _, _ := newLogsTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/log") {
+					logs.Add(1)
+					fmt.Fprint(w, "private-log")
+					return
+				}
+				fields := tc.before
+				if logs.Load() > 0 {
+					fields = tc.after
+				}
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprintf(w, `{"kind":"Pod","apiVersion":"v1","metadata":{"uid":"u"},"spec":{"containers":[{"name":"app"}],"initContainers":[{"name":"init"}],"ephemeralContainers":[{"name":"debug"}]},"status":{%q:[{"name":%q,%s}]}}`, tc.group, tc.container, fields)
+			}))
+			w := httptest.NewRecorder()
+			q := "uid=u&container=" + tc.container + "&instance=" + tc.instance + "&range=all"
+			s.Router().ServeHTTP(w, exportRequest(t.Context(), q, "selected", testToken))
+			if w.Code != tc.status || logs.Load() == 0 {
+				t.Fatalf("status %d logs %d", w.Code, logs.Load())
+			}
+			if tc.status == 409 && (w.Header().Get("Content-Disposition") != "" || strings.Contains(w.Body.String(), "private-log") || !strings.Contains(w.Body.String(), "instance changed")) {
+				t.Fatal("expected explicit conflict without attachment or log data")
+			}
+		})
+	}
+}
+
+func TestLogDownloadEarlyRangeLimit(t *testing.T) {
+	const prefix = "2020-01-01T00:00:00Z early\n2020-01-01T00:00:02Z "
+	data := append([]byte(prefix), bytes.Repeat([]byte("x"), exportSourceBytes+1-len(prefix))...)
+	s, _, _ := newLogsTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/log") {
+			exportPod(w, "u")
+			return
+		}
+		w.Write(data)
+	}))
+	w := httptest.NewRecorder()
+	q := "uid=u&container=app&instance=current&range=time&from=2020-01-01T00:00:00Z&to=2020-01-01T00:00:01Z"
+	s.Router().ServeHTTP(w, exportRequest(t.Context(), q, "selected", testToken))
+	if w.Code != 413 || !strings.Contains(w.Body.String(), "per-source") || strings.Contains(w.Body.String(), "early") || w.Header().Get("Content-Disposition") != "" {
+		t.Fatalf("expected source limit before filtering, status %d", w.Code)
+	}
+}
+
 func TestLogDownloadLimits(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -200,7 +256,8 @@ func TestLogDownloadLimits(t *testing.T) {
 	}
 }
 func TestLogDownloadAggregateLimit(t *testing.T) {
-	data := bytes.Repeat([]byte("x"), exportSourceBytes)
+	const prefix = "2020-01-01T00:00:02Z "
+	data := append([]byte(prefix), bytes.Repeat([]byte("x"), exportSourceBytes-len(prefix))...)
 	s, _, _ := newLogsTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/log") {
 			exportPod(w, "u")
@@ -216,7 +273,8 @@ func TestLogDownloadAggregateLimit(t *testing.T) {
 		_, _ = w.Write(data)
 	}))
 	w := httptest.NewRecorder()
-	s.Router().ServeHTTP(w, exportRequest(t.Context(), downloadOne+"&container=extra&container=other&container=init&container=debug", "selected", testToken))
+	q := "uid=u&container=app&container=extra&container=other&container=init&container=debug&instance=current&range=time&from=2020-01-01T00:00:00Z&to=2020-01-01T00:00:01Z"
+	s.Router().ServeHTTP(w, exportRequest(t.Context(), q, "selected", testToken))
 	if w.Code != 200 || w.Header().Get("X-Kview-Export-Partial") != "true" {
 		t.Fatalf("status %d", w.Code)
 	}
@@ -245,7 +303,7 @@ func TestLogDownloadAggregateLimit(t *testing.T) {
 			total += f.UncompressedSize64
 		}
 	}
-	if total != exportTotalBytes || report != "debug-current.log: log export byte limit exceeded\n" {
+	if len(z.File) != 5 || total != 0 || report != "debug-current.log: total log export byte limit exceeded\n" {
 		t.Fatalf("total %d report %q", total, report)
 	}
 }
@@ -260,9 +318,19 @@ func TestLogDownloadInvalidRange(t *testing.T) {
 
 func TestLogDownloadCancel(t *testing.T) {
 	started, stopped := make(chan struct{}), make(chan struct{})
+	var logs atomic.Int32
 	s, _, _ := newLogsTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/log") {
 			exportPod(w, "u")
+			return
+		}
+		switch logs.Add(1) {
+		case 1:
+			fmt.Fprint(w, "private-log")
+			return
+		case 2:
+		default:
+			t.Error("continued after cancellation")
 			return
 		}
 		w.WriteHeader(200)
@@ -277,9 +345,10 @@ func TestLogDownloadCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan struct{})
+	w := httptest.NewRecorder()
 	go func() {
 		defer close(done)
-		s.Router().ServeHTTP(httptest.NewRecorder(), exportRequest(ctx, downloadOne, "selected", testToken))
+		s.Router().ServeHTTP(w, exportRequest(ctx, downloadOne+"&container=extra&container=other", "selected", testToken))
 	}()
 	select {
 	case <-started:
@@ -293,5 +362,8 @@ func TestLogDownloadCancel(t *testing.T) {
 		case <-time.After(3 * time.Second):
 			t.Fatal("cancel failed")
 		}
+	}
+	if w.Code != 504 || logs.Load() != 2 || w.Header().Get("Content-Disposition") != "" || w.Header().Get("X-Kview-Export-Partial") != "" || strings.Contains(w.Body.String(), "private-log") {
+		t.Fatalf("cancelled download returned status %d headers %v", w.Code, w.Header())
 	}
 }

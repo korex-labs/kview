@@ -25,7 +25,44 @@ const (
 	exportMaxContainers = 32
 )
 
-var errExportSize = errors.New("log export byte limit exceeded")
+var (
+	errExportSourceSize = errors.New("per-source log export byte limit exceeded")
+	errExportTotalSize  = errors.New("total log export byte limit exceeded")
+)
+
+// Compare the selected slots across the two Pod reads. Status can lag the
+// log endpoint; matching observations do not constitute a snapshot.
+type exportIdentity struct {
+	present                    bool
+	restarts                   int32
+	current, terminated, prior string
+	started, priorFinished     time.Time
+}
+
+func logExportIdentity(pod *v1.Pod, name string) exportIdentity {
+	for _, statuses := range [][]v1.ContainerStatus{pod.Status.ContainerStatuses, pod.Status.InitContainerStatuses, pod.Status.EphemeralContainerStatuses} {
+		for i := range statuses {
+			c := &statuses[i]
+			if c.Name != name {
+				continue
+			}
+			id := exportIdentity{present: true, restarts: c.RestartCount, current: c.ContainerID}
+			if running := c.State.Running; running != nil {
+				id.started = running.StartedAt.UTC()
+			}
+			if term := c.State.Terminated; term != nil {
+				id.terminated = term.ContainerID
+				id.started = term.StartedAt.UTC()
+			}
+			if prior := c.LastTerminationState.Terminated; prior != nil {
+				id.prior = prior.ContainerID
+				id.priorFinished = prior.FinishedAt.UTC()
+			}
+			return id
+		}
+	}
+	return exportIdentity{}
+}
 
 type logExport struct {
 	uid        string
@@ -107,9 +144,12 @@ func parseLogExport(raw string) (logExport, error) {
 }
 
 // Filter in place. Never trim application whitespace or invent a final newline.
-func (e logExport) selectTime(data []byte) ([]byte, error) {
+func (e logExport) selectTime(ctx context.Context, data []byte) ([]byte, error) {
 	out := data[:0]
 	for len(data) > 0 {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		n := bytes.IndexByte(data, '\n') + 1
 		if n == 0 {
 			n = len(data)
@@ -150,6 +190,10 @@ func (s *Server) downloadPodLogs(w http.ResponseWriter, r *http.Request) {
 	pods := clients.Clientset.CoreV1().Pods(ns)
 	verify := func() *v1.Pod {
 		pod, err := pods.Get(ctx, name, metav1.GetOptions{})
+		if ctx.Err() != nil {
+			writeErrorResponse(w, 504, "log download cancelled or timed out")
+			return nil
+		}
 		if err != nil {
 			status, _ := mapKubeError(err)
 			writeErrorResponse(w, status, "Pod unavailable")
@@ -222,12 +266,18 @@ func (s *Server) downloadPodLogs(w http.ResponseWriter, r *http.Request) {
 			if err == nil {
 				data, err = io.ReadAll(io.LimitReader(reader, probe))
 				_ = reader.Close()
-				remaining -= min(remaining, int64(len(data)))
-				if int64(len(data)) > limit {
-					err = errExportSize
+				// Charge raw bytes, including timestamps and out-of-range lines.
+				// Even an early interval cannot be certified from a truncated read.
+				n := int64(len(data))
+				switch {
+				case n > remaining:
+					err = errExportTotalSize
+				case n > exportSourceBytes:
+					err = errExportSourceSize
 				}
+				remaining -= min(remaining, n)
 				if err == nil && opts.Timestamps {
-					data, err = e.selectTime(data)
+					data, err = e.selectTime(ctx, data)
 					if err != nil {
 						reason = "invalid timestamped source"
 					}
@@ -239,7 +289,7 @@ func (s *Server) downloadPodLogs(w http.ResponseWriter, r *http.Request) {
 			}
 			filename = c + "-" + instance + ".log"
 			if err != nil {
-				if errors.Is(err, errExportSize) {
+				if errors.Is(err, errExportSourceSize) || errors.Is(err, errExportTotalSize) {
 					status = 413
 					reason = err.Error()
 				} else if status != 413 {
@@ -259,8 +309,15 @@ func (s *Server) downloadPodLogs(w http.ResponseWriter, r *http.Request) {
 		writeErrorResponse(w, status, "no complete log sources: "+failed.String())
 		return
 	}
-	if verify() == nil {
+	after := verify()
+	if after == nil {
 		return
+	}
+	for _, c := range e.containers {
+		if logExportIdentity(pod, c) != logExportIdentity(after, c) {
+			writeErrorResponse(w, 409, "container instance changed during log download; retry")
+			return
+		}
 	}
 	contentType := "text/plain"
 	if multi {
