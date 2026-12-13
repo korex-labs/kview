@@ -68,6 +68,19 @@ fixtures that mock browser launch. Review imports and calls before adding a
 file: built-UI tests, `dataplane-copy-collisions` and `scoped-privacy` require
 a browser and are intentionally excluded. Never glob all `ui/e2e` tests here.
 
+### Affected test preview
+
+`make affected-plan AFFECTED_BASE=HEAD~1` compares committed trees (override
+`AFFECTED_HEAD` for a historical diff). CI previews the merge checkout against
+its PR base or the push against its previous SHA. The selector tests are
+required; the preview is advisory and does not execute the listed commands.
+Keep the normal baseline. Review shared consumers manually: directory and
+filename matches are not a transitive dependency analysis. Empty, unknown or
+partly unmapped diffs require review, not an automatic full run. For a complete
+plan within an approved budget, use `node scripts/affected-tests.mjs BASE HEAD --run`
+in the pinned container with the requested HEAD checked out and UI dependencies
+installed. Skip duplicate runs when the extended suite already covers them.
+
 ### Risk checks
 
 Apply only the rows relevant to the change. Use synthetic APIs, disposable stores and fixtures, not operator data.

@@ -128,6 +128,15 @@ OFFLINE_NODE=docker run --rm --pull=never --network none --cpus=$(DOCKER_CPUS) -
 test-node: docker-image
 	$(OFFLINE_NODE) $(DOCKER_IMAGE) node scripts/test-node.mjs
 
+export AFFECTED_BASE AFFECTED_HEAD
+.PHONY: affected-plan test-selector
+test-selector: docker-image
+	$(OFFLINE_NODE) $(DOCKER_IMAGE) node --test scripts/affected-tests.test.mjs
+
+affected-plan: docker-image
+	$(OFFLINE_NODE) -e AFFECTED_BASE -e AFFECTED_HEAD $(DOCKER_IMAGE) \
+		sh -c 'node scripts/affected-tests.mjs "$${AFFECTED_BASE:?set AFFECTED_BASE}" "$${AFFECTED_HEAD:-HEAD}"'
+
 # Explicit extended suite; no coverage or browser E2E.
 check-full: install-git-hooks docker-image prepare-cache
 	$(DOCKER_RUN) make local-check UI_TEST_SCRIPT=test:full GO_TEST_FLAGS= GO_CHECK_PACKAGES=./... GO_PARALLELISM=$(GO_PARALLELISM)

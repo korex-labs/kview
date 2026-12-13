@@ -23,6 +23,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Restore build caches
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -43,6 +46,20 @@ jobs:
 
       - name: Run offline Node fixtures in Docker
         run: make test-node DOCKER_BUILD=0
+
+      - name: Test affected selection rules
+        run: make test-selector DOCKER_BUILD=0
+
+      - name: Preview affected tests (advisory only)
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        continue-on-error: true
+        env:
+          AFFECTED_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          make affected-plan DOCKER_BUILD=0 || {
+            echo '::warning::Incomplete selection. Review the diff and choose additional tests manually.'
+            exit 1
+          }
 
       - name: Run Go lint in Docker
         run: make lint-go
