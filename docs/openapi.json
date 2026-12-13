@@ -1,0 +1,559 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "kview local API pilot",
+    "version": "0.1.0",
+    "description": "Relative to your local kview origin. Only operations in paths are supported. Supply local credentials at runtime, never in URLs."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "security": [
+    {
+      "localBearer": []
+    }
+  ],
+  "paths": {
+    "/api/cluster/details": {
+      "get": {
+        "operationId": "getClusterDetails",
+        "summary": "Inspect one context without switching the active context",
+        "parameters": [
+          {
+            "name": "X-Kview-Context",
+            "in": "header",
+            "required": true,
+            "description": "Exactly one nonblank kubeconfig context name.",
+            "schema": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "example": "first"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Allowlisted metadata; a failed version probe still returns 200.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterDetails"
+                },
+                "example": {
+                  "context": "first",
+                  "cluster": "shared",
+                  "user": "reader",
+                  "namespace": "one",
+                  "endpoint": "https://cluster.invalid",
+                  "authType": "token",
+                  "status": "reachable",
+                  "version": "v1.32.0",
+                  "checkedAt": "2026-01-01T00:00:00Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing, blank or repeated context.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid local bearer credential.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "unauthorized"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown context.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/console/run": {
+      "post": {
+        "operationId": "runConsole",
+        "summary": "Run a restricted console command without query parameters",
+        "parameters": [
+          {
+            "name": "X-Kview-Context",
+            "in": "header",
+            "required": true,
+            "description": "Exactly one nonblank kubeconfig context name.",
+            "schema": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "example": "first"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "One JSON object, at most 50176 bytes on the wire.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleRequest"
+              },
+              "example": {
+                "namespace": "one",
+                "line": "help"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Read LF-delimited ConsoleFrame records. HTTP 200 starts the stream; only a final exit with code 0 means success. Code 1 means failure; missing exit means incomplete.",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                },
+                "x-frameSchema": {
+                  "$ref": "#/components/schemas/ConsoleFrame"
+                },
+                "example": "{\"type\":\"stderr\",\"text\":\"expected kubectl, k, helm or h\\n\"}\n{\"type\":\"exit\",\"code\":1}\n"
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid context header, query string or malformed, incomplete, extra or oversized JSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid local bearer credential.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "message": "unauthorized"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown context.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Decoded line exceeds 8192 UTF-8 bytes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Context registry or configuration unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "localBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "ClusterDetails": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "context",
+          "cluster",
+          "user",
+          "namespace",
+          "endpoint",
+          "authType",
+          "status",
+          "version",
+          "checkedAt"
+        ],
+        "properties": {
+          "context": {
+            "type": "string"
+          },
+          "cluster": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "authType": {
+            "type": "string",
+            "enum": [
+              "anonymous",
+              "exec",
+              "auth-provider",
+              "client-certificate",
+              "token",
+              "basic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "reachable",
+              "forbidden",
+              "unavailable",
+              "unknown"
+            ]
+          },
+          "version": {
+            "type": "string"
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ConsoleRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "namespace",
+          "line"
+        ],
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "description": "Empty selects default, not the kubeconfig namespace."
+          },
+          "line": {
+            "type": "string",
+            "x-maxBytes": 8192,
+            "description": "At most 8192 UTF-8 bytes after decoding."
+          }
+        }
+      },
+      "ConsoleOutput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "text"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "stdout",
+              "stderr"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "ConsoleExit": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "code"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "exit"
+          },
+          "code": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ]
+          }
+        }
+      },
+      "ConsoleFrame": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ConsoleOutput"
+          },
+          {
+            "$ref": "#/components/schemas/ConsoleExit"
+          }
+        ]
+      }
+    }
+  },
+  "x-route-inventory": {
+    "supported": [
+      "GET /api/cluster/details"
+    ],
+    "stream": [
+      "GET /api/job-runs/{id}/ws",
+      "GET /api/namespaces/{ns}/cronjobs/live",
+      "GET /api/namespaces/{ns}/daemonsets/live",
+      "GET /api/namespaces/{ns}/deployments/live",
+      "GET /api/namespaces/{ns}/jobs/live",
+      "GET /api/namespaces/{ns}/pods/live",
+      "GET /api/namespaces/{ns}/pods/{name}/logs/download",
+      "GET /api/namespaces/{ns}/pods/{name}/logs/ws",
+      "GET /api/namespaces/{ns}/replicasets/live",
+      "GET /api/namespaces/{ns}/statefulsets/live",
+      "GET /api/sessions/{id}/terminal/ws",
+      "POST /api/console/run"
+    ],
+    "internal": [
+      "DELETE /api/dataplane/signals/ack",
+      "DELETE /api/dataplane/signals/suppress",
+      "DELETE /api/dataplane/signals/suppressions/reset",
+      "DELETE /api/investigations/snapshots/{id}",
+      "DELETE /api/job-runs/{id}",
+      "DELETE /api/sessions/{id}",
+      "GET /api/activity",
+      "GET /api/activity/{id}/logs",
+      "GET /api/apiservices",
+      "GET /api/apiservices/{name}",
+      "GET /api/cluster/{kind}/{name}/signals",
+      "GET /api/clusterrolebindings",
+      "GET /api/clusterrolebindings/{name}",
+      "GET /api/clusterrolebindings/{name}/events",
+      "GET /api/clusterrolebindings/{name}/yaml",
+      "GET /api/clusterroles",
+      "GET /api/clusterroles/{name}",
+      "GET /api/clusterroles/{name}/events",
+      "GET /api/clusterroles/{name}/yaml",
+      "GET /api/console/resources",
+      "GET /api/contexts",
+      "GET /api/customresource-kinds/{group}/{version}/{resource}",
+      "GET /api/customresourcedefinitions",
+      "GET /api/customresourcedefinitions/{name}",
+      "GET /api/customresourcedefinitions/{name}/events",
+      "GET /api/customresourcedefinitions/{name}/yaml",
+      "GET /api/customresources/instances",
+      "GET /api/customresources/resolve",
+      "GET /api/customresources/{group}/{version}/{resource}/{name}",
+      "GET /api/customresources/{group}/{version}/{resource}/{name}/events",
+      "GET /api/dashboard/cluster",
+      "GET /api/dashboard/dataplane",
+      "GET /api/dashboard/signals",
+      "GET /api/dataplane/config",
+      "GET /api/dataplane/explanation",
+      "GET /api/dataplane/metrics/status",
+      "GET /api/dataplane/resource-map",
+      "GET /api/dataplane/revision",
+      "GET /api/dataplane/search",
+      "GET /api/dataplane/signals/ack/export",
+      "GET /api/dataplane/signals/catalog",
+      "GET /api/dataplane/signals/history/export",
+      "GET /api/dataplane/signals/suppressions/export",
+      "GET /api/dataplane/work/live",
+      "GET /api/healthz",
+      "GET /api/helmcharts",
+      "GET /api/helmcharts/{name}",
+      "GET /api/history/inventory",
+      "GET /api/history/settings",
+      "GET /api/history/signal-trends",
+      "GET /api/history/status",
+      "GET /api/ingressclasses/{name}",
+      "GET /api/investigations/snapshots",
+      "GET /api/investigations/snapshots/{id}",
+      "GET /api/mutatingwebhookconfigurations",
+      "GET /api/mutatingwebhookconfigurations/{name}",
+      "GET /api/namespaces",
+      "GET /api/namespaces/enrichment",
+      "GET /api/namespaces/{name}",
+      "GET /api/namespaces/{name}/events",
+      "GET /api/namespaces/{name}/insights",
+      "GET /api/namespaces/{name}/limitranges",
+      "GET /api/namespaces/{name}/limitranges/{resource}",
+      "GET /api/namespaces/{name}/limitranges/{resource}/events",
+      "GET /api/namespaces/{name}/limitranges/{resource}/yaml",
+      "GET /api/namespaces/{name}/resourcequotas",
+      "GET /api/namespaces/{name}/resourcequotas/{resource}",
+      "GET /api/namespaces/{name}/resourcequotas/{resource}/events",
+      "GET /api/namespaces/{name}/resourcequotas/{resource}/yaml",
+      "GET /api/namespaces/{name}/summary",
+      "GET /api/namespaces/{ns}/configmaps",
+      "GET /api/namespaces/{ns}/configmaps/{name}",
+      "GET /api/namespaces/{ns}/configmaps/{name}/events",
+      "GET /api/namespaces/{ns}/cronjobs",
+      "GET /api/namespaces/{ns}/cronjobs/{name}",
+      "GET /api/namespaces/{ns}/cronjobs/{name}/events",
+      "GET /api/namespaces/{ns}/customresources",
+      "GET /api/namespaces/{ns}/daemonsets",
+      "GET /api/namespaces/{ns}/daemonsets/{name}",
+      "GET /api/namespaces/{ns}/daemonsets/{name}/events",
+      "GET /api/namespaces/{ns}/daemonsets/{name}/yaml",
+      "GET /api/namespaces/{ns}/deployments",
+      "GET /api/namespaces/{ns}/deployments/{name}",
+      "GET /api/namespaces/{ns}/deployments/{name}/events",
+      "GET /api/namespaces/{ns}/helmreleases",
+      "GET /api/namespaces/{ns}/helmreleases/{name}",
+      "GET /api/namespaces/{ns}/helmreleases/{name}/recovery",
+      "GET /api/namespaces/{ns}/horizontalpodautoscalers",
+      "GET /api/namespaces/{ns}/horizontalpodautoscalers/{name}",
+      "GET /api/namespaces/{ns}/horizontalpodautoscalers/{name}/events",
+      "GET /api/namespaces/{ns}/ingresses",
+      "GET /api/namespaces/{ns}/ingresses/{name}",
+      "GET /api/namespaces/{ns}/ingresses/{name}/events",
+      "GET /api/namespaces/{ns}/jobs",
+      "GET /api/namespaces/{ns}/jobs/{name}",
+      "GET /api/namespaces/{ns}/jobs/{name}/events",
+      "GET /api/namespaces/{ns}/networkpolicies",
+      "GET /api/namespaces/{ns}/networkpolicies/{name}",
+      "GET /api/namespaces/{ns}/networkpolicies/{name}/events",
+      "GET /api/namespaces/{ns}/networkpolicies/{name}/yaml",
+      "GET /api/namespaces/{ns}/persistentvolumeclaims",
+      "GET /api/namespaces/{ns}/persistentvolumeclaims/{name}",
+      "GET /api/namespaces/{ns}/persistentvolumeclaims/{name}/events",
+      "GET /api/namespaces/{ns}/persistentvolumeclaims/{name}/yaml",
+      "GET /api/namespaces/{ns}/podmetrics",
+      "GET /api/namespaces/{ns}/pods",
+      "GET /api/namespaces/{ns}/pods/{name}",
+      "GET /api/namespaces/{ns}/pods/{name}/events",
+      "GET /api/namespaces/{ns}/pods/{name}/services",
+      "GET /api/namespaces/{ns}/replicasets",
+      "GET /api/namespaces/{ns}/replicasets/{name}",
+      "GET /api/namespaces/{ns}/replicasets/{name}/events",
+      "GET /api/namespaces/{ns}/rolebindings",
+      "GET /api/namespaces/{ns}/rolebindings/{name}",
+      "GET /api/namespaces/{ns}/rolebindings/{name}/events",
+      "GET /api/namespaces/{ns}/rolebindings/{name}/yaml",
+      "GET /api/namespaces/{ns}/roles",
+      "GET /api/namespaces/{ns}/roles/{name}",
+      "GET /api/namespaces/{ns}/roles/{name}/events",
+      "GET /api/namespaces/{ns}/roles/{name}/yaml",
+      "GET /api/namespaces/{ns}/secrets",
+      "GET /api/namespaces/{ns}/secrets/{name}",
+      "GET /api/namespaces/{ns}/secrets/{name}/events",
+      "GET /api/namespaces/{ns}/serviceaccounts",
+      "GET /api/namespaces/{ns}/serviceaccounts/{name}",
+      "GET /api/namespaces/{ns}/serviceaccounts/{name}/events",
+      "GET /api/namespaces/{ns}/serviceaccounts/{name}/rolebindings",
+      "GET /api/namespaces/{ns}/serviceaccounts/{name}/yaml",
+      "GET /api/namespaces/{ns}/services",
+      "GET /api/namespaces/{ns}/services/{name}",
+      "GET /api/namespaces/{ns}/services/{name}/events",
+      "GET /api/namespaces/{ns}/services/{name}/ingresses",
+      "GET /api/namespaces/{ns}/statefulsets",
+      "GET /api/namespaces/{ns}/statefulsets/{name}",
+      "GET /api/namespaces/{ns}/statefulsets/{name}/events",
+      "GET /api/namespaces/{ns}/statefulsets/{name}/yaml",
+      "GET /api/namespaces/{ns}/{kind}/{name}/signals",
+      "GET /api/nodemetrics",
+      "GET /api/nodes",
+      "GET /api/nodes/{name}",
+      "GET /api/performance/snapshot",
+      "GET /api/persistentvolumes",
+      "GET /api/persistentvolumes/{name}",
+      "GET /api/persistentvolumes/{name}/events",
+      "GET /api/persistentvolumes/{name}/yaml",
+      "GET /api/poddisruptionbudgets",
+      "GET /api/poddisruptionbudgets/{name}",
+      "GET /api/priorityclasses/{name}",
+      "GET /api/releases/latest",
+      "GET /api/sessions",
+      "GET /api/sessions/{id}",
+      "GET /api/status",
+      "GET /api/storageclasses",
+      "GET /api/storageclasses/{name}",
+      "GET /api/validatingwebhookconfigurations",
+      "GET /api/validatingwebhookconfigurations/{name}",
+      "GET /api/view/resources",
+      "GET /api/volumeattachments",
+      "GET /api/volumeattachments/{name}",
+      "POST /api/actions",
+      "POST /api/actions/bulk",
+      "POST /api/auth/can-i",
+      "POST /api/capabilities",
+      "POST /api/console/names",
+      "POST /api/container-commands/run",
+      "POST /api/context/select",
+      "POST /api/dashboard/cluster/query",
+      "POST /api/dashboard/signals/query",
+      "POST /api/dataplane/config",
+      "POST /api/dataplane/resource-ownership",
+      "POST /api/dataplane/resource-presence",
+      "POST /api/dataplane/signals/ack",
+      "POST /api/dataplane/signals/ack/import",
+      "POST /api/dataplane/signals/exclusions/preview",
+      "POST /api/dataplane/signals/history/import",
+      "POST /api/dataplane/signals/history/reset",
+      "POST /api/dataplane/signals/investigate",
+      "POST /api/dataplane/signals/suppress",
+      "POST /api/dataplane/signals/suppressions/import",
+      "POST /api/history/settings",
+      "POST /api/investigations/snapshots",
+      "POST /api/job-runs/{id}/stop",
+      "POST /api/namespaces/{ns}/helmreleases/{name}/recovery",
+      "POST /api/namespaces/{ns}/job-runs/debug",
+      "POST /api/sessions",
+      "POST /api/sessions/pod-debug",
+      "POST /api/sessions/portforward",
+      "POST /api/sessions/terminal",
+      "POST /api/statistics"
+    ]
+  }
+}
