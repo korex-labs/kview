@@ -39,6 +39,8 @@ func main() {
 	modeFlag := flag.String("mode", "", "launch mode: browser|webview|server")
 	configPath := flag.String("config", "", "path to kubeconfig file or directory (overrides KUBECONFIG)")
 	readOnly := flag.Bool("read-only", false, "block backend endpoints that can mutate cluster state")
+	mcpContext := flag.String("mcp-context", "", "enable local read-only MCP for one context (requires --mcp-namespace and a private key pipe on stdin)")
+	mcpNamespace := flag.String("mcp-namespace", "", "single namespace exposed through local MCP")
 	version := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 	if *version {
@@ -104,7 +106,24 @@ func main() {
 		log.Fatalf("listen: %v", err)
 	}
 
-	httpServer := &http.Server{Handler: srv.Router(), ReadHeaderTimeout: 10 * time.Second}
+	handler := srv.Router()
+	if *mcpContext != "" || *mcpNamespace != "" {
+		info, statErr := os.Stdin.Stat()
+		if statErr != nil || info.Mode()&os.ModeNamedPipe == 0 {
+			log.Fatal("MCP requires a private stdin pipe")
+		}
+		handler, err = srv.WithMCP(handler, listener.Addr().String(), *mcpContext, *mcpNamespace, os.Stdin)
+		if err != nil {
+			log.Fatal(err)
+		}
+		log.Print("Read-only MCP enabled for one hour. Signal names and metadata may be sent to the agent provider.")
+	} else if listener.Addr().(*net.TCPAddr).IP.IsLoopback() {
+		handler, err = srv.WithMCP(handler, listener.Addr().String(), "", "", nil)
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+	httpServer := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	shutdownCtx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
 	go func() {
