@@ -168,9 +168,11 @@ kview functionality available.
 
 ## Integrations: MCP
 
-Allow a trusted local agent to read cached signal metadata. Access is off by default. Choose all or selected contexts and namespaces independently. A namespace selection applies to **every** allowed context, regardless of which one is open in the UI. For example, select `shop` and all contexts to allow that namespace across contexts without exposing other namespaces.
+Use **New grant** to allow a trusted local agent to read cached signal metadata. Copy the credential before clicking **Done**. In the active grants table, use **Details** to review individual namespace rules or **Revoke** to confirm removal of a specific grant. Choose all or selected contexts. Each context has its own **All** or **Selected** namespace rule. For example, grant all namespaces in `dev` but only `shop` in `stage`. All contexts includes only contexts configured at creation. Namespace suggestions come from the individual context’s cache, not the currently open context. You can enter names manually when the inventory is incomplete.
 
-Choose a duration, grant access and transfer the one-time key privately. Names and timestamps may reach the agent’s model provider. Revoke access to change scope or replace a lost key. Switching profiles does not revoke or extend access. Stopping kview ends the grant. This feature requires a numeric loopback listener.
+**Optional read access** lets you share hourly namespace signal counts from enabled History and direct workload and Service relationships from Resource Map independently. Both are off by default. History can include observations made before the grant.
+
+Create up to 16 active grants on the same endpoint. Optionally name each client, choose a lifetime from 15 minutes to 90 days, grant access and transfer the one-time key privately. Names and timestamps may reach the agent’s model provider. Revoke access to change scope or replace a lost key. Switching profiles does not revoke or extend access. Revoke affects only the selected grant. Stopping kview ends session grants. Select **Keep after restart** to store a token digest and scope locally until expiry or revocation; the key itself is not saved. This feature requires a numeric loopback listener.
 
 ## Profiles
 

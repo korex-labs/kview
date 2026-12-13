@@ -3073,7 +3073,7 @@ export default function SettingsView({
             active={section === "dataplane" && dataplaneTab === "history"} />
         </Box>
         {section === "integrations" && <McpSettings token={token} activeContext={activeContext}
-          activeNamespace={activeNamespace} namespaces={namespaceOptions} />}
+          activeNamespace={activeNamespace} />}
         {section === "importExport" ? renderImportExport() : null}
       </Box>
     {renderCreationDialog()}
