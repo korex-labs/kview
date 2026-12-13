@@ -10,12 +10,13 @@ import { compileKeymap, isKeyboardPresetId, type KeyboardBindingOverrides } from
 import { canonicalizeKeyChord } from "./keyboard/keyboardUtils";
 import { validateKeymap } from "./keyboard/keymapValidation";
 import { customActionKeyboardActionId, customCommandKeyboardActionId } from "./keyboard/dynamicActionIds";
-import { normalizeOperatorProfileName, operatorProfileSnapshotFromSettings } from "./settingsOperatorProfiles";
+import { defaultOperatorProfilesSettings, normalizeOperatorProfilesSettings, operatorProfileSnapshotFromSettings } from "./settingsOperatorProfiles";
 import { mergeSettingsTransferSections } from "./settingsTransferMerge";
 
 export {
   addOperatorProfile,
   applyOperatorProfile,
+  defaultOperatorProfilesSettings,
   operatorProfileSnapshotFromSettings,
   removeOperatorProfile,
   updateOperatorProfileSnapshot,
@@ -743,13 +744,6 @@ export function defaultResourceMacrosSettings(): ResourceMacrosSettings {
 export function defaultDynamicLinksSettings(): DynamicLinksSettings {
   return {
     enabled: false,
-    definitions: [],
-  };
-}
-
-export function defaultOperatorProfilesSettings(): OperatorProfilesSettings {
-  return {
-    activeProfileId: "",
     definitions: [],
   };
 }
@@ -1693,49 +1687,6 @@ function normalizeOperatorProfileSnapshot(input: unknown): OperatorProfileSnapsh
   return normalized ? operatorProfileSnapshotFromSettings(normalized) : null;
 }
 
-function normalizeOperatorProfileDefinition(input: unknown, fallbackId: string): OperatorProfileDefinition | null {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
-  const raw = input as Partial<OperatorProfileDefinition>;
-  const name = typeof raw.name === "string" ? normalizeOperatorProfileName(raw.name) : "";
-  const snapshot = normalizeOperatorProfileSnapshot(raw.snapshot);
-  if (!name || !snapshot) return null;
-  const createdAt = typeof raw.createdAt === "number" && Number.isFinite(raw.createdAt) && raw.createdAt > 0
-    ? Math.floor(raw.createdAt)
-    : Date.now();
-  const updatedAt = typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt) && raw.updatedAt > 0
-    ? Math.floor(raw.updatedAt)
-    : createdAt;
-  return {
-    id: typeof raw.id === "string" && raw.id.trim() ? raw.id.trim().slice(0, 96) : fallbackId,
-    name,
-    description: typeof raw.description === "string" ? raw.description.trim().slice(0, 280) : "",
-    snapshot,
-    createdAt,
-    updatedAt,
-  };
-}
-
-function normalizeOperatorProfilesSettings(input: unknown): OperatorProfilesSettings {
-  const defaults = defaultOperatorProfilesSettings();
-  if (!input || typeof input !== "object" || Array.isArray(input)) return defaults;
-  const raw = input as Partial<OperatorProfilesSettings>;
-  const seen = new Set<string>();
-  const definitions: OperatorProfileDefinition[] = [];
-  (Array.isArray(raw.definitions) ? raw.definitions : []).forEach((definition, index) => {
-    const normalized = normalizeOperatorProfileDefinition(definition, `profile-${index + 1}`);
-    if (!normalized || seen.has(normalized.id)) return;
-    seen.add(normalized.id);
-    definitions.push(normalized);
-  });
-  const activeProfileId = typeof raw.activeProfileId === "string" && seen.has(raw.activeProfileId)
-    ? raw.activeProfileId
-    : "";
-  return {
-    activeProfileId,
-    definitions: definitions.slice(0, 25),
-  };
-}
-
 function normalizeContextSignalOverrides(input: unknown): Record<string, Record<string, SignalOverride>> {
   if (!input || typeof input !== "object") return {};
   const out: Record<string, Record<string, SignalOverride>> = {};
@@ -2474,7 +2425,7 @@ export function validateUserSettings(input: unknown): KviewUserSettingsV2 | null
     resourceMacros: normalizeResourceMacrosSettings(root.resourceMacros),
     dynamicLinks: normalizeDynamicLinksSettings(root.dynamicLinks),
     savedViews: normalizeSavedResourceViews(root.savedViews),
-    operatorProfiles: normalizeOperatorProfilesSettings(root.operatorProfiles),
+    operatorProfiles: normalizeOperatorProfilesSettings(root.operatorProfiles, normalizeOperatorProfileSnapshot),
     customCommands: fallbackAsV1.customCommands,
     customActions: fallbackAsV1.customActions,
     keyboard: fallbackAsV1.keyboard,

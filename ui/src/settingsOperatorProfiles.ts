@@ -1,10 +1,63 @@
-import type { KviewUserSettingsV2, OperatorProfileDefinition, OperatorProfileSnapshot } from "./settings";
+import type { KviewUserSettingsV2, OperatorProfileDefinition, OperatorProfileSnapshot, OperatorProfilesSettings } from "./settings";
 
 function cloneSettingsValue<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-export function normalizeOperatorProfileName(input: string): string {
+export function defaultOperatorProfilesSettings(): OperatorProfilesSettings {
+  return {
+    activeProfileId: "",
+    definitions: [],
+  };
+}
+
+// The settings parser owns recursive validation of the snapshot payload.
+type NormalizeSnapshot = (input: unknown) => OperatorProfileSnapshot | null;
+
+function normalizeOperatorProfileDefinition(input: unknown, fallbackId: string, normalizeSnapshot: NormalizeSnapshot): OperatorProfileDefinition | null {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const raw = input as Partial<OperatorProfileDefinition>;
+  const name = typeof raw.name === "string" ? normalizeOperatorProfileName(raw.name) : "";
+  const snapshot = normalizeSnapshot(raw.snapshot);
+  if (!name || !snapshot) return null;
+  const createdAt = typeof raw.createdAt === "number" && Number.isFinite(raw.createdAt) && raw.createdAt > 0
+    ? Math.floor(raw.createdAt)
+    : Date.now();
+  const updatedAt = typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt) && raw.updatedAt > 0
+    ? Math.floor(raw.updatedAt)
+    : createdAt;
+  return {
+    id: typeof raw.id === "string" && raw.id.trim() ? raw.id.trim().slice(0, 96) : fallbackId,
+    name,
+    description: typeof raw.description === "string" ? raw.description.trim().slice(0, 280) : "",
+    snapshot,
+    createdAt,
+    updatedAt,
+  };
+}
+
+export function normalizeOperatorProfilesSettings(input: unknown, normalizeSnapshot: NormalizeSnapshot): OperatorProfilesSettings {
+  const defaults = defaultOperatorProfilesSettings();
+  if (!input || typeof input !== "object" || Array.isArray(input)) return defaults;
+  const raw = input as Partial<OperatorProfilesSettings>;
+  const seen = new Set<string>();
+  const definitions: OperatorProfileDefinition[] = [];
+  (Array.isArray(raw.definitions) ? raw.definitions : []).forEach((definition, index) => {
+    const normalized = normalizeOperatorProfileDefinition(definition, `profile-${index + 1}`, normalizeSnapshot);
+    if (!normalized || seen.has(normalized.id)) return;
+    seen.add(normalized.id);
+    definitions.push(normalized);
+  });
+  const activeProfileId = typeof raw.activeProfileId === "string" && seen.has(raw.activeProfileId)
+    ? raw.activeProfileId
+    : "";
+  return {
+    activeProfileId,
+    definitions: definitions.slice(0, 25),
+  };
+}
+
+function normalizeOperatorProfileName(input: string): string {
   return input.trim().replace(/\s+/g, " ").slice(0, 64);
 }
 
