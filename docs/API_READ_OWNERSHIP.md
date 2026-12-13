@@ -98,6 +98,14 @@ Dashboard polling. Hidden documents pause and abort trend reads; visibility resu
 once. Leaving History unmounts/aborts its readers. Context/token/filter changes abort
 obsolete reads and reject late results; detail aggregation is local-only.
 
+## Cluster details
+
+`GET /api/cluster/details` requires one explicit `X-Kview-Context`. The manager projects startup configuration metadata and makes at most one direct `/version` probe (3 s request deadline, 16 KiB, no redirects). Plugin-backed configurations skip the probe. `checkedAt` records evaluation time, not evidence of success. No polling, inventory, or persisted result. The UI builds an incomplete template from the projected origin, context, namespace and cluster name only.
+
+## Local integrations
+
+[OpenAPI](LOCAL_API.md) inventories the application router. The optional [MCP transport](MCP.md) is a separate wrapper on `/mcp`, outside UI authentication and activity tracking, with a separate scoped credential. The loopback wrapper also handles `/api/mcp/access` outside the chi inventory: UI bearer only, same origin when present, no query tokens. GET reads process grant metadata and configured context names; POST issues a key once and DELETE revokes by grant ID. No Kubernetes requests, profile storage or activity tracking. Its workload projection reads only resident Pod, Deployment and Job cells. It does not hydrate stores, start watchers or issue Kubernetes requests.
+
 ## Principles
 
 1. **Dataplane snapshots** are the default substrate for the main list surfaces the UI uses as anchors.

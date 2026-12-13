@@ -125,6 +125,16 @@ OFFLINE_NODE=$(TEST_CONTAINER) --network none
 TEST_CONTAINER=docker run --rm --pull=never --cpus=$(DOCKER_CPUS) --memory=$(DOCKER_MEMORY) \
 	-u $(shell id -u):$(shell id -g) -e HOME=/tmp -v "$(CURDIR):/workspace" -w /workspace
 
+.PHONY: demo-mcp
+demo-mcp:
+	$(TEST_CONTAINER) --network none -e GOPROXY=off -e GOMAXPROCS=$(GOMAXPROCS) \
+		-e GOCACHE=/workspace/.cache/go-build -e GOMODCACHE=/workspace/.cache/go-mod \
+		$(DOCKER_IMAGE) go test -p 2 -count=1 -v -run '^TestMCPDemo$$' ./internal/server
+
+.PHONY: test-api-contract
+test-api-contract: docker-image
+	$(TEST_CONTAINER) -e GOMAXPROCS=$(GOMAXPROCS) -e GOCACHE=/workspace/.cache/go-build -e GOMODCACHE=/workspace/.cache/go-mod $(DOCKER_IMAGE) go test -p 2 -count=1 -run '^Test(OpenAPI|MCP|ClusterDetails)' ./internal/server ./internal/dataplane
+
 .PHONY: test-node
 test-node: docker-image
 	$(OFFLINE_NODE) $(DOCKER_IMAGE) node scripts/test-node.mjs

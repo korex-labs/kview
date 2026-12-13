@@ -378,6 +378,8 @@ Built with React, Vite, TypeScript, and MUI. Uses shared resource list and drawe
 
 ## Documentation
 
+- **Local integrations:** [OpenAPI pilot](docs/LOCAL_API.md) and [opt-in read-only Signals MCP](docs/MCP.md).
+
 - **Operators:** Use the [operator guide](docs/user/index.md) for navigation, resource inspection and safe actions. These pages are also available in the app’s Help. See the [changelog](CHANGELOG.md) for release history.
 - **Contributors:** Read [Contributing](CONTRIBUTING.md) for prerequisites, workflow and review gates. Follow the [Help authoring contract](docs/user/CONTRACT.md) when changing operator documentation. AI agents start with [AGENTS.md](AGENTS.md).
 - **Architecture:** Start with the [system overview](docs/ARCHITECTURE.md). For read paths, see the [dataplane](docs/DATAPLANE.md) and the separate [route ownership map](docs/API_READ_OWNERSHIP.md). For interface changes, see the [UI guide](docs/UI_UX_GUIDE.md), [view descriptors](docs/VIEW_DESCRIPTOR_CONTRACT.md) and [keyboard and focus rules](docs/KEYBOARD_FOCUS.md).

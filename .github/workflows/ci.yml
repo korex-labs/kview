@@ -44,6 +44,9 @@ jobs:
             make check
           fi
 
+      - name: Check local API contracts in Docker
+        run: make test-api-contract DOCKER_BUILD=0
+
       - name: Run offline Node fixtures in Docker
         run: make test-node DOCKER_BUILD=0
 
