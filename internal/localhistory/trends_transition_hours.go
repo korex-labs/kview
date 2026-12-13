@@ -19,6 +19,7 @@ type TransitionHourEvidence struct {
 	// Earlier appends in this hour lacked retained evidence (old writer or cap).
 	Incomplete          bool                    `json:"incomplete,omitempty"`
 	At                  time.Time               `json:"at"`
+	PublicationAt       time.Time               `json:"publicationAt,omitzero"`
 	Epoch               string                  `json:"epoch"`
 	Reasons             map[string]uint64       `json:"reasons"`
 	Groups              []TransitionReasonGroup `json:"groups"`
@@ -40,7 +41,7 @@ type TransitionReasonGroup struct {
 }
 
 func newTransitionHour(at time.Time, epoch string) *TransitionHourEvidence {
-	return &TransitionHourEvidence{At: at.UTC().Truncate(time.Hour), Epoch: epoch, Reasons: map[string]uint64{}, Groups: []TransitionReasonGroup{}}
+	return &TransitionHourEvidence{At: at.UTC().Truncate(time.Hour), PublicationAt: at.UTC(), Epoch: epoch, Reasons: map[string]uint64{}, Groups: []TransitionReasonGroup{}}
 }
 func (h *TransitionHourEvidence) addGroup(in TransitionReasonGroup) {
 	ns, rule, node, reasons := in.Namespace, in.Rule, in.Node, in.Reasons
@@ -101,6 +102,10 @@ func mergeTransitionHours(prior, next *TransitionHourEvidence) *TransitionHourEv
 	if prior == nil || prior.Epoch != next.Epoch || !prior.At.Equal(next.At) {
 		prior = newTransitionHour(next.At, next.Epoch)
 	}
+	// Every append contributes, including publications with no rejections.
+	if next.PublicationAt.After(prior.PublicationAt) {
+		prior.PublicationAt = next.PublicationAt
+	}
 	prior.Incomplete = prior.Incomplete || next.Incomplete
 	for reason, n := range next.Reasons {
 		prior.Reasons[reason] += n
@@ -154,6 +159,20 @@ func fitTransitionHour(prior *TransitionHourEvidence, budget int) *TransitionHou
 func transitionSelection(q TrendQuery, ns, rule, node string) bool {
 	return (len(q.Namespaces) == 0 || slices.Contains(q.Namespaces, ns)) && (len(q.Rules) == 0 || slices.Contains(q.Rules, rule)) && (len(q.Nodes) == 0 || slices.Contains(q.Nodes, node))
 }
+
+// Reasons and queue counters cannot be split by sample or selector. Legacy
+// summaries without a publication bound are safe only after the hour closes.
+func (h *TransitionHourEvidence) visibleAt(at time.Time, epoch string, asOf time.Time) bool {
+	if !h.At.Equal(at) || h.Epoch != epoch || !at.Before(asOf) {
+		return false
+	}
+	end := at.Add(time.Hour)
+	if h.PublicationAt.IsZero() {
+		return !asOf.Before(end)
+	}
+	return !h.PublicationAt.Before(at) && h.PublicationAt.Before(end) && !h.PublicationAt.After(asOf)
+}
+
 func filterTransitionHour(h *TransitionHourEvidence, q TrendQuery) {
 	groups := h.Groups[:0]
 	for _, g := range h.Groups {

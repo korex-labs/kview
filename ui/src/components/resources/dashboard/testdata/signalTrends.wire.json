@@ -243,7 +243,7 @@
         "sourceAgeSeconds": 3000,
         "coverageGaps": 0,
         "capLosses": 0,
-        "retainedBytes": 5267,
+        "retainedBytes": 5306,
         "databaseBytes": 57344,
         "retainedHours": 1,
         "reasons": {}
@@ -339,7 +339,7 @@
         "sourceAgeSeconds": 4200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 8488,
+        "retainedBytes": 8527,
         "databaseBytes": 61440,
         "retainedHours": 1,
         "reasons": {
@@ -591,7 +591,7 @@
         "sourceAgeSeconds": 4200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 8488,
+        "retainedBytes": 8527,
         "databaseBytes": 61440,
         "retainedHours": 1,
         "reasons": {}
@@ -687,7 +687,7 @@
         "sourceAgeSeconds": null,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 6227,
+        "retainedBytes": 6266,
         "databaseBytes": 61440,
         "retainedHours": 1,
         "reasons": {}
@@ -1116,7 +1116,7 @@
         "sourceAgeSeconds": 4200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 13611,
+        "retainedBytes": 13650,
         "databaseBytes": 73728,
         "retainedHours": 1,
         "reasons": {}
@@ -1482,7 +1482,7 @@
         "sourceAgeSeconds": 4200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 9324,
+        "retainedBytes": 9363,
         "databaseBytes": 61440,
         "retainedHours": 1,
         "reasons": {}
@@ -4104,7 +4104,7 @@
         "sourceAgeSeconds": 600,
         "coverageGaps": 48,
         "capLosses": 0,
-        "retainedBytes": 13941,
+        "retainedBytes": 14019,
         "databaseBytes": 69632,
         "retainedHours": 2,
         "reasons": {}
@@ -4533,7 +4533,7 @@
         "sourceAgeSeconds": 4800,
         "coverageGaps": 4,
         "capLosses": 0,
-        "retainedBytes": 6295,
+        "retainedBytes": 6334,
         "databaseBytes": 40960,
         "retainedHours": 1,
         "reasons": {}
@@ -4827,7 +4827,7 @@
         "sourceAgeSeconds": 8400,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 6295,
+        "retainedBytes": 6334,
         "databaseBytes": 40960,
         "retainedHours": 1,
         "reasons": {}
@@ -5188,7 +5188,7 @@
         "sourceAgeSeconds": 1200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 10774,
+        "retainedBytes": 10852,
         "databaseBytes": 65536,
         "retainedHours": 2,
         "reasons": {}
@@ -5530,7 +5530,7 @@
         "sourceAgeSeconds": 4800,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 13438,
+        "retainedBytes": 13516,
         "databaseBytes": 65536,
         "retainedHours": 2,
         "reasons": {}
@@ -5819,7 +5819,7 @@
         "sourceAgeSeconds": 4800,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 11094,
+        "retainedBytes": 11172,
         "databaseBytes": 65536,
         "retainedHours": 2,
         "reasons": {}
@@ -6047,7 +6047,7 @@
         "sourceAgeSeconds": 4800,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 5031,
+        "retainedBytes": 5070,
         "databaseBytes": 40960,
         "retainedHours": 1,
         "reasons": {}
@@ -6143,8 +6143,8 @@
         "sourceAgeSeconds": null,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 7328,
-        "databaseBytes": 57344,
+        "retainedBytes": 7406,
+        "databaseBytes": 61440,
         "retainedHours": 2,
         "reasons": {}
       }
@@ -6504,7 +6504,7 @@
         "sourceAgeSeconds": 1200,
         "coverageGaps": 3,
         "capLosses": 0,
-        "retainedBytes": 10660,
+        "retainedBytes": 10738,
         "databaseBytes": 65536,
         "retainedHours": 2,
         "reasons": {}
@@ -6673,7 +6673,7 @@
         "sourceAgeSeconds": 3000,
         "coverageGaps": 1,
         "capLosses": 0,
-        "retainedBytes": 6295,
+        "retainedBytes": 6334,
         "databaseBytes": 40960,
         "retainedHours": 1,
         "reasons": {}

@@ -12,6 +12,94 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
+func TestTransitionHoursAsOf(t *testing.T) {
+	s, path := trendStore(t, 30)
+	first := epoch.Add(5 * time.Minute)
+	middle := epoch.Add(15 * time.Minute)
+	last := epoch.Add(25 * time.Minute)
+	query := func(asOf time.Time, resolution int) TrendResponse {
+		t.Helper()
+		out, err := s.QueryTrends(TrendQuery{Context: "synthetic-a", From: epoch, To: epoch.Add(time.Hour), AsOf: asOf, ResolutionMinutes: resolution, TransitionDetails: resolution == 60})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	appendAt := func(at time.Time, severity string, coalesced uint64) {
+		t.Helper()
+		b := trendFixture(at, TrendSignal{ID: "a", Severity: severity, Node: TrendNodeKey("worker", "uid")})
+		b.FullProjection = true
+		b.Domains[0].SourceStatus = "available"
+		b.Diagnostics.Coalesced = coalesced
+		if err := s.AppendTrends(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appendAt(first, "low", 0)
+	if h := query(middle, 60).TransitionHours; len(h) != 1 || h[0].Incomplete || h[0].Coalesced != 0 {
+		t.Fatalf("expected observed zero, got %+v", h)
+	}
+	// No rejection timestamps identify this later publication. Its queue
+	// counters must not leak even when the point itself is filtered out.
+	appendAt(last, "high", 9)
+	check := func() {
+		t.Helper()
+		out := query(middle, 60)
+		if point := out.Severity[0].Points[0]; point.Counts != nil || point.DirectionalDelta != nil || len(out.TransitionHours) != 0 {
+			t.Fatalf("future hourly data: %+v %+v", point, out.TransitionHours)
+		}
+		discovery := DirectionalDelta{FirstSeen: SeverityDelta{Low: 1}}
+		shift := DirectionalDelta{Removed: SeverityDelta{Low: 1}, Added: SeverityDelta{High: 1}, Reclassified: 1}
+		fine := query(middle, 15).Severity[0].Points
+		if d := fine[0].DirectionalDelta; d == nil || *d != discovery || fine[1].DirectionalDelta != nil {
+			t.Fatalf("intermediate quarters: %+v", fine)
+		}
+		if d := query(last, 15).Severity[0].Points[1].DirectionalDelta; d == nil || *d != shift {
+			t.Fatalf("second quarter: %+v", d)
+		}
+		out = query(last, 60)
+		shift.FirstSeen = discovery.FirstSeen
+		if d := out.Severity[0].Points[0].DirectionalDelta; d == nil || *d != shift || len(out.TransitionHours) != 1 || out.TransitionHours[0].Coalesced != 9 {
+			t.Fatalf("hour at last publication: %+v %+v", d, out.TransitionHours)
+		}
+	}
+	check()
+	reopen := func() {
+		t.Helper()
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		store, err := OpenReal(path, 30)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s = store
+		t.Cleanup(func() { _ = store.Close() })
+	}
+	reopen()
+	check()
+	// Remove only the new member, preserving both byte subtotals.
+	if err := s.db.Update(func(tx *bolt.Tx) error {
+		hours := tx.Bucket(trendBucket).Bucket(signalContextKey("synthetic-a")).Bucket([]byte("hours"))
+		key := stamp(epoch.Unix())
+		raw := hours.Get(key)
+		field := []byte(fmt.Sprintf(`"publicationAt":"%s",`, last.UTC().Format(time.RFC3339Nano)))
+		if bytes.Count(raw, field) != 1 {
+			return fmt.Errorf("expected one publication bound")
+		}
+		return hours.Put(key, bytes.Replace(raw, field, bytes.Repeat([]byte(" "), len(field)), 1))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reopen()
+	if h := query(last, 60).TransitionHours; len(h) != 0 {
+		t.Fatalf("unbounded legacy evidence in open hour: %+v", h)
+	}
+	if h := query(epoch.Add(time.Hour), 60).TransitionHours; len(h) != 1 || h[0].Coalesced != 9 {
+		t.Fatalf("lost closed legacy hour: %+v", h)
+	}
+}
+
 func TestTransitionHoursDurableRejectedRoundTrip(t *testing.T) {
 	for _, sameHour := range []bool{false, true} {
 		t.Run(fmt.Sprint(sameHour), func(t *testing.T) {
@@ -41,6 +129,14 @@ func TestTransitionHoursDurableRejectedRoundTrip(t *testing.T) {
 				}
 			}
 			q := TrendQuery{TransitionDetails: true, Context: base.Context, From: epoch, To: epoch.Add(3 * time.Hour), AsOf: epoch.Add(3 * time.Hour), NodesMode: "custom", Nodes: []string{node}, RulesMode: "custom", Rules: []string{base.Domains[0].Rule}, NamespacesMode: "custom", Namespaces: []string{"apps"}}
+			if sameHour {
+				partial := q
+				partial.AsOf = epoch.Add(90 * time.Second)
+				out, err := s.QueryTrends(partial)
+				if err != nil || len(out.TransitionHours) != 0 {
+					t.Fatalf("cannot split compacted rejections: %+v, %v", out.TransitionHours, err)
+				}
+			}
 			before, err := s.QueryTrends(q)
 			if err != nil {
 				t.Fatal(err)

@@ -353,8 +353,11 @@ func (p *trendPass) readHour(raw []byte, epoch string) error {
 		if err := json.Unmarshal(evidence, &e); err != nil {
 			return err
 		}
-		filterTransitionHour(&e, p.q)
-		p.out.TransitionHours = append(p.out.TransitionHours, e)
+		if e.visibleAt(hour.At, epoch, p.out.AsOf) {
+			e.PublicationAt = time.Time{} // Store-only bound, not part of the public evidence DTO.
+			filterTransitionHour(&e, p.q)
+			p.out.TransitionHours = append(p.out.TransitionHours, e)
+		}
 	}
 	for _, g := range hour.Groups {
 		n := g.ConfirmedChanges
