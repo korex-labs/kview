@@ -1911,13 +1911,6 @@ func TestResourceMapExplicitFamilyScanTruncationUsesWorstStatus(t *testing.T) {
 
 func TestResourceMapIsCacheOnlyByConstruction(t *testing.T) {
 	fset := token.NewFileSet()
-	file := parseResourceMapFile(t, fset, "resource_map.go")
-	for _, imp := range file.Imports {
-		path := strings.Trim(imp.Path.Value, `"`)
-		if strings.Contains(path, "client-go") || strings.Contains(path, "/internal/kube/cluster") {
-			t.Errorf("resource_map.go imports Kubernetes client package %q", path)
-		}
-	}
 	forbiddenCalls := map[string]bool{
 		"GetClientsForContext": true, "Load": true, "Search": true, "SearchName": true, "ListSnapshots": true, "Run": true,
 		"NamespacesSnapshot": true, "NodesSnapshot": true, "PersistentVolumesSnapshot": true, "ClusterRolesSnapshot": true,
@@ -1929,35 +1922,44 @@ func TestResourceMapIsCacheOnlyByConstruction(t *testing.T) {
 		"ResourceQuotasSnapshot": true, "LimitRangesSnapshot": true, "CustomResourcesSnapshot": true,
 	}
 	foundClusterMethod := false
-	ast.Inspect(file, func(node ast.Node) bool {
-		switch n := node.(type) {
-		case *ast.CallExpr:
-			if selector, ok := n.Fun.(*ast.SelectorExpr); ok && forbiddenCalls[selector.Sel.Name] {
-				t.Errorf("forbidden cache-miss/live-read entrypoint %s called", selector.Sel.Name)
-			}
-		case *ast.FuncDecl:
-			if n.Name.Name != "ResourceMap" {
-				break
-			}
-			receiver := methodReceiverType(n)
-			switch receiver {
-			case "clusterPlane":
-				foundClusterMethod = true
-				if n.Type.Params == nil || len(n.Type.Params.List) != 1 {
-					t.Errorf("clusterPlane.ResourceMap must accept only ResourceMapRequest")
-				} else if ident, ok := n.Type.Params.List[0].Type.(*ast.Ident); !ok || ident.Name != "ResourceMapRequest" {
-					t.Errorf("clusterPlane.ResourceMap accepts forbidden dependency instead of only ResourceMapRequest")
-				}
-			case "manager":
-				if n.Type.Params == nil || len(n.Type.Params.List) != 2 {
-					t.Errorf("manager.ResourceMap must accept only context name and ResourceMapRequest")
-				}
-			default:
-				t.Errorf("unexpected ResourceMap receiver %q", receiver)
+	for _, filename := range []string{"resource_map.go", "resource_map_scan.go", "resource_map_families.go"} {
+		file := parseResourceMapFile(t, fset, filename)
+		for _, imp := range file.Imports {
+			path := strings.Trim(imp.Path.Value, `"`)
+			if strings.Contains(path, "client-go") || strings.Contains(path, "/internal/kube/cluster") {
+				t.Errorf("%s imports Kubernetes client package %q", filename, path)
 			}
 		}
-		return true
-	})
+		ast.Inspect(file, func(node ast.Node) bool {
+			switch n := node.(type) {
+			case *ast.CallExpr:
+				if selector, ok := n.Fun.(*ast.SelectorExpr); ok && forbiddenCalls[selector.Sel.Name] {
+					t.Errorf("forbidden cache-miss/live-read entrypoint %s called", selector.Sel.Name)
+				}
+			case *ast.FuncDecl:
+				if n.Name.Name != "ResourceMap" {
+					break
+				}
+				receiver := methodReceiverType(n)
+				switch receiver {
+				case "clusterPlane":
+					foundClusterMethod = true
+					if n.Type.Params == nil || len(n.Type.Params.List) != 1 {
+						t.Errorf("clusterPlane.ResourceMap must accept only ResourceMapRequest")
+					} else if ident, ok := n.Type.Params.List[0].Type.(*ast.Ident); !ok || ident.Name != "ResourceMapRequest" {
+						t.Errorf("clusterPlane.ResourceMap accepts forbidden dependency instead of only ResourceMapRequest")
+					}
+				case "manager":
+					if n.Type.Params == nil || len(n.Type.Params.List) != 2 {
+						t.Errorf("manager.ResourceMap must accept only context name and ResourceMapRequest")
+					}
+				default:
+					t.Errorf("unexpected ResourceMap receiver %q", receiver)
+				}
+			}
+			return true
+		})
+	}
 	if !foundClusterMethod {
 		t.Fatal("clusterPlane.ResourceMap method not found")
 	}
