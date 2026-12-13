@@ -91,6 +91,7 @@ func TestAggregateClusterDashboard_FromCachedPodsOnly(t *testing.T) {
 	now := time.Now().UTC()
 	meta := SnapshotMetadata{ObservedAt: now}
 	ns := "app"
+	setClusterSnapshot(&plane.nsStore, NamespaceSnapshot{Meta: plane.snapshotMetaHot(time.Now().UTC()), Items: []dto.NamespaceListItemDTO{{Name: ns}}})
 	setNamespacedSnapshot(&plane.podsStore, ns, PodsSnapshot{
 		Meta: meta,
 		Items: []dto.PodListItemDTO{
@@ -203,6 +204,7 @@ func TestAggregateClusterDashboard_PodRestartsAreSignals(t *testing.T) {
 	plane := planeAny.(*clusterPlane)
 
 	ns := "app"
+	setClusterSnapshot(&plane.nsStore, NamespaceSnapshot{Meta: plane.snapshotMetaHot(time.Now().UTC()), Items: []dto.NamespaceListItemDTO{{Name: ns}}})
 	setNamespacedSnapshot(&plane.podsStore, ns, PodsSnapshot{
 		Meta: SnapshotMetadata{ObservedAt: time.Now().UTC()},
 		Items: []dto.PodListItemDTO{
@@ -296,6 +298,7 @@ func TestAggregateClusterDashboard_PodAndDeploymentFailureSignals(t *testing.T) 
 	plane := planeAny.(*clusterPlane)
 	ns := "app"
 	meta := SnapshotMetadata{ObservedAt: time.Now().UTC()}
+	setClusterSnapshot(&plane.nsStore, NamespaceSnapshot{Meta: plane.snapshotMetaHot(time.Now().UTC()), Items: []dto.NamespaceListItemDTO{{Name: ns}}})
 	setNamespacedSnapshot(&plane.podsStore, ns, PodsSnapshot{Meta: meta, Items: []dto.PodListItemDTO{
 		{Name: "pull", Namespace: ns, Phase: "Pending", ContainerWaitingReasons: []string{"ImagePullBackOff"}},
 		{Name: "crash", Namespace: ns, Phase: "Running", Restarts: 6, ContainerWaitingReasons: []string{"CrashLoopBackOff"}},
