@@ -2,7 +2,7 @@ import { createPortal } from "react-dom";
 import { DashboardLoadingStatus, DashboardToolbar } from "./DashboardToolbar";
 import DenseSelectField from "../../shared/DenseSelectField";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Autocomplete, Box, Button, Checkbox, Chip, MenuItem, Paper, TextField, Typography } from "@mui/material";
+import { Alert, Autocomplete, Box, Button, Checkbox, Chip, MenuItem, TextField, Typography } from "@mui/material";
 import { emptyHistoryCatalog, historyOptions, mergeHistoryCatalog, mergeHistoryOptions, parseHistoryCatalog, signalTypeLabel, type HistoryCatalog } from "./historyOptions";
 import type { ApiDataplaneSignalCatalogResponse } from "../../../types/api";
 import { apiGetWithContext } from "../../../api";
@@ -12,6 +12,7 @@ import { useHistoryRetention } from "./useHistoryRetention";
 import InfoHint from "../../shared/InfoHint";
 import { historyError, historyStorage } from "./historyPresentation";
 import { useDashboardCaptureCopy } from "./dashboardCaptureCopy";
+import HistoryChartCard from "./HistoryChartCard";
 import SignalTrendsChart from "./SignalTrendsChart";
 import { taggedNodeKeys, namespaceSelection, parseSignalTrends, sampleLabel, trendLines, trendURL, trendWindow, trendDetail, type NamespaceInventory, type SignalTrends, type TrendMode, type TrendQuery, type TrendSeries } from "./signalTrends";
 
@@ -130,15 +131,7 @@ function SignalHistoryScope({ active, retention, reload, onNavigate, token, cont
       inputValue={search[searchKey] ?? ""} onInputChange={(_, value, reason) => { if (reason === "input" || reason === "clear") setSearch(old => ({ ...old, [searchKey]: value })); }} multiple disableCloseOnSelect size="small" options={choices} value={choices.filter(s => values.includes(s.key))} getOptionLabel={s => s.label} isOptionEqualToValue={(a, b) => a.key === b.key} getOptionDisabled={s => values.length >= 20 && !values.includes(s.key)} onChange={(_, value) => setValues(value.map(s => s.key))} sx={{ minWidth: 0, maxWidth: "100%", width: isTag ? 150 : 200, flex: "0 0 auto" }} renderInput={params => <TextField {...params} label={isTag ? (group === "nodes" ? "Node tags" : "Namespace tags") : `Select ${group === "rules" ? "signal types" : group}`} />} renderOption={(props, option, { selected }) => <li {...props} aria-label={option.label} key={option.key} title={option.label}><Checkbox checked={selected} tabIndex={-1} disableRipple slotProps={{ input: { "aria-label": option.label } }} sx={{ pointerEvents: "none" }} />{option.label}</li>} />}
   </Box>;
   };
-  const groupControls = {
-    severity: typeControl("severity"),
-    rules: controls("rules", rulesMode, mode => editContext({ rulesMode: normalizeHistoryContextPreferences({ rulesMode: mode }).rulesMode }), rules, rules => editContext({ rules }), mergeHistoryOptions(options.rules, inventory.rules)),
-    nodes: controls("nodes", nodesMode, mode => editContext({ nodesMode: normalizeHistoryContextPreferences({ nodesMode: mode }).nodesMode }), nodes, nodes => editContext({ nodes }), nodeOptions),
-    namespaces: controls("namespaces", namespacesMode, namespaceMode => editContext({ namespaceMode }), namespaces, namespaces => editContext({ namespaces }), namespaceOptions),
-  };
-  return <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-    {retention === "disabled" ? <Alert severity="info">Signal history is off for this context. Turn on Record signal history in Settings → Dataplane → History to see graphs.</Alert> : <>
-    <DashboardToolbar tab="History" headerRef={setToolbar}>
+  const timeControls = <>
       <DenseSelectField label="Period" value={days} onChange={e => {
         const nextDays = Number(e.target.value);
         setCappedHours(undefined);
@@ -151,6 +144,18 @@ function SignalHistoryScope({ active, retention, reload, onNavigate, token, cont
       }}>
         {historyPeriod(days).hours.map(h => <MenuItem key={h} value={h}>{h < 1 ? `${h * 60} minutes` : h === 1 ? "Hourly" : h === 24 ? "Daily" : h < 24 ? `${h} hours` : `${h / 24} days`}</MenuItem>)}
       </DenseSelectField>
+  </>;
+  const groupControls = {
+    timeControls,
+    severity: typeControl("severity"),
+    rules: controls("rules", rulesMode, mode => editContext({ rulesMode: normalizeHistoryContextPreferences({ rulesMode: mode }).rulesMode }), rules, rules => editContext({ rules }), mergeHistoryOptions(options.rules, inventory.rules)),
+    nodes: controls("nodes", nodesMode, mode => editContext({ nodesMode: normalizeHistoryContextPreferences({ nodesMode: mode }).nodesMode }), nodes, nodes => editContext({ nodes }), nodeOptions),
+    namespaces: controls("namespaces", namespacesMode, namespaceMode => editContext({ namespaceMode }), namespaces, namespaces => editContext({ namespaces }), namespaceOptions),
+  };
+  return <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+    {retention === "disabled" ? <Alert severity="info">Signal history is off for this context. Turn on Record signal history in Settings → Dataplane → History to see graphs.</Alert> : <>
+    <DashboardToolbar tab="History" headerRef={setToolbar}>
+      {timeControls}
       <InfoHint title="Signal counts are last observed values, not live readings. Partial values are subtotals; gaps mean no data, not zero. The 15- and 30-minute views use retained quarters only; hourly values never fill missing quarters. Stacked Delta shows additions above zero and removals below. Lighter segments show first-seen discoveries. Outlined bars count older undirected changes and group reclassifications, not additions. Top 10 ranks the chosen measure. Bars show when they were observed, not when they began." />
       {token && context && retention === "pending" && <DashboardLoadingStatus tab="History">Checking history settings…</DashboardLoadingStatus>}
     </DashboardToolbar>
@@ -166,7 +171,7 @@ function SignalHistoryScope({ active, retention, reload, onNavigate, token, cont
     </>}
   </Box>;
 }
-function TrendRequest({ warm, toolbar, scoped, onNavigate, ruleLabels, query, token, samplesPerBucket, controls, blocked, onEvidence, onCatalogTruncated }: { warm: React.RefObject<TrendSnapshot | null>; toolbar: HTMLElement | null; onNavigate?: HistoryNavigate; ruleLabels: ReadonlyMap<string, string>; query: TrendQuery; token: string; samplesPerBucket: number; scoped: HistoryContextPreferences; controls: Record<Group | "severity", React.ReactNode>; blocked: boolean; onEvidence: (data: SignalTrends) => void; onCatalogTruncated: (value: boolean) => void }) {
+function TrendRequest({ warm, toolbar, scoped, onNavigate, ruleLabels, query, token, samplesPerBucket, controls, blocked, onEvidence, onCatalogTruncated }: { warm: React.RefObject<TrendSnapshot | null>; toolbar: HTMLElement | null; onNavigate?: HistoryNavigate; ruleLabels: ReadonlyMap<string, string>; query: TrendQuery; token: string; samplesPerBucket: number; scoped: HistoryContextPreferences; controls: Record<Group | "severity" | "timeControls", React.ReactNode>; blocked: boolean; onEvidence: (data: SignalTrends) => void; onCatalogTruncated: (value: boolean) => void }) {
   // One atomic endpoint snapshot, with structural sharing for unchanged plots.
   const identity = JSON.stringify(query);
   const [snapshot, setSnapshot] = useState<TrendSnapshot | null>(() => !blocked && warm.current && JSON.stringify(warm.current.query) === identity ? warm.current : null);
@@ -230,11 +235,7 @@ function TrendRequest({ warm, toolbar, scoped, onNavigate, ruleLabels, query, to
     return () => { current = false; clearTimeout(timer); controller?.abort(); };
   }, [identity, token, retry, blocked, onEvidence, onCatalogTruncated, warm]);
   const warning = error && <Alert severity="warning" action={<Button onClick={() => setRetry(v => v + 1)}>Retry signals</Button>}>{error}</Alert>;
-  const card = (title: string, actions: React.ReactNode, graph: React.ReactNode, group?: Group) => <Paper variant="outlined" sx={{ p: 1.25, minWidth: 0 }}>
-    <Box component="header" aria-label={`${title} chart header`} sx={{ display: "flex", flexWrap: "wrap", gap: 1, alignItems: "center", minHeight: 40, boxSizing: "content-box", pt: 1, pb: 0.75 }}>
-      <Typography variant="subtitle2" sx={{ flexShrink: 0 }}>{title}</Typography>
-      {actions}
-    </Box>
+  const card = (title: string, actions: React.ReactNode, graph: React.ReactNode, group?: Group) => <HistoryChartCard title={title} actions={actions} timeControls={controls.timeControls}>
     <Box sx={{ position: "relative" }}>
       {blocked && group && (!snapshot || query[group].length > 20 ||
         snapshot.query[`${group}Mode`] !== query[`${group}Mode`] ||
@@ -244,7 +245,7 @@ function TrendRequest({ warm, toolbar, scoped, onNavigate, ruleLabels, query, to
       {group && affected.includes(group) && loading && <Typography role="status" aria-label={`${title} loading`} variant="caption" sx={{ position: "absolute", top: 0, right: 0, bgcolor: "background.paper" }}>Loading {title.toLowerCase()}…</Typography>}
     </Box>
     {group && affected.includes(group) && warning}
-  </Paper>;
+  </HistoryChartCard>;
   // Rankings can omit every series. The unfiltered severity timeline still
   // describes observation and transition coverage for the accepted period.
   const changesEmptyText = useMemo(() => {

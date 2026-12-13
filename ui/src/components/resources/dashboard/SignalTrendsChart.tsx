@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useState } from "react";
+import { HistoryPlotHeight } from "./HistoryChartCard";
 import { Box, Menu, MenuItem, Typography, useTheme } from "@mui/material";
 import { LineChart, type LineChartProps } from "@mui/x-charts/LineChart";
 import { ChartsReferenceLine } from "@mui/x-charts/ChartsReferenceLine";
@@ -132,6 +133,7 @@ export type TrendChartKind = "line" | "stacked-area" | "stacked-bar";
 export default function SignalTrendsChart({ group, onNavigate, title, lines, from, to, hours, preserveZero = false, kind = "line", emptyText }: { onNavigate?: HistoryNavigate; group?: HistoryGroup; emptyText?: string; title: string; lines: ChartLine[]; from: string; to: string; hours: number; preserveZero?: boolean; kind?: TrendChartKind }) {
   const theme = useTheme();
   const chartId = useId();
+  const height = React.useContext(HistoryPlotHeight);
   const menuId = useId();
   const [menu, setMenu] = useState<{ key: string; anchor: HTMLElement } | null>(null);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
@@ -141,7 +143,9 @@ export default function SignalTrendsChart({ group, onNavigate, title, lines, fro
   const visible = useMemo(() => lines.filter(line => line.points.length > 0 && !hidden.includes(line)), [lines, hidden]);
   const [previousSlots, setSlots] = useState(() => new Map<string, number>());
   const slots = trendColorSlots(visible.filter(line => !line.color).map(line => line.key), previousSlots);
-  if (slots !== previousSlots) setSlots(slots);
+  // A period change temporarily clears the snapshot. Keep the last palette
+  // until the new ranking arrives, even if its first series disappears.
+  if (slots.size && slots !== previousSlots) setSlots(slots);
   const plotted = useMemo(() => {
     const colors = trendPalette[theme.palette.mode];
     return visible.map(line => ({ ...line, color: line.color || colors[slots.get(line.key)! % colors.length], points: chartBuckets(line.points, hours, line.metric) }));
@@ -190,7 +194,7 @@ export default function SignalTrendsChart({ group, onNavigate, title, lines, fro
   const hasMagnitude = barSeries.some(bar => bar.magnitude);
   const hasObservations = (kind === "stacked-bar" ? barSeries : series).some(line => line.data.some(value => value !== null));
   const common: Pick<LineChartProps, "height" | "title" | "desc" | "yAxis" | "margin" | "grid" | "skipAnimation" | "hideLegend" | "sx"> = {
-    height: 240,
+    height,
     title: `${title} chart; UTC; unknown intervals are gaps`,
     desc: kind === "stacked-bar" ? "Additions stack above zero and removals below. Lighter segments show first-seen discoveries. Outlined bars count undirected changes and reclassifications, not additions. Intervals show when signals were observed, not when they began. Missing evidence is not zero; bars may be known subtotals. Use arrow keys to explore intervals."
       : "Use arrow keys to explore observations. Diamonds indicate incomplete coverage; isolated observations are dots. Short muted marks indicate last-known values. Unknown intervals are gaps; incomplete stacks are known subtotals, not complete totals.",
@@ -202,7 +206,7 @@ export default function SignalTrendsChart({ group, onNavigate, title, lines, fro
   const timeAxis = { id: "time", data: timestamps, valueFormatter: (value: Date) => `${utcTime(value)} UTC`, tickLabelStyle: { fontSize: 10 } };
   const tooltip = { trigger: "axis" as const, sx: { maxWidth: "min(90vw, 680px)", "& td": { whiteSpace: "normal", overflowWrap: "anywhere" } } };
   return <Box sx={{ position: "relative", minWidth: 0, width: "100%" }}>
-    {kind === "stacked-bar" && !hasObservations && emptyText ? <Box sx={{ height: 240, px: 2, display: "grid", placeItems: "center", textAlign: "center" }}>
+    {kind === "stacked-bar" && !hasObservations && emptyText ? <Box sx={{ height, px: 2, display: "grid", placeItems: "center", textAlign: "center" }}>
       <Typography variant="body2" color="text.secondary">{emptyText}</Typography>
     </Box> : kind === "stacked-bar" ? <BarChart {...common} series={barSeries} onHighlightChange={item => {
       const bar = item && barsById.get(item.seriesId);

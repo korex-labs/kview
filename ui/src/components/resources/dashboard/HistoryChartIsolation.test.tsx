@@ -46,6 +46,54 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+it.each(titles)("expands only %s and restores the same plot, legend and focus without fetching", async title => {
+  render(<DashboardHistoryTab {...props} />); await flush();
+  const count = fetchMock.mock.calls.length;
+  const stable = retain(titles.filter(other => other !== title));
+  const plot = chart(title);
+  const legend = screen.getByLabelText(`${title} legend`);
+  const open = screen.getByRole("button", { name: `Expand ${title} chart` });
+  fireEvent.click(open); await flush();
+  const dialog = screen.getByRole("dialog", { name: title });
+  expect(dialog.contains(plot)).toBe(true);
+  expect(dialog.contains(legend)).toBe(true);
+  expect(within(dialog).getByRole("button", { name: `Restore ${title} chart` })).toBe(document.activeElement);
+  stable();
+  expect(fetchMock.mock.calls).toHaveLength(count);
+  fireEvent.keyDown(legend, { key: "Escape" }); await flush();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(open);
+  expect(chart(title)).toBe(plot);
+  expect(screen.getByLabelText(`${title} legend`)).toBe(legend);
+  stable();
+  expect(fetchMock.mock.calls).toHaveLength(count);
+});
+it("shares period changes with the expanded chart and keeps the surviving series color", async () => {
+  defer = true;
+  render(<DashboardHistoryTab {...props} />); await flush();
+  const rows = pending[0].data.namespaces;
+  rows.unshift({ ...rows[0], key: "earlier", label: "earlier" });
+  await finish(0);
+  const color = () => getComputedStyle(screen.getByLabelText("Namespaces legend")
+    .querySelector('[data-legend-series="synthetic-apps"] [aria-hidden="true"]')!).borderTopColor;
+  const original = color();
+  expect(original).toBeTruthy();
+  const open = screen.getByRole("button", { name: "Expand Namespaces chart" });
+  fireEvent.click(open);
+  const dialog = within(screen.getByRole("dialog", { name: "Namespaces" }));
+  expect(dialog.getByText("earlier")).toBeTruthy();
+  fireEvent.mouseDown(dialog.getByRole("combobox", { name: "Period" }));
+  fireEvent.click(screen.getByRole("option", { name: "7 days" }));
+  expect(pending).toHaveLength(2);
+  await finish(1);
+  expect(dialog.queryByText("earlier")).toBeNull();
+  expect(color()).toBe(original);
+  fireEvent.click(dialog.getByRole("button", { name: "Restore Namespaces chart" })); await flush();
+  expect(document.activeElement).toBe(open);
+  expect(within(screen.getByLabelText("History toolbar")).getByRole("combobox", { name: "Period" }).textContent).toBe("7 days");
+  expect(color()).toBe(original);
+  expect(pending).toHaveLength(2);
+});
 it.each(["context", "token"] as const)("shows accepted charts during the return refresh but never across a %s switch", async field => {
   const view = render(<DashboardHistoryTab {...props} />); await flush();
   const populated = () => expect(within(screen.getByLabelText("Namespaces legend")).getByText("synthetic-apps")).toBeTruthy();
