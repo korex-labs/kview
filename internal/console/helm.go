@@ -85,14 +85,22 @@ func helm(ctx context.Context, cfg *rest.Config, namespace string, args []string
 			if r.URL.EscapedPath() != path {
 				return nil, scope.deny("Helm storage collection path mismatch")
 			}
-			return next.RoundTrip(r)
+			resp, err := next.RoundTrip(r)
+			if err == nil {
+				resp.Body = http.MaxBytesReader(nil, resp.Body, helmResponseLimit)
+			}
+			return resp, err
 		})
 	})
 	client, err := core.NewForConfig(pinned)
 	if err != nil {
 		return errors.New("cannot initialize Helm storage client")
 	}
-	rels, err := driver.NewSecrets(client.Secrets(namespace)).Query(selector)
+	secrets := &boundedHelmSecrets{SecretInterface: client.Secrets(namespace), owner: ctx}
+	rels, err := driver.NewSecrets(secrets).Query(selector)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if reason := scope.reason.Load(); reason != nil {
 		return *reason
 	}
@@ -100,10 +108,24 @@ func helm(ctx context.Context, cfg *rest.Config, namespace string, args []string
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		var sizeErr *http.MaxBytesError
+		if errors.As(err, &sizeErr) {
+			return errors.New("Helm Secret list exceeds 8 MiB")
+		}
+		if errors.Is(err, errHelmDecodedLimit) {
+			return errHelmDecodedLimit
+		}
+		if errors.Is(err, errHelmIncomplete) {
+			return errHelmIncomplete
+		}
 		if apierrors.IsForbidden(err) {
 			return errors.New("forbidden: cannot list release Secrets in selected namespace")
 		}
 		return errors.New("cannot read Helm release Secrets")
+	}
+	// Query silently skips malformed releases. Never present an incomplete history.
+	if len(rels) != secrets.count {
+		return errHelmIncomplete
 	}
 	rows := make([]helmRow, 0, len(rels))
 	latest := map[string]*release.Release{}

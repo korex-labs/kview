@@ -2,13 +2,17 @@ package console
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	release "helm.sh/helm/v4/pkg/release/v1"
 	"helm.sh/helm/v4/pkg/storage"
@@ -80,6 +84,84 @@ func TestHelmConsole(t *testing.T) {
 				t.Fatalf("requests=%d output=%q", requests, out.String())
 			}
 		})
+	}
+}
+
+func TestHelmStorageLimits(t *testing.T) {
+	const valid = `{"name":"app","namespace":"demo","version":1,"info":{"status":"deployed"}}`
+	item := func(raw []byte) string {
+		encoded := base64.StdEncoding.EncodeToString(raw)
+		return `{"data":{"release":"` + base64.StdEncoding.EncodeToString([]byte(encoded)) + `"}}`
+	}
+	compressed := func(size int) string {
+		var b bytes.Buffer
+		z := gzip.NewWriter(&b)
+		if _, err := z.Write([]byte(valid + strings.Repeat(" ", size-len(valid)))); err != nil {
+			t.Fatal(err)
+		}
+		if err := z.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return item(b.Bytes())
+	}
+	one := item([]byte(valid))
+	half := compressed(helmDecodedLimit / 2)
+	for _, tc := range []struct {
+		name, items, want string
+		wire              int
+	}{
+		{"exact response", one, "", helmResponseLimit},
+		{"large response", one, "8 MiB", helmResponseLimit + 1},
+		{"exact decoded", half + "," + half, "", 0},
+		{"large decoded", half + "," + compressed(helmDecodedLimit/2+1), "32 MiB", 0},
+		{"SDK skipped invalid JSON", one + "," + item([]byte(`not json`)), "invalid Helm", 0},
+		{"bad gzip", one + "," + item([]byte{31, 139, 8, 1}), "invalid Helm", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `{"apiVersion":"v1","kind":"SecretList","items":[` + tc.items + `]}`
+			if tc.wire > 0 {
+				body += strings.Repeat(" ", tc.wire-len(body))
+			}
+			t.Logf("response bytes=%d", len(body))
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.(http.Flusher).Flush()
+				_, _ = fmt.Fprint(w, body)
+			}))
+			defer srv.Close()
+			var out bytes.Buffer
+			err := Run(context.Background(), &rest.Config{Host: srv.URL}, "demo", "helm list", genericiooptions.IOStreams{Out: &out, ErrOut: &out})
+			if tc.want == "" {
+				if err != nil || !strings.Contains(out.String(), `"app"`) {
+					t.Fatalf("valid boundary rejected: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) || out.Len() != 0 {
+				t.Fatalf("err=%v output bytes=%d", err, out.Len())
+			}
+		})
+	}
+}
+
+func TestHelmStorageCancel(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.(http.Flusher).Flush()
+		cancel()
+		select {
+		case <-r.Context().Done():
+		case <-time.After(3 * time.Second):
+			t.Error("request not cancelled")
+		}
+	}))
+	defer srv.Close()
+	var out bytes.Buffer
+	err := Run(ctx, &rest.Config{Host: srv.URL}, "demo", "helm list", genericiooptions.IOStreams{Out: &out, ErrOut: &out})
+	if !errors.Is(err, context.Canceled) || out.Len() != 0 {
+		t.Fatalf("err=%v output bytes=%d", err, out.Len())
 	}
 }
 

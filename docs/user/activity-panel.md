@@ -53,6 +53,8 @@ Press Tab at an object name (`k get pods ` or `k logs deployment/`) to suggest n
 
 The same local terminal supports `helm list`, `helm status NAME`, `helm history NAME`, and `helm get values NAME` through the embedded Helm v4 SDK. Use `h` as shorthand for `helm`. These commands read Helm release Secrets only in the session namespace. Status reports stored release metadata, not current workload health; values are user-supplied values, not computed defaults. Output defaults to JSON; use `-o yaml` for YAML. No Helm binary is needed.
 
+Each command accepts up to 8 MiB for the Kubernetes Secret list response and 32 MiB for all decoded release revisions combined. If the list is incomplete, a release cannot be decoded, or either limit is exceeded, the command fails instead of showing partial results. If `helm list` is too large, try `helm status NAME` for one release.
+
 **Local terminal formatting**
 
 - `k describe pod/NAME` prints a summary, YAML resource fields, and optionally plain-text Events. The terminal highlights the resource fields. **View YAML** opens just those fields; **Copy** excludes the summary, Events, and viewer line numbers. This is not a full pod manifest. For the complete object, use `k get pod/NAME -o yaml`.
