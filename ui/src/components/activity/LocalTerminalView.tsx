@@ -9,8 +9,8 @@ import { runLocalCommand } from "./runLocalCommand";
 import { localObjectNames, localResourceCatalog } from "./localResourceCatalog";
 import { completeLocalCommand, nameSlot, needsResourceCatalog } from "./completeLocalCommand";
 import { localTerminalOutput, plainLine, plainOutput } from "./localTerminalOutput";
+import { afterSubmit, applyCompletion, completionOffset, createEditor, editLine } from "./localTerminalEditor";
 
-const maxHistory = 100;
 const colors = { ready: "", success: "\x1b[32m", failed: "\x1b[31m", interrupted: "\x1b[33m" };
 
 export default function LocalTerminalView({ session, token, active, focusNonce }: {
@@ -56,13 +56,9 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
       const now = new Date();
       return "[" + [now.getHours(), now.getMinutes(), now.getSeconds()].map(v => String(v).padStart(2, "0")).join(":") + "]";
     }
-    let draft = Array.from(session.initialDraft || "");
-    let cursor = draft.length;
+    let editor = createEditor(session.initialDraft);
     let running: AbortController | null = null;
     let output: ReturnType<typeof localTerminalOutput> | null = null;
-    const history: string[] = [];
-    let index = 0;
-    let saved = { line: "", cursor: 0 };
     let time = timestamp();
     let color = colors.ready;
     function completed(result: keyof typeof colors, label: string) {
@@ -75,16 +71,6 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
       const labels = prefix === `${time} ${scope} ` ? `\x1b[34m${contextLabel}\x1b[39m/\x1b[33m${namespaceLabel}\x1b[39m ` : "";
       return clock + labels + (color ? `${color}$\x1b[39m` : "$") + ": ";
     }
-    function recall(direction: number) {
-      if (running) return;
-      const next = Math.max(0, Math.min(history.length, index + direction));
-      if (next === index) return;
-      if (index === history.length) saved = { line: draft.join(""), cursor };
-      index = next;
-      draft = Array.from(history[index] ?? saved.line);
-      cursor = index === history.length ? saved.cursor : draft.length;
-    }
-
     function draw() {
       if (running) return; // Hold typeahead until the stream ends.
       // Keep the editable viewport on one row, even with double-width glyphs.
@@ -96,35 +82,29 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
       const cells = (s: string) => Array.from(s).reduce((n, ch) => n + (ch.charCodeAt(0) < 128 ? 1 : 2), 0);
       const prefix = cells(full) + 5 <= room ? full : time.length + 6 <= room ? time + " " : "";
       const width = Math.max(1, Math.floor((room - cells(prefix) - 3) / 2));
+      const { draft, cursor } = editor;
       const start = Math.max(0, cursor - width);
       term.write(`\r\x1b[2K${styled(prefix)}${draft.slice(start, cursor).join("")}\x1b7${draft.slice(cursor, start + width).join("")}\x1b8`);
     }
     function interrupt() {
       revision.current++;
       if (running) { running.abort(); running = null; output?.finish(false); output = null; }
-      else { draft = []; cursor = 0; }
+      else editor = createEditor("", editor.history);
       term.write("^C\r\n");
-      index = history.length;
       completed("interrupted", "Interrupted");
       draw();
     }
-    function rejected(line: string) {
-      if (!commandTooLong(line)) return false;
+    function rejectInput() {
       term.write(`\r\n${commandLimitMessage}; input rejected.\r\n`);
       draw();
-      return true;
     }
     async function submit() {
       if (running) return;
-      const line = draft.join("");
-      if (rejected(line)) return;
-      draft = []; cursor = 0;
-      index = history.length;
+      const line = editor.draft.join("");
+      if (commandTooLong(line)) { rejectInput(); return; }
+      editor = afterSubmit(editor, line);
       term.write(`\r\x1b[2K${styled(`${time} ${scope} `)}${line}\r\n`);
       if (!line.trim()) { draw(); return; }
-      if (history[history.length - 1] !== line) history.push(line);
-      if (history.length > maxHistory) history.shift();
-      index = history.length;
       const controller = new AbortController();
       setYaml(undefined); setViewYaml(false);
       running = controller;
@@ -149,8 +129,8 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
     }
     async function complete() {
       const version = revision.current;
-      const line = draft.join("");
-      const offset = draft.slice(0, cursor).join("").length;
+      const line = editor.draft.join("");
+      const offset = completionOffset(editor);
       let resources: string[] | undefined;
       const slot = nameSlot(line, offset);
       let names: string[] | undefined;
@@ -172,10 +152,9 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
         if (lifetime.signal.aborted || version !== revision.current || !visible.current) return;
       }
       const result = completeLocalCommand(line, offset, resources, names, session.namespace);
-      const next = plainLine(result.line);
-      if (rejected(next)) return;
-      draft = Array.from(next);
-      cursor = Array.from(plainLine(result.line.slice(0, result.cursor))).length;
+      const next = applyCompletion(editor, result.line, result.cursor);
+      if (next === "rejected") { rejectInput(); return; }
+      editor = next;
       if (result.options.length > 1) {
         const shown = result.options.slice(0, 24);
         const more = result.options.length - shown.length;
@@ -188,33 +167,19 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
       pendingNames?.abort();
       revision.current++;
       switch (data) {
-        case "\x04":
-          if (running) return;
-          if (!draft.length) { close(session.id); return; }
-          draft.splice(cursor, 1); break;
         case "\x03": interrupt(); return;
         case "\r": case "\n": void submit(); return;
-        case "\x1b[A": recall(-1); break;
-        case "\x1b[B": recall(1); break;
         case "\t": {
           if (running) return;
           void complete();
           return;
         }
-        case "\x7f": case "\b": if (cursor) draft.splice(--cursor, 1); break;
-        case "\x1b[3~": draft.splice(cursor, 1); break;
-        case "\x1b[D": cursor = Math.max(0, cursor - 1); break;
-        case "\x1b[C": cursor = Math.min(draft.length, cursor + 1); break;
-        case "\x01": case "\x1b[H": cursor = 0; break;
-        case "\x05": case "\x1b[F": cursor = draft.length; break;
         default: {
-          if (data.startsWith("\x1b[200~") && data.endsWith("\x1b[201~")) data = data.slice(6, -6);
-          else if (data.startsWith("\x1b")) return;
-          const insert = plainLine(data);
-          if (rejected(draft.slice(0, cursor).join("") + insert + draft.slice(cursor).join(""))) return;
-          const chars = Array.from(insert);
-          draft.splice(cursor, 0, ...chars);
-          cursor += chars.length;
+          const next = editLine(editor, data, !!running);
+          if (next === "ignored") return;
+          if (next === "close") { close(session.id); return; }
+          if (next === "rejected") { rejectInput(); return; }
+          editor = next;
         }
       }
       draw();
