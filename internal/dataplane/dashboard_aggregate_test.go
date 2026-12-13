@@ -989,6 +989,29 @@ func TestSummarizeDashboardSignalsCombinedOptionsRespectOtherDimensions(t *testi
 	}
 }
 
+func TestSummarizeDashboardSignalsAllNamespacesBeyondTop(t *testing.T) {
+	rows := []ClusterDashboardSignal{{Kind: "Pod", Name: "last", Namespace: "load-test", Severity: "low"}}
+	for i := 0; i < 12; i++ {
+		rows = append(rows, ClusterDashboardSignal{Kind: "Job", Name: "job", Namespace: fmt.Sprintf("prod-%d", i), Severity: "high"})
+	}
+	opts := ClusterDashboardListOptions{SignalsFilter: "top", SignalsLimit: 1}
+	top := summarizeDashboardSignals(rows, 2, opts)
+	if top.ItemsTotal != 2 || !dashboardSignalFilterExists(top.Filters, "namespace:load-test", "load-test", 1) {
+		t.Fatal("namespace missing outside priority cap")
+	}
+	opts.SignalsFilter = "all"
+	opts.SignalsOffset = 12
+	all := summarizeDashboardSignals(rows, 2, opts)
+	if all.ItemsTotal != 13 || len(all.Items) != 1 || all.Items[0].Namespace != "load-test" || !dashboardSignalFilterExists(all.Filters, "all", "All", 13) {
+		t.Fatal("All should page beyond Top")
+	}
+	opts.SignalsOffset = 0
+	opts.SignalsFilter = "namespace:load-test"
+	if got := summarizeDashboardSignals(rows, 2, opts); got.ItemsTotal != 1 || got.Items[0].Name != "last" {
+		t.Fatal("selected namespace not applied")
+	}
+}
+
 func TestSummarizeDashboardSignalsContextualNamespaceCandidates(t *testing.T) {
 	signals := []ClusterDashboardSignal{
 		{Kind: "HelmRelease", Name: "sync-one", Namespace: "west", Severity: "high"},
@@ -996,7 +1019,7 @@ func TestSummarizeDashboardSignalsContextualNamespaceCandidates(t *testing.T) {
 		{Kind: "HelmRelease", Name: "other", Namespace: "hidden", Severity: "high"},
 		{Kind: "HelmRelease", Name: "sync-low", Namespace: "south", Severity: "low"},
 	}
-	// Fill the global top five with namespaces that do not match the kind.
+	// Higher-ranked namespaces do not match the kind.
 	for i := 0; i < 6; i++ {
 		signals = append(signals, ClusterDashboardSignal{Kind: "Job", Name: "sync-job", Namespace: fmt.Sprintf("aaa-%d", i), Severity: "high"})
 	}

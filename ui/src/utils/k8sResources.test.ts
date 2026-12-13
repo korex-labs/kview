@@ -173,7 +173,7 @@ describe("view resource descriptors", () => {
       order: 5,
       compact: false,
     });
-    expect(getDashboardSignalFilterCategoryPolicy("namespace").label).toBe("Top problem namespaces");
+    expect(getDashboardSignalFilterCategoryPolicy("namespace").label).toBe("Namespaces with signals");
     expect(getActionPresentation("pod.delete")).toMatchObject({
       label: "Delete",
       icon: "delete",

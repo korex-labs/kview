@@ -6,13 +6,13 @@ export function normalizeSignalFilters(input: unknown, legacy: unknown): string[
   if (!filters.length) filters = ids([legacy]);
   const derived = filters.find((id) => id.startsWith("derived"));
   if (derived) return [derived];
-  const direct = filters.filter((id) => id !== "top");
-  return direct.length ? direct : ["top"];
+  const direct = filters.filter((id) => id !== "top" && id !== "all");
+  return direct.length ? direct : [filters.includes("all") ? "all" : "top"];
 }
 
 export function selectDashboardSignalFilter(current: string[], id: string, combined: boolean): string[] {
-  if (!combined || id === "top" || id.startsWith("derived")) return [id];
+  if (!combined || id === "all" || id === "top" || id.startsWith("derived")) return [id];
   return normalizeSignalFilters(current.includes(id)
     ? current.filter((item) => item !== id)
-    : [...current.filter((item) => !item.startsWith("derived")), id], "top");
+    : [...current.filter((item) => !item.startsWith("derived")), id], "all");
 }

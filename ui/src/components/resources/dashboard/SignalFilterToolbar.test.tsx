@@ -35,6 +35,21 @@ function mount(combined: boolean, initial = ["top"]) {
 }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+it("searches beyond the rendered namespace window and allows an uncapped reset", () => {
+  const onSelect = vi.fn();
+  const namespaces = Array.from({ length: 110 }, (_, index) => ({ id: `namespace:ns-${index}`, label: `ns-${index}`, count: 1, category: "namespace" }));
+  render(<SignalFilterToolbar filters={[...namespaces, { id: "namespace:load-test", label: "load-test", count: 2, category: "namespace" },
+    { id: "all", label: "All", category: "priority", count: 0 }, ...filters]} selected={["derived"]} combined labelFor={id => id} onSelect={onSelect} query="" onQuery={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: /Priority .*source/ }));
+  fireEvent.click(screen.getByText("All"));
+  expect(onSelect).toHaveBeenCalledWith("all");
+  fireEvent.click(screen.getByRole("button", { name: "Namespace" }));
+  expect(screen.queryByText("load-test")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Search namespace"), { target: { value: "TEST" } });
+  fireEvent.click(screen.getByText("load-test"));
+  expect(onSelect).toHaveBeenLastCalledWith("namespace:load-test");
+});
+
 it("aligns search, source, severity and facet triggers on equal responsive tracks", () => {
   mount(true);
   const toolbar = screen.getByRole("group", { name: "Signal filters" });
@@ -49,9 +64,9 @@ it("uses one canonical namespace choice while preserving both All IDs and live m
   const { onSelect } = mount(true);
   fireEvent.click(screen.getByRole("button", { name: "Namespace" }));
   const dialog = within(screen.getByRole("dialog", { name: "Namespace" }));
-  const apps = dialog.getByRole("button", { name: /Top problem namespaces · Recent · Favourites: apps, 12/ });
+  const apps = dialog.getByRole("button", { name: /Namespaces with signals · Recent · Favourites: apps, 12/ });
   expect(dialog.getAllByRole("button")).toHaveLength(4);
-  expect(dialog.queryByText(/Top problem namespaces/)).toBeNull();
+  expect(dialog.queryByText(/Namespaces with signals/)).toBeNull();
   expect(apps.querySelector(".MuiChip-root")).toBeNull();
   expect(within(apps).getByTitle("Favourite namespace")).toBeTruthy();
   expect(within(apps).getByTitle("Recent namespace")).toBeTruthy();
@@ -90,7 +105,7 @@ it.each([false, true])("keeps a selected zero removable and hides other zeros (c
   const dialog = within(screen.getByRole("dialog"));
   expect(dialog.queryByRole("button", { name: /Green/ })).toBeNull();
   fireEvent.click(dialog.getByRole("button", { name: /Acknowledged, 0/ }));
-  expect(onSelect).toHaveBeenCalledWith(combined ? "acknowledged" : "top");
+  expect(onSelect).toHaveBeenCalledWith(combined ? "acknowledged" : "all");
   expect(screen.queryByRole("button", { name: /^More filters/ })).toBeNull();
 });
 
@@ -128,7 +143,7 @@ it("keeps severity counts and the hidden-group selection summary on narrow scree
   fireEvent.change(screen.getByLabelText("Search filters"), { target: { value: "Favourites" } });
   expect(screen.getByText("Namespace", { selector: "span" })).toBeTruthy();
   expect(screen.getByRole("button", { name: /: apps, 12/ })).toBeTruthy();
-  expect(screen.queryByText(/Top problem namespaces/)).toBeNull();
+  expect(screen.queryByText(/Namespaces with signals/)).toBeNull();
   fireEvent.change(screen.getByLabelText("Search filters"), { target: { value: "" } });
   const tag = screen.getByRole("button", { name: "Tags: Green, 0" });
   expect(tag.getAttribute("aria-pressed")).toBe("true");

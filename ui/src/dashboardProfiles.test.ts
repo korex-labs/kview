@@ -53,7 +53,12 @@ describe("dashboard signal view profiles", () => {
     const kinds = selectDashboardSignalFilter(pod, "kind:Job", true);
     expect(kinds).toEqual(["kind:Pod", "kind:Job"]);
     expect(selectDashboardSignalFilter(kinds, "kind:Job", true)).toEqual(pod);
-    expect(selectDashboardSignalFilter(pod, "kind:Pod", true)).toEqual(["top"]);
+    expect(selectDashboardSignalFilter(pod, "kind:Pod", true)).toEqual(["all"]);
+    for (const source of ["top", "newest", "derived:helm", "high"]) {
+      expect(selectDashboardSignalFilter([source], "all", true)).toEqual(["all"]);
+    }
+    expect(selectDashboardSignalFilter(["all"], "kind:Pod", true)).toEqual(pod);
+    expect(normalizeSignalFilters(undefined, "all")).toEqual(["all"]);
     expect(selectDashboardSignalFilter(kinds, "top", true)).toEqual(["top"]);
     expect(selectDashboardSignalFilter(kinds, "derived:helm", true)).toEqual(["derived:helm"]);
     expect(selectDashboardSignalFilter(kinds, "high", false)).toEqual(["high"]);

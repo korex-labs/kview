@@ -57,12 +57,12 @@ function optionsFor({ filters, selected, labelFor, combined }: Props) {
   for (const id of selected) {
     if (options.has(id)) continue;
     const prefix = id.split(":")[0];
-    const category = prefix === "signal" ? "signal_type" : ["top", "newest"].includes(id) ? "priority" :
+    const category = prefix === "signal" ? "signal_type" : ["all", "top", "newest"].includes(id) ? "priority" :
       ["high", "medium", "low"].includes(id) ? "severity" : prefix;
     const key = ["open", "acknowledged"].includes(id) ? "acknowledgement" : category;
     options.set(id, { id, label: labelFor(id), category: key, group: groupFor(key), sections: [getDashboardSignalFilterCategoryPolicy(key).label] });
   }
-  return [...options.values()].filter(f => selected.includes(f.id) || f.count !== 0 ||
+  return [...options.values()].filter(f => f.id === "all" || selected.includes(f.id) || f.count !== 0 ||
     f.group === "Severity" || (!combined && f.group !== "More filters" &&
       !["kind", "signal_type", "namespace"].includes(f.category || "")));
 }
@@ -90,6 +90,7 @@ export default function SignalFilterToolbar(props: Props) {
   const narrow = useMediaQuery(theme.breakpoints.down("md"));
   const [menu, setMenu] = useState<{ name: string; anchor: HTMLElement } | null>(null);
   const [search, setSearch] = useState("");
+  const [visibleLimit, setVisibleLimit] = useState(100);
   const popupId = useId();
   const options = optionsFor(props);
   const matchesGroup = (option: Option, name: string) => name === "Filters"
@@ -107,11 +108,11 @@ export default function SignalFilterToolbar(props: Props) {
     if (!choices.length) return null;
     const active = choices.filter(f => selected.includes(f.id));
     const first = active[0];
-    const label = first?.label === "All" ? `${first.sections[0]}: All` : first?.label;
+    const label = first?.label === "All" && first.id !== "all" ? `${first.sections[0]}: All` : first?.label;
     return <Button key={name} size="small" variant="outlined" aria-haspopup="dialog"
       aria-expanded={menu?.name === name} aria-controls={menu?.name === name ? popupId : undefined}
       endIcon={<ArrowDropDownIcon />} sx={{ minWidth: 0, height: dropdownFieldHeight, justifyContent: "space-between" }}
-      onClick={event => { setMenu({ name, anchor: event.currentTarget }); setSearch(""); }}>
+      onClick={event => { setMenu({ name, anchor: event.currentTarget }); setSearch(""); setVisibleLimit(100); }}>
       <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
         {name}{label && `: ${label}`}{active.length > 1 && ` +${active.length - 1}`}
       </Box>
@@ -133,8 +134,8 @@ export default function SignalFilterToolbar(props: Props) {
       anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
       slotProps={{ paper: { id: popupId, role: "dialog", "aria-label": menu?.name, sx: { p: 1, width: popupWidth, maxWidth: "calc(100vw - 32px)", maxHeight: "min(65vh, 440px)", overflowY: "auto" } } }}>
       {menu && <>
-        {(menuOptions.length > 7 || search) && <TextField size="small" fullWidth label={`Search ${menu.name.toLowerCase()}`} value={search} onChange={e => setSearch(e.target.value)} />}
-        {matches.map(f => {
+        {(menu.name === "Namespace" || menuOptions.length > 7 || search) && <TextField size="small" fullWidth label={`Search ${menu.name.toLowerCase()}`} value={search} onChange={e => { setSearch(e.target.value); setVisibleLimit(100); }} />}
+        {matches.slice(0, visibleLimit).map(f => {
           const checked = selected.includes(f.id);
           const multi = combined && f.group !== groups[0];
           const tagColor = /^#[0-9a-f]{6}$/i.test(f.color || "") ? f.color : undefined;
@@ -146,12 +147,12 @@ export default function SignalFilterToolbar(props: Props) {
           return <Fragment key={f.id}>
             {namespace && menu.name === "Filters" && f === firstNamespace &&
               <Typography variant="overline">Namespace</Typography>}
-            <Button disabled={props.facetsStale && !checked && f.id !== "top"} fullWidth size="small" aria-pressed={checked}
+            <Button disabled={props.facetsStale && !checked && f.id !== "top" && f.id !== "all"} fullWidth size="small" aria-pressed={checked}
             aria-label={`${description ? `${description}: ` : ""}${f.label}${count !== undefined ? `, ${count}` : ""}`}
             sx={{ justifyContent: "flex-start", gap: 1, textTransform: "none", bgcolor: checked ? "action.selected" : undefined }}
             onClick={() => {
               const clearSingleZero = !combined && checked && f.count === 0 && f.group === "More filters";
-              onSelect(clearSingleZero ? "top" : f.id);
+              onSelect(clearSingleZero ? "all" : f.id);
               if (!multi) setMenu(null);
             }}>
             {multi && (checked ? <CheckBoxIcon fontSize="small" /> : <CheckBoxOutlineBlankIcon fontSize="small" />)}
@@ -167,6 +168,7 @@ export default function SignalFilterToolbar(props: Props) {
 
           </Button></Fragment>;
         })}
+        {matches.length > visibleLimit && <Button fullWidth onClick={() => setVisibleLimit(n => n + 100)}>Show more ({matches.length - visibleLimit} remaining)</Button>}
         {!matches.length && <Typography variant="body2">No matching filters.</Typography>}
       </>}
     </Popover>

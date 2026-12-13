@@ -42,6 +42,8 @@ request is issued.
 
 ## History
 
+Use **Expand chart** on a chart header to inspect the plot and legend in a larger view. Period and resolution changes apply to the entire History tab. Use **Restore chart** or Escape to return without resetting your selection.
+
 **Dashboard → History** shows four simultaneous signal-trend charts for the active
 context: **Severity**, **Signal types**, **Nodes**, and **Namespaces**. It does
 not provide CPU or memory monitoring, instance tables, or instance timelines.
@@ -360,12 +362,14 @@ filters to update the table immediately. The chooser stays open; there is no
 Apply step. Multiple kinds, signal types, or namespace choices match **any**
 selection within that group, and selections across groups must **all** match.
 
+Use **Priority / source → All** to clear filter selections while keeping the search text. All pages through matching signals without a priority or recency cap.
+
 Use **Priority / source** for **Top priority** (capped by the dashboard signal
 limit), **Newest** (capped by the newest signal limit), or available derived
 sources. Newest shows the most recently detected signals first unless another
 signal sort is selected.
 
-**Namespace** brings together top problem namespaces and, when enabled, the
+**Namespace** searches every namespace with matching cached signals, including those outside the current page or priority limit. It also includes, when enabled, the
 active context’s favourites and recently visited namespaces. A namespace in
 more than one list is a single choice. A star marks a favourite and a clock marks a recent namespace. **Favourites: All** and **Recent: All**
 select their respective sets, not every namespace.
@@ -396,7 +400,7 @@ Signals are backend-produced and designed for triage. A signal can include:
 - namespace or scope
 - likely cause
 - suggested action
-- calculated details
+- calculated details (hover over or focus the information icon next to the reason when the explanation adds detail)
 - first seen and last seen timestamps
 - local recurrence hints such as **Seen 4d / 7d**, based on distinct UTC
   observation days rather than refresh counts

@@ -667,7 +667,7 @@ func buildDashboardSignalFilters(signals []ClusterDashboardSignal, topCount int,
 	favourites := dashboardNamespaceSet(opts.SignalsFavouriteNamespaces)
 	recent := dashboardNamespaceSet(opts.SignalsRecentNamespaces)
 	query := strings.ToLower(opts.SignalsQuery)
-	matches, openCount, ackCount := 0, 0, 0
+	allCount, matches, openCount, ackCount := 0, 0, 0, 0
 	severity := map[string]int{}
 	tagCounts := map[string]int{}
 
@@ -685,6 +685,7 @@ signalsLoop:
 		if query != "" && !dashboardSignalMatchesQuery(signal, query) {
 			continue
 		}
+		allCount++
 		// A row missing one dimension contributes only to that chooser. Missing
 		// two means it cannot match even after replacing any single dimension.
 		missed := ""
@@ -745,6 +746,7 @@ signalsLoop:
 		byType[id] = current
 	}
 	filters := []ClusterDashboardSignalFilter{
+		{ID: "all", Label: "All", Count: allCount, Category: "priority"},
 		{ID: "top", Label: "Top priority", Count: minInt(topCount, matches), Category: "priority"},
 		{ID: "newest", Label: "Newest", Count: minInt(matches, opts.NewestSignalLimit), Category: "priority"},
 		{ID: "open", Label: "Open", Count: openCount, Category: "acknowledgement"},
@@ -808,9 +810,6 @@ signalsLoop:
 		}
 		return namespaces[i].label < namespaces[j].label
 	})
-	if len(namespaces) > 5 {
-		namespaces = namespaces[:5]
-	}
 	for _, item := range namespaces {
 		filters = append(filters, ClusterDashboardSignalFilter{
 			ID:       item.id,
@@ -1311,7 +1310,7 @@ func dashboardSignalFilterGroups(filters []string) map[string][]string {
 	for _, id := range filters {
 		group, _, _ := strings.Cut(id, ":")
 		switch id {
-		case "", "top", "newest":
+		case "", "all", "top", "newest":
 			continue
 		case "high", "medium", "low":
 			group = "severity"
