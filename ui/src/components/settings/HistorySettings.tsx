@@ -13,7 +13,7 @@ type Values = { enabled: boolean; retentionDays: 30 | 90; maxRetainedMiB?: numbe
 type Policy = Values & { signalEpoch?: string; revision: number };
 type Settings = { collectionFailures?: { context: string; error: string; errorCode: string }[]; signalHistoryCapability?: { available: boolean }; context: string; policy: Policy; global: Values; globalRevision: number; override: Partial<Values>; editable: boolean; error: string; collector: { enabled: boolean } };
 type Scope = "global" | "context";
-type Props = { token: string; context: string; scope?: Scope; onSaved?: () => void };
+type Props = { token: string; context: string; scope?: Scope; active?: boolean; onSaved?: () => void };
 const fields = ["enabled", "retentionDays", "maxRetainedMiB"] as const;
 function validSize(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 64 && value <= 2048;
@@ -35,10 +35,16 @@ function parseSettings(raw: unknown, context: string): Settings {
 }
 export default function HistorySettings({ scope = "context", ...props }: Props) {
   return props.token && props.context
-    ? <SettingsForm key={JSON.stringify([props.context, props.token, scope])} {...props} scope={scope} />
-    : <Alert severity="info">Select a context to manage history.</Alert>;
+    ? <HistorySession key={JSON.stringify([props.context, props.token, scope])} {...props} scope={scope} />
+    : props.active === false ? null : <Alert severity="info">Select a context to manage history.</Alert>;
 }
-function SettingsForm({ token, context, scope = "context", onSaved }: Props) {
+function HistorySession({ active = true, ...props }: Props) {
+  // Start lazily per identity, then keep the same writer across Settings navigation.
+  const [opened, setOpened] = useState(active);
+  if (active && !opened) setOpened(true);
+  return opened ? <SettingsForm {...props} active={active} /> : null;
+}
+function SettingsForm({ token, context, scope = "context", active, onSaved }: Props) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [draft, setDraft] = useState<Values | null>(null);
   const [sizeText, setSizeText] = useState<string | null>(null);
@@ -137,6 +143,7 @@ function SettingsForm({ token, context, scope = "context", onSaved }: Props) {
     } catch { if (alive.current && !controller.signal.aborted) setError("Could not load history settings. Your edits are kept. Retry settings."); }
     finally { if (alive.current && !controller.signal.aborted) { busy.current = false; setWake(v => v + 1); } }
   };
+  if (!active) return null;
   const disabled = !settings?.editable;
   return <SettingSection
     title="History"

@@ -173,6 +173,69 @@ describe("SettingsView native scroll owners", () => {
 });
 
 describe("SettingsView history navigation", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  function historySnapshot(context = "kind-test", enabled = false, revision = 2) {
+    const global = { enabled, retentionDays: 90 };
+    return { context, global, globalRevision: revision, override: {}, policy: { ...global, revision: 7 },
+      editable: true, error: "", collector: { enabled }, signalHistoryCapability: { available: true } };
+  }
+
+  async function editHistory() {
+    vi.mocked(apiGetWithContext).mockResolvedValueOnce(historySnapshot());
+    const mounted = renderTransferSettings();
+    fireEvent.click(screen.getByTestId("settings-nav-dataplane"));
+    expect(apiGetWithContext).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("settings-dataplane-tab-history"));
+    const consent = await screen.findByRole("switch", { name: /^Record signal history/ });
+    vi.useFakeTimers();
+    fireEvent.click(consent);
+    expect(screen.getByText("Unsaved changes")).toBeTruthy();
+    return mounted;
+  }
+
+  it("keeps one pending save across a quick tab return and confirms it outside Dataplane", async () => {
+    await editHistory();
+    fireEvent.click(screen.getByTestId("settings-dataplane-tab-overview"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    fireEvent.click(screen.getByTestId("settings-dataplane-tab-history"));
+    const consent = () => screen.getByRole("switch", { name: /^Record signal history/ }) as HTMLInputElement;
+    expect(consent().checked).toBe(true);
+    expect(apiGetWithContext).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("settings-nav-appearance"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(149); });
+    expect(apiPostWithContext).not.toHaveBeenCalled();
+    vi.mocked(apiGetWithContext).mockResolvedValueOnce(historySnapshot("kind-test", true, 3));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(apiPostWithContext).toHaveBeenCalledWith("/api/history/settings", "test-token", "kind-test",
+      { scope: "global", revision: 2, globalRevision: 2, recordHistory: true }, expect.anything());
+    fireEvent.click(screen.getByTestId("settings-nav-dataplane"));
+    expect(consent().checked).toBe(true);
+    expect(screen.getByRole("status", { name: "History settings save status" }).textContent).toBe("Saved");
+    await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+    expect(apiPostWithContext).toHaveBeenCalledTimes(1);
+    expect(apiGetWithContext).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["scope", "context", "token"])("invalidates hidden History edits on %s change without prefetch", async identity => {
+    const { rerender, view } = await editHistory();
+    const signal = vi.mocked(apiGetWithContext).mock.calls[0][3]?.signal;
+    fireEvent.click(screen.getByTestId("settings-dataplane-tab-overview"));
+    const context = identity === "context" ? "other-fixture" : "kind-test";
+    const token = identity === "token" ? "other-token" : "test-token";
+    if (identity === "scope") fireEvent.click(screen.getByRole("button", { name: "This context" }));
+    else rerender(view(context, token));
+    expect(signal?.aborted).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+    expect(apiGetWithContext).toHaveBeenCalledTimes(1);
+    vi.mocked(apiGetWithContext).mockResolvedValueOnce(historySnapshot(context));
+    fireEvent.click(screen.getByTestId("settings-dataplane-tab-history"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+    expect(apiGetWithContext).toHaveBeenLastCalledWith("/api/history/settings", token, context, expect.anything());
+    expect((screen.getByRole("switch", { name: /^Record signal history/ }) as HTMLInputElement).checked).toBe(false);
+    expect(apiPostWithContext).not.toHaveBeenCalled();
+  });
+
   it("mounts history only under Dataplane, preserves recording consent and never writes on navigation", async () => {
     vi.mocked(apiGetWithContext).mockResolvedValueOnce({
       context: "kind-test", global: { enabled: true, retentionDays: 90 }, globalRevision: 0, override: {}, policy: { enabled: true, signalEpoch: "preserved-generation", retentionDays: 90, revision: 7 },
@@ -196,7 +259,7 @@ describe("SettingsView history navigation", () => {
     expect(apiGetWithContext).toHaveBeenCalledWith("/api/history/settings", "test-token", "kind-test", expect.objectContaining({ signal: expect.any(AbortSignal) }));
     const requestSignal = vi.mocked(apiGetWithContext).mock.calls[0][3]?.signal;
     fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
-    expect(requestSignal?.aborted).toBe(true);
+    expect(requestSignal?.aborted).toBe(false);
     expect(screen.queryByRole("switch", { name: /^Record signal history/ })).toBeNull();
     expect(apiPostWithContext).not.toHaveBeenCalled();
   });

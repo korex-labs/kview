@@ -2343,7 +2343,7 @@ export default function SettingsView({
       : editedContextSignalOverride.exclusions;
 
     return (
-      <Box data-testid="settings-section-dataplane" sx={[settingsStackSx, { maxWidth: 900 }]}>
+      <>
         <SettingSection
           title="Dataplane"
           icon={<SettingsIcon name="dataplane" />}
@@ -2388,8 +2388,6 @@ export default function SettingsView({
             ))}
           </Tabs>
         </SettingSection>
-
-        {dataplaneTab === "history" && <HistorySettings token={token} context={activeContext} scope={dataplaneEditScope} />}
 
         {dataplaneTab === "overview" && (
           <>
@@ -2942,7 +2940,7 @@ export default function SettingsView({
             )}
           />
         ) : null}
-      </Box>
+      </>
     );
   };
 
@@ -3107,7 +3105,11 @@ export default function SettingsView({
         {section === "linksMacros" ? renderLinksMacros() : null}
         {section === "commands" ? <PodToolsSettingsSection settings={settings} setSettings={setSettings} /> : null}
         {section === "actions" ? <CustomActionsSettingsSection settings={settings} setSettings={setSettings} /> : null}
-        {section === "dataplane" ? renderDataplane() : null}
+        <Box data-testid="settings-section-dataplane" sx={[settingsStackSx, { maxWidth: 900, display: section === "dataplane" ? "flex" : "none" }]}>
+          {section === "dataplane" ? renderDataplane() : null}
+          <HistorySettings token={token} context={activeContext} scope={dataplaneEditScope}
+            active={section === "dataplane" && dataplaneTab === "history"} />
+        </Box>
         {section === "importExport" ? renderImportExport() : null}
       </Box>
     {renderCreationDialog()}

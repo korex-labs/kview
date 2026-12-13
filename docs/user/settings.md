@@ -342,6 +342,10 @@ from browser profiles and other Dataplane controls. Global defaults apply to
 inheriting contexts, including newly added contexts; context edits override only
 changed fields. **Reset to global defaults** removes this context's overrides.
 
+Switching tabs within Settings keeps pending History edits for the same scope
+and context. Wait for the save to finish before changing scope or context,
+or closing Settings.
+
 - **Record signal history** is off by default. Turn it on to collect Dashboard
   signal observations and store resource identities and transitions locally.
   Turning it off stops recording and hides graphs without deleting retained data.
