@@ -1,4 +1,4 @@
-import { liveContainerLimit, usePodLogStreams } from "./usePodLogStreams";
+import { usePodLogStreams } from "./usePodLogStreams";
 import { selectPodLogEntries } from "./selectPodLogLines";
 import PodBudgets from "../poddisruptionbudgets/PodBudgets";
 import ClassReference from "../inspection/ClassReference";
@@ -6,16 +6,12 @@ import StorageLink from "../storage/StorageLink";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
-  Checkbox,
   Typography,
   Tabs,
   Tab,
   ToggleButton,
   ToggleButtonGroup,
   CircularProgress,
-  FormControl,
-  InputLabel,
-  Select,
   MenuItem,
   TextField,
   FormControlLabel,
@@ -35,11 +31,6 @@ import {
   Alert,
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import HistoryIcon from "@mui/icons-material/History";
-import VerticalAlignBottomIcon from "@mui/icons-material/VerticalAlignBottom";
-import DataObjectIcon from "@mui/icons-material/DataObject";
-import WrapTextIcon from "@mui/icons-material/WrapText";
 import CableIcon from "@mui/icons-material/Cable";
 import DownloadIcon from "@mui/icons-material/Download";
 import PlayCircleOutlineIcon from "@mui/icons-material/PlayCircleOutlineOutlined";
@@ -49,8 +40,6 @@ import { apiGet, toApiError, type ApiError } from "../../../api";
 import { useConnectionState } from "../../../connectionState";
 import { podLogMatchRanges } from "./podLogMatchRanges";
 import type { TextRange } from "../../shared/textHighlights";
-import SyntaxHighlighter from "../../shared/SyntaxHighlight";
-import { TextViewerFrame, TEXT_VIEWER_TAIL_PADDING } from "../../shared/TextViewerFontControls";
 import { useTextViewerFontSize } from "../../shared/useTextViewerFontSize";
 import { fmtAge, fmtTimeAgo, valueOrDash } from "../../../utils/format";
 import { phaseChipColor } from "../../../utils/k8sUi";
@@ -69,6 +58,7 @@ import SecretDrawer from "../secrets/SecretDrawer";
 import PodActions from "./PodActions";
 import PodDebugDialog from "./PodDebugDialog";
 import PodLogExport from "./PodLogExport";
+import PodLogsPanel from "./PodLogsPanel";
 import PodContainersTab, { isContainerActionAvailable, isContainerHealthy } from "./PodContainersTab";
 import EnvValueDisplay from "./EnvValueDisplay";
 import type { ContainerSecurity, PodContainer, PodEphemeralContainer } from "./podDetailsTypes";
@@ -87,7 +77,6 @@ import useResourceSignals from "../../../utils/useResourceSignals";
 import {
   panelBoxSx,
   drawerBodySx,
-  drawerToolbarInsetSx,
   drawerTabContentSx,
   drawerTabContentCompactSx,
   loadingCenterSx,
@@ -115,7 +104,7 @@ import { createTerminalSession, createPortForwardSession, runContainerCommand, t
 import { emitFocusPortForwardsTab, emitOpenTerminalSession } from "../../../activityEvents";
 import { useActiveContext } from "../../../activeContext";
 import { useUserSettings } from "../../../settingsContext";
-import { logLineOptions, type LogPreferences } from "../../../logPreferences";
+import type { LogPreferences } from "../../../logPreferences";
 import { useContextualKeyboardActions } from "../../../keyboard/KeyboardProvider";
 import { customCommandsForContainer, type CustomCommandDefinition } from "../../../settings";
 import { useMutationDialog } from "../../mutations/useMutationDialog";
@@ -476,7 +465,7 @@ function PodDrawerContent(props: PodDrawerProps) {
   const [previousLogs, setPreviousLogs] = useState(false);
   const [logsFilter, setLogsFilter] = useState<string>("");
   const [showLogContext, setShowLogContext] = useState(false);
-  const { pretty, lines: lineLimit, wrap: wrapLines } = settings.logs;
+  const { pretty, lines: lineLimit } = settings.logs;
   const updateLogPreferences = (patch: Partial<LogPreferences>) => {
     setSettings((current) => ({ ...current, logs: { ...current.logs, ...patch } }));
   };
@@ -1909,152 +1898,37 @@ function PodDrawerContent(props: PodDrawerProps) {
 
               {/* LOGS */}
               {tab === 5 && (
-                <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5, height: "100%" }}>
-                  <Box role="group" aria-label="Log controls" sx={{ ...drawerToolbarInsetSx, display: "flex", gap: 1, alignItems: "center", flexWrap: "wrap" }}>
-                    <Box sx={{ display: "flex", gap: 1, flex: "1 1 340px", minWidth: 0 }}>
-                    <FormControl size="small" sx={{ flex: "1 1 120px", minWidth: 90, maxWidth: 240 }}>
-                      <InputLabel id="container-label">Container</InputLabel>
-                      <Select
-                        labelId="container-label"
-                        label="Container"
-                        multiple value={selected}
-                        renderValue={names => names.join(", ")}
-                        onChange={e => {
-                          const values = typeof e.target.value === "string" ? e.target.value.split(",") : e.target.value;
-                          const next = values.includes("@all")
-                            ? selected.length === logSources.length ? [] : logSources.map(s => s.name)
-                            : values;
-                          if (next.length <= liveContainerLimit) setSelected(next);
-                        }}
-                      >
-                        <MenuItem value="@all" disabled={!logSources.length || logSources.length > liveContainerLimit}>
-                          Select all{logSources.length > liveContainerLimit ? ` (limit ${liveContainerLimit})` : ""}
-                        </MenuItem>
-                        {logSources.map(({ name, kind }) => (
-                          <MenuItem key={name} value={name} disabled={!selected.includes(name) && selected.length >= liveContainerLimit}>
-                            <Checkbox checked={selected.includes(name)} tabIndex={-1} disableRipple />
-                            <span style={selected.length > 1 && sourceSlots.has(name) ? { color: `var(--log-source-${sourceSlots.get(name)})` } : undefined}>{name}</span>{kind !== "regular" && ` (${kind})`}
-                          </MenuItem>
-                        ))}
-                      </Select>
-                    </FormControl>
-
-                    <FormControl size="small" sx={{ flex: "0 0 86px" }}>
-                      <InputLabel id="lines-label">Lines</InputLabel>
-                      <Select
-                        labelId="lines-label"
-                        label="Lines"
-                        value={lineLimit}
-                        onChange={(e) => updateLogPreferences({ lines: Number(e.target.value) })}
-                      >
-                        {logLineOptions.map((n) => (
-                          <MenuItem key={n} value={n}>
-                            {n}
-                          </MenuItem>
-                        ))}
-                      </Select>
-                    </FormControl>
-
-                    <TextField
-                      size="small"
-                      label="Filter"
-                      value={logsFilter}
-                      onChange={(e) => setLogsFilter(e.target.value)}
-                      sx={{ flex: "2 1 130px", minWidth: 80 }}
-                    />
-                    </Box>
-                    <Box sx={{ display: "flex", gap: 0.5, flexShrink: 0, alignItems: "center",
-                      "& .MuiIconButton-root": { width: 34, height: 34, borderRadius: 1 },
-                      '& [aria-pressed="true"]': { bgcolor: "action.selected", color: "primary.main" },
-                      "& .Mui-focusVisible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 },
-                    }}>
-                      <AppIconButton label="Match context" tooltip="Show up to 3 lines before and after each match"
-                        disabled={!logsFilter.trim()} aria-pressed={Boolean(logsFilter.trim()) && showLogContext}
-                        onClick={() => setShowLogContext(value => !value)}>
-                        <Box component="span" sx={{ fontSize: "0.85rem", fontWeight: 600 }}>±3</Box>
-                      </AppIconButton>
-                      <Box role="group" aria-label="Log source" sx={{ display: "flex", border: 1, borderColor: "divider", borderRadius: 1 }}>
-                        <AppIconButton label="Current" tooltip="Current container logs" aria-pressed={!previousLogs}
-                          onClick={() => { if (previousLogs) { resetLogFollow(false); setPreviousLogs(false); } }}>
-                          <PlayArrowIcon fontSize="small" />
-                        </AppIconButton>
-                        <AppIconButton label="History" tooltip="Previous container logs" aria-pressed={previousLogs}
-                          onClick={() => { if (!previousLogs) { resetLogFollow(true); setPreviousLogs(true); } }}>
-                          <HistoryIcon fontSize="small" />
-                        </AppIconButton>
-                      </Box>
-                      <AppIconButton label="Follow" tooltip={previousLogs ? "Follow is unavailable for previous logs" : "Follow current logs"}
-                        aria-pressed={following} disabled={previousLogs || !selected.length || !logUID}
-                        onClick={() => {
-                          followPreferenceRef.current = !following;
-                          setFollowing(!following);
-                          if (following) stopLogs(); else restart(selected);
-                        }}>
-                        <VerticalAlignBottomIcon fontSize="small" />
-                      </AppIconButton>
-                      <AppIconButton label="Pretty JSON" tooltip="Pretty-print JSON" aria-pressed={pretty} onClick={() => updateLogPreferences({ pretty: !pretty })}>
-                        <DataObjectIcon fontSize="small" />
-                      </AppIconButton>
-                      <AppIconButton label="Wrap" tooltip="Wrap lines" aria-pressed={wrapLines} onClick={() => updateLogPreferences({ wrap: !wrapLines })}>
-                        <WrapTextIcon fontSize="small" />
-                      </AppIconButton>
-                      <PodLogExport key={JSON.stringify([activeContext, props.token, ns, name, summary?.uid, props.open, offline])}
-                        disabled={!props.open || offline || !props.token || !activeContext || activeContext !== detailContext ||
-                          summary?.name !== name || summary?.namespace !== ns || !summary?.uid}
-                        token={props.token} context={activeContext || ""} namespace={ns} pod={name || ""} uid={summary?.uid || ""}
-                        sources={logSources} containers={selected} previous={previousLogs} lines={lineLimit} />
-                    </Box>
-                  </Box>
-
-                  {!selected.length && <Typography>Select a container to view logs.</Typography>}
-                  {[...notices].map(([name, notice]) => (
-                    <Alert key={name} severity={notice.severity} variant="outlined" sx={{ alignItems: "center" }}
-                      action={<AppButton onClick={() => restart([name])} disabled={!logUID}>Retry</AppButton>}>
-                      {selected.length > 1 && `${name}: `}{notice.message}
-                    </Alert>
-                  ))}
-
-                  <TextViewerFrame zoom={logZoom}>
-                  <Box
-                    ref={logScrollRef}
-                    sx={{
-                      minHeight: 0,
-                      pb: TEXT_VIEWER_TAIL_PADDING,
-                      "& mark": { bgcolor: "warning.light", color: "warning.contrastText", textShadow: "none" },
-                      border: "1px solid var(--code-border)",
-                      borderRadius: 2,
-                      overflow: "auto",
-                      flexGrow: 1,
-                      backgroundColor: "var(--code-bg)",
-                      color: "var(--code-text)",
-                    }}
-                  >
-                    <SyntaxHighlighter
-                      key={`${pretty}-${wrapLines}`}
-                      language={pretty ? "json" : "text"}
-                      appearance="prism"
-                      highlightRanges={renderedLogs.ranges}
-                      wrapLongLines={wrapLines}
-                      customStyle={{
-                        margin: 0,
-                        fontSize: logZoom.fontSize,
-                        background: "transparent",
-                        whiteSpace: wrapLines ? "pre-wrap" : "pre",
-                        color: "var(--code-text)",
-                      }}
-                      codeTagProps={{
-                        style: {
-                          whiteSpace: wrapLines ? "pre-wrap" : "pre",
-                          color: "var(--code-text)",
-                        },
-                      }}
-                    >
-                      {renderedLogs.text}
-                    </SyntaxHighlighter>
-                  </Box>
-                  </TextViewerFrame>
-                </Box>
-        )}
+                <PodLogsPanel
+                  selection={{ logSources, selected, sourceSlots, setSelected }}
+                  stream={{
+                    ready: Boolean(logUID), previousLogs, following, notices,
+                    onPreviousChange: (previous) => {
+                      resetLogFollow(previous);
+                      setPreviousLogs(previous);
+                    },
+                    onToggleFollow: () => {
+                      followPreferenceRef.current = !following;
+                      setFollowing(!following);
+                      if (following) stopLogs(); else restart(selected);
+                    },
+                    onRetry: (name) => restart([name]),
+                  }}
+                  filter={{
+                    logsFilter, setLogsFilter, showLogContext,
+                    onToggleContext: () => setShowLogContext(value => !value),
+                  }}
+                  preferences={settings.logs}
+                  updateLogPreferences={updateLogPreferences}
+                  viewer={{ renderedLogs, logZoom, logScrollRef }}
+                  exportAction={
+                    <PodLogExport key={JSON.stringify([activeContext, props.token, ns, name, summary?.uid, props.open, offline])}
+                      disabled={!props.open || offline || !props.token || !activeContext || activeContext !== detailContext ||
+                        summary?.name !== name || summary?.namespace !== ns || !summary?.uid}
+                      token={props.token} context={activeContext || ""} namespace={ns} pod={name || ""} uid={summary?.uid || ""}
+                      sources={logSources} containers={selected} previous={previousLogs} lines={lineLimit} />
+                  }
+                />
+              )}
 
               {/* METADATA */}
               {tab === 6 && (
