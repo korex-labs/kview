@@ -2,8 +2,6 @@ import React, { useCallback, useEffect, useRef } from "react";
 import { Box, Typography } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
 import { AppIconButton } from "../shared/AppActions";
-import type { Terminal } from "@xterm/xterm";
-import type { FitAddon } from "@xterm/addon-fit";
 import { createActivityXterm } from "./activityXterm";
 import { useKeyboardControls } from "../../keyboard/KeyboardProvider";
 
@@ -37,42 +35,44 @@ export default function TerminalSessionView({
   const { requestKeyboardFocus } = useKeyboardControls();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef(active);
-  useEffect(() => { activeRef.current = active; }, [active]);
-  const termRef = useRef<Terminal | null>(null);
-  const fitRef = useRef<FitAddon | null>(null);
+  const requestFocusRef = useRef(requestKeyboardFocus);
+  const focusRef = useRef<(() => boolean) | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
-  const resizeObserverRef = useRef<ResizeObserver | null>(null);
+  const closeTimer = useRef<number | undefined>(undefined);
 
-  const focusTerminal = useCallback(() => {
-    if (!activeRef.current) return false;
-    fitRef.current?.fit();
-    termRef.current?.focus();
-    const input = containerRef.current?.querySelector(
-      ".xterm-helper-textarea"
-    ) as HTMLTextAreaElement | null;
-    input?.focus();
-    return document.activeElement === input;
-  }, []);
+  React.useLayoutEffect(() => {
+    activeRef.current = active;
+    requestFocusRef.current = requestKeyboardFocus;
+  }, [active, requestKeyboardFocus]);
 
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     const { term, fitAddon } = createActivityXterm();
-    termRef.current = term;
-    fitRef.current = fitAddon;
+    let disposed = false;
+    const focusTerminal = () => {
+      if (disposed || !activeRef.current) return false;
+      fitAddon.fit();
+      term.focus();
+      const input = containerRef.current?.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea");
+      input?.focus();
+      return document.activeElement === input;
+    };
+    focusRef.current = focusTerminal;
     let lastSentSize = { cols: 0, rows: 0 };
 
     const sendResize = () => {
+      if (disposed) return;
       const cols = term.cols;
       const rows = term.rows;
       if (cols <= 0 || rows <= 0) return;
       if (lastSentSize.cols === cols && lastSentSize.rows === rows) return;
-      const ws = socketRef.current;
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      if (ws.readyState !== WebSocket.OPEN) return;
       ws.send(JSON.stringify({ type: "resize", cols, rows }));
       lastSentSize = { cols, rows };
     };
 
     const tryFit = () => {
-      fitRef.current?.fit();
+      if (disposed) return;
+      fitAddon.fit();
       sendResize();
     };
 
@@ -81,7 +81,7 @@ export default function TerminalSessionView({
       term.open(containerRef.current);
       initialFrame = window.requestAnimationFrame(() => {
         tryFit();
-        if (activeRef.current) requestKeyboardFocus({ id: "terminal.session", focus: focusTerminal });
+        if (!disposed && activeRef.current) requestFocusRef.current({ id: "terminal.session", focus: focusTerminal });
       });
     }
 
@@ -99,31 +99,34 @@ export default function TerminalSessionView({
     socketRef.current = ws;
 
     ws.onopen = () => {
+      if (disposed) return;
       sendResize();
       term.writeln("\x1b[32m[connected]\x1b[0m");
     };
 
     ws.onmessage = (ev) => {
-      if (!term) return;
+      if (disposed) return;
       if (typeof ev.data === "string") {
         term.write(ev.data);
       } else if (ev.data instanceof Blob) {
         ev.data.text().then((text) => {
-          term.write(text);
+          if (!disposed) term.write(text);
+        }).catch(() => {
+          if (!disposed) term.writeln("[error reading terminal output]");
         });
       }
     };
 
     ws.onclose = () => {
-      term.writeln("\r\n\x1b[33m[disconnected]\x1b[0m");
+      if (!disposed) term.writeln("\r\n\x1b[33m[disconnected]\x1b[0m");
     };
 
     ws.onerror = () => {
-      term.writeln("\r\n\x1b[31m[error]\x1b[0m");
+      if (!disposed) term.writeln("\r\n\x1b[31m[error]\x1b[0m");
     };
 
     const disposable = term.onData((data) => {
-      if (ws.readyState === WebSocket.OPEN) {
+      if (!disposed && ws.readyState === WebSocket.OPEN) {
         ws.send(new TextEncoder().encode(data));
       }
     });
@@ -136,54 +139,56 @@ export default function TerminalSessionView({
     };
     window.addEventListener("resize", onResize);
 
-    if (containerRef.current && typeof ResizeObserver !== "undefined") {
-      resizeObserverRef.current = new ResizeObserver(() => {
-        tryFit();
-      });
-      resizeObserverRef.current.observe(containerRef.current);
-    }
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(tryFit) : null;
+    if (containerRef.current) observer?.observe(containerRef.current);
 
     return () => {
+      disposed = true;
+      focusRef.current = null;
+      socketRef.current = null;
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = undefined;
       if (initialFrame !== undefined) window.cancelAnimationFrame(initialFrame);
       disposable.dispose();
       resizeDisposable.dispose();
       window.removeEventListener("resize", onResize);
-      if (resizeObserverRef.current) {
-        resizeObserverRef.current.disconnect();
-        resizeObserverRef.current = null;
-      }
-      if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
-        socketRef.current.close();
-      }
+      observer?.disconnect();
+      ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+      if (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN) ws.close();
       term.dispose();
-      fitRef.current = null;
     };
-  }, [id, token, focusTerminal, requestKeyboardFocus]);
+  }, [id, token]);
 
   useEffect(() => {
-    if (!active) return;
-    requestKeyboardFocus({ id: "terminal.session.active", focus: focusTerminal });
-  }, [active, focusNonce, focusTerminal, requestKeyboardFocus]);
+    const focus = focusRef.current;
+    if (active && focus) requestFocusRef.current({ id: "terminal.session.active", focus });
+  }, [active, focusNonce, id, token]);
 
   const closeTerminal = useCallback(() => {
-    if (!onClose) return;
+    if (!onClose || closeTimer.current !== undefined) return;
     const socket = socketRef.current;
     if (session?.metadata?.terminalKind === "pod-debug" && socket?.readyState === WebSocket.OPEN) {
       socket.send(new TextEncoder().encode("exit\r"));
-      window.setTimeout(onClose, 150);
+      closeTimer.current = window.setTimeout(() => {
+        if (socketRef.current !== socket) return;
+        closeTimer.current = undefined;
+        onClose();
+      }, 150);
       return;
     }
     onClose();
   }, [onClose, session?.metadata?.terminalKind]);
 
-  useEffect(() => {
+  React.useLayoutEffect(() => {
+    const socket = socketRef.current;
     const handleCloseRequest = (event: Event) => {
+      if (!socket || socket !== socketRef.current) return;
       const closeEvent = event as CustomEvent<{ id?: string }>;
       if (closeEvent.detail?.id === id) closeTerminal();
     };
     window.addEventListener("kview-terminal-close-request", handleCloseRequest);
     return () => window.removeEventListener("kview-terminal-close-request", handleCloseRequest);
-  }, [closeTerminal, id]);
+  }, [closeTerminal, id, token]);
 
   return (
     <Box
@@ -231,10 +236,10 @@ export default function TerminalSessionView({
         }}
         tabIndex={0}
         onClick={() => {
-          focusTerminal();
+          focusRef.current?.();
         }}
         onMouseDown={() => {
-          focusTerminal();
+          focusRef.current?.();
         }}
       />
     </Box>
