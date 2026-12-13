@@ -35,6 +35,23 @@ Only the top active scope should own Escape. Nested MUI dialogs, menus,
 popovers, autocompletes, and listboxes are treated as keyboard-owned overlays;
 Escape from those targets is left to the overlay.
 
+### Maximized Activity panel
+
+Maximizing changes layout, not the active keyboard scope. The panel is not a
+modal or a focus trap. Its React `onKeyDown` is a supported local exception:
+while maximized and uncovered, it stops Escape from panel controls before it
+reaches a drawer underneath. Editable controls and xterm keep their default
+Escape behavior. Other panel controls consume Escape and restore the docked
+layout. Portaled overlays own their Escape even when React bubbles the event
+through the panel. Outside the panel, normal provider dispatch still applies;
+Escape can reach the drawer without docking the panel or moving focus into it.
+Do not add another window listener or an unconditional panel Escape scope.
+
+The panel stays mounted across layout changes. A layout effect returns focus
+to the same Maximize button on restore, or to Expand when collapsing from
+maximized. These controls are available synchronously, so no focus retry is
+needed. A covered panel must not reclaim focus.
+
 ## Contextual Actions
 
 Register drawer- or view-local shortcuts with `useContextualKeyboardActions`.

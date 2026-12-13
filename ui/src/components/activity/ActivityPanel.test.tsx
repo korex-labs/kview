@@ -5,6 +5,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { apiGet } from "../../api";
 import { apiDelete } from "../../sessionsApi";
 import { emitFocusPortForwardsTab } from "../../activityEvents";
+import KeyboardProvider, { useKeyboardScope } from "../../keyboard/KeyboardProvider";
+import { defaultKeyboardSettings } from "../../settings";
 import { UserSettingsProvider } from "../../settingsContext";
 import { LocalTerminalMenu, LocalTerminalProvider } from "./localTerminals";
 import ActivityPanel from "./ActivityPanel";
@@ -133,7 +135,14 @@ it("keeps independent local streams and drafts across navigation and cancels onl
   } finally { vi.unstubAllGlobals(); }
 });
 
-it("maximizes the mounted panel, switches between local and Pod sessions, and restores docked layout", async () => {
+function DrawerScope({ onEscape }: { onEscape: () => void }) {
+  useKeyboardScope(React.useMemo(() => ({
+    id: "drawer", label: "Drawer", kind: "drawer" as const, suppressGlobalShortcuts: true, onEscape,
+  }), [onEscape]));
+  return null;
+}
+
+it("keeps maximized Escape local to panel controls and restores focus without resetting local or Pod sessions", async () => {
   vi.mocked(apiGet).mockImplementation(async path => ({ items: path === "/api/sessions" ? [
     { id: "pod-session", type: "terminal", title: "Pod shell", targetResource: "worker", status: "running" },
   ] : [] }) as never);
@@ -150,12 +159,19 @@ it("maximizes the mounted panel, switches between local and Pod sessions, and re
   });
   const heightChanged = vi.fn();
   const openChanged = vi.fn();
+  const drawerEscape = vi.fn();
   const button = (name: string) => screen.getByRole("button", { name });
   try {
-    await act(async () => { render(<UserSettingsProvider><LocalTerminalProvider>
-      <LocalTerminalMenu context="east" namespace="blue" onReveal={() => {}} />
-      <ActivityPanel token="fixture" initialHeight={317} onHeightChange={heightChanged} onOpenChange={openChanged} />
-    </LocalTerminalProvider></UserSettingsProvider>); });
+    await act(async () => { render(
+      <KeyboardProvider settingsOpen={false} keyboardSettings={defaultKeyboardSettings()}
+        onFocusGlobalSearch={vi.fn()} onSelectSection={vi.fn()} onOpenSettings={vi.fn()}>
+        <DrawerScope onEscape={drawerEscape} />
+        <UserSettingsProvider><LocalTerminalProvider>
+          <LocalTerminalMenu context="east" namespace="blue" onReveal={() => {}} />
+          <ActivityPanel token="fixture" initialHeight={317} onHeightChange={heightChanged} onOpenChange={openChanged} />
+        </LocalTerminalProvider></UserSettingsProvider>
+      </KeyboardProvider>
+    ); });
     fireEvent.click(button("Local terminals"));
     fireEvent.click(screen.getByRole("menuitem", { name: "New Terminal" }));
     const local = await screen.findByRole("textbox", { name: "Local command" }) as HTMLTextAreaElement;
@@ -166,7 +182,10 @@ it("maximizes the mounted panel, switches between local and Pod sessions, and re
     fireEvent.click(maximize);
     expect(getComputedStyle(panel).top).toBe("0px");
     expect(getComputedStyle(panel).left).toBe("0px");
+    act(() => local.focus());
     expect(fireEvent.keyDown(local, { key: "Escape" })).toBe(true);
+    expect(document.activeElement).toBe(local);
+    expect(drawerEscape).not.toHaveBeenCalled();
     expect(button("Restore activity panel")).toBe(maximize);
     const podTab = screen.getByRole("tab", { name: /Pod shell/ });
     fireEvent.click(podTab);
@@ -175,7 +194,10 @@ it("maximizes the mounted panel, switches between local and Pod sessions, and re
     const podSession = xterms.get(pod as HTMLTextAreaElement);
     expect(podSession).toBeDefined();
     receivePodOutput!({ data: "pod output before restore" });
-    fireEvent.keyDown(podTab, { key: "Escape" });
+    act(() => podTab.focus());
+    expect(document.activeElement).toBe(podTab);
+    expect(fireEvent.keyDown(podTab, { key: "Escape" })).toBe(false);
+    expect(drawerEscape).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(maximize);
     expect(getComputedStyle(panel).left).toBe("320px");
     expect(getComputedStyle(panel.lastElementChild!).height).toBe("317px");
@@ -202,6 +224,13 @@ it("maximizes the mounted panel, switches between local and Pod sessions, and re
     expect(Number(getComputedStyle(dialog.closest(".MuiModal-root")!).zIndex)).toBeGreaterThan(Number(getComputedStyle(panel).zIndex));
     fireEvent.keyDown(within(dialog).getByRole("button", { name: "Close" }), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(drawerEscape).not.toHaveBeenCalled();
+    expect(button("Restore activity panel")).toBe(maximize);
+    const external = button("Local terminals");
+    act(() => external.focus());
+    expect(fireEvent.keyDown(external, { key: "Escape" })).toBe(false);
+    expect(drawerEscape).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(external);
     expect(button("Restore activity panel")).toBe(maximize);
     fireEvent.click(button("Collapse activity panel"));
     expect(document.activeElement).toBe(button("Expand activity panel"));
