@@ -4,6 +4,7 @@ import React from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DashboardSignalItem, DashboardSignalsPanel as DashboardSignalsPanelData } from "../../../types/api";
+import { ActiveContextProvider } from "../../../activeContext";
 import DashboardSignalsPanel from "./DashboardSignalsPanel";
 
 vi.mock("../../shared/SignalActions", () => ({
@@ -80,28 +81,53 @@ function panel(): DashboardSignalsPanelData {
   };
 }
 
-function renderPanel() {
+function renderPanel(item = visibleSignal, onInspect = vi.fn()) {
   return render(
-    <DashboardSignalsPanel
-      token="token"
-      signalPanel={panel()}
-      signalFilter="high"
-      signalFilters={["high"]}
-      onSignalFilterChange={vi.fn()}
-      signalsQuery="visible"
-      onSignalsQueryChange={vi.fn()}
-      signalsSort="priority"
-      onSignalsSortChange={vi.fn()}
-      signalsPage={2}
-      onSignalsPageChange={vi.fn()}
-      signalsRowsPerPage={10}
-      onSignalsRowsPerPageChange={vi.fn()}
-      onInspect={vi.fn()}
-    />,
+    <ActiveContextProvider value="west">
+      <DashboardSignalsPanel
+        sourceContext="west"
+        token="token"
+        signalPanel={{ ...panel(), items: [item] }}
+        signalFilter="high"
+        signalFilters={["high"]}
+        onSignalFilterChange={vi.fn()}
+        signalsQuery="visible"
+        onSignalsQueryChange={vi.fn()}
+        signalsSort="priority"
+        onSignalsSortChange={vi.fn()}
+        signalsPage={2}
+        onSignalsPageChange={vi.fn()}
+        signalsRowsPerPage={10}
+        onSignalsRowsPerPageChange={vi.fn()}
+        onInspect={onInspect}
+      />
+    </ActiveContextProvider>,
   );
 }
 
 afterEach(cleanup);
+
+it("keeps the rollout explanation off the row and opens only the failing Pod on row click", async () => {
+  const inspect = vi.fn();
+  const calculatedData = "Container web is waiting after repeated failures";
+  renderPanel({ ...visibleSignal, name: "web-new", reason: "CrashLoopBackOff", calculatedData }, inspect);
+  const reason = screen.getByText("CrashLoopBackOff");
+  const row = within(reason.closest("tr")!);
+  expect(row.queryByText(calculatedData)).toBeNull();
+  const hint = row.getByRole("button", { name: "Explain CrashLoopBackOff" });
+  fireEvent.keyDown(document, { key: "Tab" });
+  hint.focus();
+  expect((await screen.findByRole("tooltip")).textContent).toBe(calculatedData);
+  fireEvent.click(hint);
+  expect(inspect).not.toHaveBeenCalled();
+  fireEvent.click(reason);
+  expect(inspect).toHaveBeenCalledWith({ kind: "Pod", namespace: "apps", name: "web-new" });
+});
+
+it("omits the explanation icon for duplicate details", () => {
+  renderPanel({ ...visibleSignal, calculatedData: visibleSignal.reason });
+  expect(screen.queryByRole("button", { name: "Explain Visible reason" })).toBeNull();
+});
 
 describe("DashboardSignalsPanel suppressed signals", () => {
   it("summarizes by mode, stays hidden by default, and renders an independent capped list", () => {

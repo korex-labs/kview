@@ -4,7 +4,9 @@ import {
   Box,
   Button,
   Chip,
+  IconButton,
   LinearProgress,
+  Tooltip,
   Paper,
   Table,
   TableBody,
@@ -16,6 +18,7 @@ import {
   TableSortLabel,
   Typography,
 } from "@mui/material";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import SearchOutlinedIcon from "@mui/icons-material/SearchOutlined";
 import type {
   ApiDashboardClusterResponse,
@@ -156,6 +159,7 @@ function signalFilterLabel(filter: string): string {
   switch (filter) {
     case "namespace_recent:all": return "Recent: All";
     case "namespace_favourite:all": return "Favourites: All";
+    case "all": return "All";
     case "top": return "Top priority";
     case "newest": return "Newest";
     case "open": return "Open";
@@ -173,6 +177,7 @@ function signalFilterLabel(filter: string): string {
 
 function fallbackSignalFilters(panel: DashboardSignalsPanelData | undefined, topCount: number): DashboardSignalFilter[] {
   return [
+    { id: "all", label: "All", count: panel?.total ?? 0, category: "priority" },
     { id: "top", label: "Top priority", count: topCount, category: "priority" },
     { id: "newest", label: "Newest", count: topCount, category: "priority" },
     { id: "open", label: "Open", count: panel?.items?.filter((signal) => !signal.acknowledged).length ?? 0, category: "acknowledgement" },
@@ -604,6 +609,7 @@ export default function DashboardSignalsPanel({
               </TableHead>
               <TableBody>
               {visibleSignals.map((f) => {
+                const explanation = signalCalculatedText(f);
                 const verifiedPod = f.kind !== "Pod" || (sourceContext && sourceContext === activeContext &&
                   (!f.resourceKind || f.resourceKind === f.kind) && (!f.resourceName || f.resourceName === f.name) &&
                   resourceDraft(f.kind, f.namespace, f.name));
@@ -659,14 +665,23 @@ export default function DashboardSignalsPanel({
                       </TruncatedText>
                     </TableCell>
                     <TableCell sx={detailCellSx}>
-                      <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>
-                        {f.reason}
-                      </Typography>
-                      {signalCalculatedText(f) ? (
-                        <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>
-                          {signalCalculatedText(f)}
+                      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+                        <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>
+                          {f.reason}
                         </Typography>
-                      ) : null}
+                        {explanation && (
+                          <Tooltip describeChild title={explanation}>
+                            <IconButton
+                              size="small"
+                              aria-label={`Explain ${f.reason}`}
+                              sx={{ p: 0.25 }}
+                              onClick={(event) => event.stopPropagation()}
+                            >
+                              <InfoOutlinedIcon fontSize="inherit" />
+                            </IconButton>
+                          </Tooltip>
+                        )}
+                      </Box>
                       <SignalMemoryHint signal={f} fullRow />
                     </TableCell>
                     <TableCell sx={seenCellSx}>
