@@ -123,6 +123,11 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	if closeStore, storeErr := server.OpenMCPStorage(handler); storeErr != nil {
+		log.Print("Persistent MCP grants unavailable; session grants only.")
+	} else if closeStore != nil {
+		defer closeStore()
+	}
 	httpServer := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	shutdownCtx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()

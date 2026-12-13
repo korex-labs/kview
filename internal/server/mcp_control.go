@@ -11,8 +11,11 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"k8s.io/apimachinery/pkg/util/validation"
 )
@@ -25,55 +28,80 @@ type mcpControl struct {
 	host   string
 	source mcpSource
 	mu     sync.Mutex
-	active *mcpAccess
+	active []*mcpAccess
+	store  *mcpGrantStore
 }
 
-type mcpScope struct {
-	AllContexts   bool     `json:"allContexts"`
-	Contexts      []string `json:"contexts"`
+const maxMCPGrants = 16
+
+type mcpRule struct {
+	Context       string   `json:"context"`
 	AllNamespaces bool     `json:"allNamespaces"`
 	Namespaces    []string `json:"namespaces"`
 }
+type mcpScope struct {
+	History     bool      `json:"history,omitempty"`
+	ResourceMap bool      `json:"resourceMap,omitempty"`
+	AllContexts bool      `json:"allContexts"`
+	Rules       []mcpRule `json:"rules"`
+}
 type mcpGrant struct {
 	mcpScope
-	ID        string    `json:"id"`
-	ExpiresAt time.Time `json:"expiresAt"`
+	Persistent bool      `json:"persistent"`
+	Label      string    `json:"label"`
+	ID         string    `json:"id"`
+	ExpiresAt  time.Time `json:"expiresAt"`
 }
 
+func (s mcpScope) contexts() []string {
+	names := make([]string, 0, len(s.Rules))
+	for _, rule := range s.Rules {
+		names = append(names, rule.Context)
+	}
+	return names
+}
 func (g mcpGrant) info() mcpObject {
 	result := mcpObject{"readOnly": true, "expiresAt": g.ExpiresAt.UTC().Format(time.RFC3339)}
-	if !g.AllContexts && !g.AllNamespaces && len(g.Contexts) == 1 && len(g.Namespaces) == 1 {
-		result["context"], result["namespace"] = g.Contexts[0], g.Namespaces[0]
+	if !g.AllContexts && len(g.Rules) == 1 && !g.Rules[0].AllNamespaces && len(g.Rules[0].Namespaces) == 1 {
+		result["context"], result["namespace"] = g.Rules[0].Context, g.Rules[0].Namespaces[0]
 	} else {
 		result["scope"] = g.mcpScope
 	}
 	return mcpText(result)
 }
-
-// All contexts is resolved once at issue time. Calls never select an implicit
-// context, accept a wildcard or fan out over multiple namespaces.
 func (g mcpGrant) allows(name, ns string) bool {
-	return name != "" && name != "*" && slices.Contains(g.Contexts, name) && len(validation.IsDNS1123Label(ns)) == 0 && (g.AllNamespaces || slices.Contains(g.Namespaces, ns))
-}
-
-func (s *mcpScope) resolve(available []string) bool {
-	if s.AllContexts != (len(s.Contexts) == 0) || s.AllNamespaces != (len(s.Namespaces) == 0) {
+	if name == "" || name == "*" || len(validation.IsDNS1123Label(ns)) != 0 {
 		return false
 	}
-	if s.AllContexts {
-		s.Contexts = available
-	}
-	if len(s.Contexts) == 0 {
-		return false
-	}
-	for _, name := range s.Contexts {
-		if name == "" || name == "*" || len(name) > 512 || !slices.Contains(available, name) {
-			return false
+	for _, rule := range g.Rules {
+		if rule.Context == name {
+			return rule.AllNamespaces || slices.Contains(rule.Namespaces, ns)
 		}
 	}
-	for _, ns := range s.Namespaces {
-		if len(validation.IsDNS1123Label(ns)) != 0 {
+	return false
+}
+
+// All is an issue-time assertion, never a wildcard on restore.
+func (s *mcpScope) validate(available []string, restore bool) bool {
+	if len(s.Rules) == 0 || len(s.Rules) > len(available) || (s.AllContexts && !restore && len(s.Rules) != len(available)) {
+		return false
+	}
+	known := make(map[string]bool, len(available))
+	for _, name := range available {
+		known[name] = true
+	}
+	for _, rule := range s.Rules {
+		name := rule.Context
+		if !known[name] || strings.TrimSpace(name) == "" || name == "*" || len(name) > 512 || rule.Namespaces == nil || rule.AllNamespaces != (len(rule.Namespaces) == 0) {
 			return false
+		}
+		delete(known, name)
+		seen := map[string]bool{}
+		for _, ns := range rule.Namespaces {
+			if seen[ns] || len(validation.IsDNS1123Label(ns)) != 0 {
+				return false
+			}
+			seen[ns] = true
 		}
 	}
 	data, err := json.Marshal(s)
@@ -84,17 +112,36 @@ func (c *mcpControl) issue(scope mcpScope, duration time.Duration, key []byte) *
 	expires := time.Now().Add(duration)
 	var id [16]byte
 	rand.Read(id[:])
-	grant := mcpGrant{scope, hex.EncodeToString(id[:]), expires.UTC()}
-	return &mcpAccess{source: c.source, host: c.host, grant: grant, digest: sha256.Sum256(key), expires: expires, busy: make(chan struct{}, 1)}
+	grant := mcpGrant{mcpScope: scope, ID: hex.EncodeToString(id[:]), ExpiresAt: expires.UTC()}
+	return &mcpAccess{history: c.server.mcpSignalHistory, source: c.source, host: c.host, grant: grant, digest: sha256.Sum256(key), expires: expires, busy: make(chan struct{}, 1)}
+}
+
+// Caller holds mu. Also retire grants whose wall deadline passed during suspend.
+func (c *mcpControl) prune(now time.Time) {
+	c.active = slices.DeleteFunc(c.active, func(a *mcpAccess) bool {
+		if now.Before(a.expires) && now.Before(a.grant.ExpiresAt) {
+			return false
+		}
+		a.revoked.Store(true)
+		return true
+	})
 }
 
 func (c *mcpControl) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
-	case "/api/mcp/access":
+	case "/api/mcp/access", "/api/mcp/namespaces":
 		c.settings(w, r)
 	case "/mcp":
 		c.mu.Lock()
-		a := c.active
+		c.prune(time.Now())
+		var a *mcpAccess
+		key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		hash := sha256.Sum256([]byte(key))
+		for _, candidate := range c.active {
+			if subtle.ConstantTimeCompare(hash[:], candidate.digest[:]) == 1 {
+				a = candidate
+			}
+		}
 		c.mu.Unlock()
 		if a == nil {
 			w.Header().Set("Cache-Control", "no-store")
@@ -119,9 +166,15 @@ func (c *mcpControl) settings(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
 		return
 	}
+	if r.URL.Path == "/api/mcp/namespaces" {
+		c.namespaceOptions(w, r)
+		return
+	}
 	var create struct {
+		Persistent bool `json:"persistent"`
 		mcpScope
-		DurationMinutes int `json:"durationMinutes"`
+		Label           string `json:"label"`
+		DurationMinutes int    `json:"durationMinutes"`
 	}
 	var revoke struct {
 		ID string `json:"id"`
@@ -149,18 +202,17 @@ func (c *mcpControl) settings(w http.ResponseWriter, r *http.Request) {
 		available = append(available, ctx.Name)
 	}
 	slices.Sort(available)
-	result := mcpObject{"available": true, "endpoint": "http://" + c.host + "/mcp", "availableContexts": available, "grant": nil}
-	if r.Method == http.MethodPost && (!slices.Contains([]int{15, 60, 240}, create.DurationMinutes) || !create.resolve(available)) {
+	result := mcpObject{"available": true, "endpoint": "http://" + c.host + "/mcp", "availableContexts": available, "limit": maxMCPGrants, "persistenceAvailable": c.store != nil}
+	create.Label = strings.TrimSpace(create.Label)
+	if r.Method == http.MethodPost && (utf8.RuneCountInString(create.Label) > 64 || strings.IndexFunc(create.Label, unicode.IsControl) >= 0 || !slices.Contains([]int{15, 60, 240, 480, 720, 1440, 10080, 43200, 129600}, create.DurationMinutes) || !create.validate(available, false)) {
 		w.WriteHeader(400)
 		return
 	}
 	c.mu.Lock()
-	if c.active != nil && !time.Now().Before(c.active.expires) {
-		c.active = nil
-	}
+	c.prune(time.Now())
 	switch r.Method {
 	case http.MethodPost:
-		if c.active != nil {
+		if len(c.active) >= maxMCPGrants {
 			c.mu.Unlock()
 			w.WriteHeader(409)
 			return
@@ -170,28 +222,39 @@ func (c *mcpControl) settings(w http.ResponseWriter, r *http.Request) {
 		key := hex.AppendEncode(nil, raw[:])
 		clear(raw[:])
 		defer clear(key)
-		c.active = c.issue(create.mcpScope, time.Duration(create.DurationMinutes)*time.Minute, key)
+		a := c.issue(create.mcpScope, time.Duration(create.DurationMinutes)*time.Minute, key)
+		a.grant.Label = create.Label
+		a.grant.Persistent = create.Persistent
+		next := append(slices.Clone(c.active), a)
+		if create.Persistent && (c.store == nil || c.saveGrants(next) != nil) {
+			c.mu.Unlock()
+			w.WriteHeader(503)
+			return
+		}
+		c.active = next
+		result["createdId"] = a.grant.ID
 		result["key"] = string(key)
 	case http.MethodDelete:
-		if c.active == nil || revoke.ID != c.active.grant.ID {
+		i := slices.IndexFunc(c.active, func(a *mcpAccess) bool { return a.grant.ID == revoke.ID })
+		if i < 0 {
 			c.mu.Unlock()
 			w.WriteHeader(409)
 			return
 		}
-		c.active.revoked.Store(true)
-		c.active = nil
-	}
-	if c.active != nil {
-		// Settings uses empty lists for All; the agent needs resolved context names.
-		grant := c.active.grant
-		if grant.AllContexts {
-			grant.Contexts = []string{}
+		next := slices.Delete(slices.Clone(c.active), i, i+1)
+		if c.active[i].grant.Persistent && (c.store == nil || c.saveGrants(next) != nil) {
+			c.mu.Unlock()
+			w.WriteHeader(503)
+			return
 		}
-		if grant.AllNamespaces {
-			grant.Namespaces = []string{}
-		}
-		result["grant"] = grant
+		c.active[i].revoked.Store(true)
+		c.active = next
 	}
+	grants := make([]mcpGrant, 0, len(c.active))
+	for _, a := range c.active {
+		grants = append(grants, a.grant)
+	}
+	result["grants"] = grants
 	c.mu.Unlock()
 	writeJSON(w, 200, result)
 }

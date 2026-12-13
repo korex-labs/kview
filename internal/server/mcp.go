@@ -30,6 +30,7 @@ type mcpSource interface {
 
 type mcpAccess struct {
 	source  mcpSource
+	history func(context.Context, string, string) mcpObject
 	host    string
 	grant   mcpGrant
 	revoked atomic.Bool
@@ -67,7 +68,9 @@ func (s *Server) WithMCP(next http.Handler, addr, name, ns string, input io.Read
 	if _, err = hex.Decode(decoded[:], key); err != nil {
 		return nil, errors.New("invalid MCP key")
 	}
-	ctl.active = ctl.issue(mcpScope{Contexts: []string{name}, Namespaces: []string{ns}}, time.Hour, key)
+	a := ctl.issue(mcpScope{Rules: []mcpRule{{Context: name, Namespaces: []string{ns}}}}, time.Hour, key)
+	a.grant.Label = "CLI"
+	ctl.active = []*mcpAccess{a}
 	return ctl, nil
 }
 
@@ -145,7 +148,14 @@ func (a *mcpAccess) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "ping":
 		resp["result"] = mcpObject{}
 	case "tools/list":
-		resp["result"] = mcpObject{"tools": []any{mcpTool("connection_info"), mcpTool("list_contexts"), mcpTool("list_namespaces"), mcpTool("signal_summary"), mcpTool("list_signals"), mcpTool("signal_details")}}
+		tools := []any{mcpTool("connection_info"), mcpTool("list_contexts"), mcpTool("list_namespaces"), mcpTool("signal_summary"), mcpTool("list_signals"), mcpTool("signal_details")}
+		if a.grant.History {
+			tools = append(tools, mcpTool("signal_history"))
+		}
+		if a.grant.ResourceMap {
+			tools = append(tools, mcpTool("resource_map"))
+		}
+		resp["result"] = mcpObject{"tools": tools}
 	case "tools/call":
 		result := a.call(r.Context(), req.Params)
 		if result == nil {
@@ -182,8 +192,13 @@ func mcpTool(name string) mcpObject {
 		desc = "Check authorization and discover allowed contexts and namespaces and expiration. Pass one explicit pair per data call, even for All. Check access without reading cache data."
 	case "signal_summary":
 		desc = "Group the bounded cached signal sample by severity, kind, rule and freshness. Check sources and truncation before interpreting counts."
-	case "signal_details":
+	case "signal_history":
+		desc = "Read 24 hourly namespace signal counts from enabled local History. Unknown is not zero. Includes the current partial hour; rules may differ from list_signals."
+	case "resource_map", "signal_details":
 		desc = "Look up a listed signal ID and its last verification time in the same scope."
+		if name == "resource_map" {
+			desc = "Show up to 16 confirmed direct workload or Service relationships for a listed signal ID within the same namespace. Never a complete topology."
+		}
 		props["id"] = mcpObject{"type": "string"}
 		required = append(required, "id")
 	}
@@ -209,22 +224,24 @@ func (a *mcpAccess) call(parent context.Context, params json.RawMessage) mcpObje
 		if len(p.Args) != 0 {
 			return nil
 		}
-		return mcpText(mcpObject{"contexts": a.grant.Contexts})
+		return mcpText(mcpObject{"contexts": a.grant.contexts()})
 	}
 	discover := p.Name == "list_namespaces"
 	if discover {
-		if len(p.Args) != 1 || name == "" || !slices.Contains(a.grant.Contexts, name) {
+		if len(p.Args) != 1 || name == "" || !slices.Contains(a.grant.contexts(), name) {
 			return nil
 		}
 	} else if !a.grant.allows(name, ns) {
 		return nil
 	}
 	detail := p.Name == "signal_details"
-	if detail {
+	history := p.Name == "signal_history" && a.grant.History
+	resourceMap := p.Name == "resource_map" && a.grant.ResourceMap
+	if detail || resourceMap {
 		if len(p.Args) != 3 || p.Args["id"] == "" {
 			return nil
 		}
-	} else if !discover && ((p.Name != "list_signals" && p.Name != "signal_summary") || len(p.Args) != 2) {
+	} else if !discover && ((!history && p.Name != "list_signals" && p.Name != "signal_summary") || len(p.Args) != 2) {
 		return nil
 	}
 	fail := func() mcpObject {
@@ -239,9 +256,7 @@ func (a *mcpAccess) call(parent context.Context, params json.RawMessage) mcpObje
 	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 	if discover {
-		source, ok := a.source.(interface {
-			MCPNamespaces(context.Context, string, func(string) bool) ([]string, string, bool, error)
-		})
+		source, ok := a.source.(mcpNamespaceSource)
 		if !ok {
 			return fail()
 		}
@@ -256,6 +271,27 @@ func (a *mcpAccess) call(parent context.Context, params json.RawMessage) mcpObje
 			}
 		}
 		return mcpText(mcpObject{"context": name, "namespaces": names, "source": origin, "truncated": truncated, "coverage": "cached subset only"})
+	}
+	if history {
+		if a.history != nil {
+			if result := a.history(ctx, name, ns); result != nil && ctx.Err() == nil {
+				return result
+			}
+		}
+		return fail()
+	}
+	if resourceMap {
+		reader, ok := a.source.(interface {
+			MCPResourceMap(context.Context, string, string, string) (dataplane.MCPMap, error)
+		})
+		if !ok {
+			return fail()
+		}
+		result, err := reader.MCPResourceMap(ctx, name, ns, p.Args["id"])
+		if err != nil || ctx.Err() != nil {
+			return fail()
+		}
+		return mcpText(mcpObject{"namespace": ns, "map": result, "coverage": "cached subset only"})
 	}
 	rows, scan, err := a.source.MCPSignals(ctx, name, ns)
 	if err != nil || ctx.Err() != nil || len(rows) > 100 {
