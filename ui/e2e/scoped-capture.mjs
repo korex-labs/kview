@@ -10,8 +10,9 @@ import { compactDashboardRail, prepareShellCopy, renderedFindings } from './warm
 import { prepareWarmCopy } from './warm-rendered-copy.mjs';
 import { warmPath, readWarm, boundedJSON, CaptureReadError } from './warm-dashboard.mjs';
 import { populated, frameHistory, exampleAssignments, verifyHistoryDeltaProjection } from './scoped-quality.mjs';
-import { statusSchema, namespaceSchema, dataplaneSchema, inventorySchema, trendsSchema, revisionSchema, podListSchema } from './capture-wire.mjs';
-import { signalsSchema, projectSignals, filterSchema, facetContract } from './signal-projection.mjs';
+import { projectSignals } from './signal-projection.mjs';
+import { allowedGet, deliveryClass, diagnostic, PayloadRejection, privacyCategory, validateRoutePayload } from './capture-validation.mjs';
+export { deliveryClass, privacyCategory };
 import { ApiSanitizer } from './sanitizer.ts';
 import { openSection, openFirstResourceDrawer, selectSidebarNamespace } from './resource-selectors.ts';
 
@@ -19,7 +20,6 @@ const output = path.resolve(import.meta.dirname, '../../docs/screenshots');
 const dist = path.resolve(import.meta.dirname, '../dist');
 const manifest = new Set(('cluster-dashboard namespace-list namespace-detail-signals namespace-detail-inventory namespace-detail-capacity pods-list pod-detail-containers settings-dataplane settings-dataplane-enrichment settings-dataplane-signals dashboard-signals deployment-resource-map dashboard-history').split(' '));
 const origin = 'http://127.0.0.1'; // virtual origin: every browser request is fulfilled or denied
-const suspect = /(?:https?:\/\/|\b(?:bearer\s+\S+|eyJ[\w-]+\.|[\da-f]{24,}|\d{1,3}(?:\.\d{1,3}){3})\b|\/(?:home|etc|var)\/|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b[\w-]+\.(?:internal|local|com|net|org|io)\b|-----BEGIN|[?&]token=)/i;
 const aliases = /^(?:[a-z][a-z-]*-\d{3,})$/;
 // Never render arbitrary messages, env, commands, YAML or upstream string values.
 // Keep aliases, timestamps, quantities and known public UI vocabulary only.
@@ -81,109 +81,10 @@ function verifyScope(body, file) {
   assert.equal(body.contexts?.length,1); assert.equal(body.contexts[0].name,body.active);
   assert.equal(typeof body.active,'string'); assert.ok(body.active.toLowerCase().includes(path.basename(file,'.config').toLowerCase()));
 }
-export function privacyCategory(text,san,...tokens) {
-  if(tokens.some(t=>t && text.includes(t))) return 'credential';
-  if(suspect.test(text)) return 'suspect_pattern';
-  if(san.containsOriginal(text)) return 'known_original';
-  return null;
-}
-function diagnostic(region,text,san,...tokens) {
-  const reason=privacyCategory(text,san,...tokens);
-  return reason && [region,reason,reason==='known_original'?san.originalSource(text):'unknown'].join(':');
-}
-// Only keys at these wire positions have proven structural provenance. Arrays
-// descend through their element schema; an object with a numeric or dotted
-// key cannot impersonate an array. Unlisted positions receive the strict scan.
-const schemas = new Map([
-  ['/api/contexts',{active:null,contexts:[{name:null,namespace:null}]}],
-  ['/api/context/select',{active:null}],
-  ['/api/history/settings',{context:null,policy:{enabled:null,retentionDays:null},signalHistoryCapability:{available:null}}],
-  ['/api/dataplane/revision',revisionSchema],
-  ['/api/dataplane/metrics/status',{active:null,enabled:null,capability:{installed:null,allowed:null}}],
-  ['/api/dataplane/signals/catalog',{active:null,items:[{type:null,label:null}]}],
-  ['/api/status',statusSchema], ['/api/namespaces',namespaceSchema],
-  ['/api/dashboard/dataplane',dataplaneSchema], ['/api/history/inventory',inventorySchema],
-  ['/api/dashboard/signals',signalsSchema],
-  ['/api/history/signal-trends',trendsSchema],
-]);
-// Only this locally constructed error may publish site metadata. A thrown
-// projection/parser error can contain a literal, including in its property names.
-class PayloadRejection extends Error {
-  constructor(message,site,path,role) { super(message); this.detail=`site:${site}:${path || '*'}:${role}`; }
-}
 export function checkedRoutePayload(pathname,json,san,...tokens) {
-  const checked = new Set();
-  function scan(text,site,path,fixed=false,publicPrefixLength=0) {
-    if(!fixed && !publicPrefixLength && checked.has(text)) return;
-    const reason=privacyCategory(text,san,...tokens);
-    const origin=reason==='known_original'?san.originalMetadata(text,publicPrefixLength):null;
-    if(reason && !(reason==='known_original' && (fixed || !origin))) {
-      throw new PayloadRejection(`payload:${reason}:${origin?.source ?? 'unknown'}`,site,path,origin?.role ?? 'unknown');
-    }
-    if(!fixed && !publicPrefixLength) checked.add(text);
-  }
-  const signals=pathname==='/api/dashboard/signals';
-  let invalidShape=false;
-  function walk(value,schema,path) {
-    if(signals && value!=null) {
-      // Reject undeclared output even when it doesn't match a known original.
-      // Finish the privacy scan first to retain useful, sanitized leak diagnostics.
-      if(Array.isArray(schema)) invalidShape ||= !Array.isArray(value);
-      else if(schema instanceof Set) invalidShape ||= !schema.has(value) && value!=='—';
-      else if(schema && typeof schema==='object') invalidShape ||= Object.getPrototypeOf(value)!==Object.prototype;
-      else if(schema==='number' || schema==='boolean') invalidShape ||= typeof value!==schema;
-      else if(schema==='rule') invalidShape ||= value!=='—' && !publicRules.has(value);
-      else if(schema==='tag-color') invalidShape ||= typeof value!=='string' || !/^#[0-9a-f]{6}$/i.test(value);
-      else if(schema==='facet') invalidShape ||= typeof value!=='string'; // pair validated below
-      else if(schema==='identity') invalidShape ||= typeof value!=='string' ||
-        !(san.isAlias(value) || ['', '-'].includes(value.trim()));
-      else invalidShape=true;
-    }
-    if(Array.isArray(value)) { for(const child of value) walk(child,Array.isArray(schema)?schema[0]:null,Array.isArray(schema)?path+'[]':'*'); }
-    else if(value && typeof value==='object') {
-      const facet=schema===filterSchema ? facetContract(value,publicRules,san) : null;
-      for(const [key,child] of Object.entries(value)) {
-        const fixed=schema && typeof schema==='object' && !Array.isArray(schema) && !(schema instanceof Set) && Object.hasOwn(schema,key);
-        // Only descend into names obtained from our audited schema, never data paths.
-        const next=fixed?(path?path+'.':'')+key:'*';
-        if(signals && !fixed) invalidShape=true;
-        scan(key,fixed?'schema_key':san.isAlias(key)?'issued_alias':'dynamic_key',next,!!fixed);
-        if(facet && (key==='id' || key==='category' || key==='severity' && filterSchema.severity.has(child))) {
-          scan(child,'typed_enum',next,false,key==='id'?facet.prefix.length:child.length);
-        } else walk(child,fixed?schema[key]:null,next);
-      }
-      if(schema===filterSchema && (!facet || Object.hasOwn(value,'color') && value.category!=='tag' || facet.kind && (!san.isAlias(facet.suffix) || !san.isAlias(value.label)))) throw Error('Invalid projected Signals facet');
-    } else {
-      const text=String(value);
-      const typed=schema instanceof Set && schema.has(value) || schema==='rule' && publicRules.has(value);
-      scan(text,san.isAlias(text)?'issued_alias':text==='—'?'placeholder':typed?'typed_enum':'arbitrary_value',path);
-    }
-  }
-  walk(json,deliveryClass(pathname)==='pod_list'?podListSchema:schemas.get(pathname),'');
-  if(invalidShape) throw Error('Invalid projected Signals shape');
-  return json;
+  return validateRoutePayload(publicRules,pathname,json,san,...tokens);
 }
 export function checkedPayload(json,san,...tokens) { return checkedRoutePayload('',json,san,...tokens); }
-const routes = new Map(Object.entries({
-  '/api/dashboard/dataplane':'dataplane','/api/dashboard/signals':'signals',
-  '/api/history/settings':'history_settings','/api/history/signal-trends':'history_trends',
-  '/api/history/inventory':'history_inventory','/api/status':'status','/api/contexts':'contexts',
-  '/api/context/select':'context_select','/api/namespaces':'namespace_list',
-  '/api/namespaces/enrichment':'namespace_enrichment','/api/dataplane/revision':'list_revision',
-  '/api/dataplane/resource-map':'resource_map','/api/dataplane/config':'dataplane_config',
-  '/api/dataplane/metrics/status':'metrics_status','/api/dataplane/signals/catalog':'signal_catalog',
-}));
-// Only these constant labels leave the runner. Never interpolate a path component.
-const namespacedRoutes = [
-  [/^\/api\/namespaces\/[\w.-]+$/, 'namespace_detail'],
-  ...['insights','podmetrics','pods','deployments'].map((suffix,i)=>[
-    new RegExp('^/api/namespaces/[\\w.-]+/'+suffix+'$'),
-    ['namespace_insights','pod_metrics','pod_list','deployment_list'][i]]),
-  [/^\/api\/namespaces\/[\w.-]+\/pods\/[\w.-]+$/, 'pod_detail'],
-  [/^\/api\/namespaces\/[\w.-]+\/deployments\/[\w.-]+$/, 'deployment_detail'],
-];
-export const deliveryClass = pathname => routes.get(pathname) ?? namespacedRoutes.find(([re])=>re.test(pathname))?.[1];
-const allowedGet = pathname => pathname!=='/api/context/select' && !!deliveryClass(pathname);
 // Load the same parser used by the built UI, without Chromium or a disk bundle.
 let trendParser;
 async function loadTrendParser() {
@@ -207,7 +108,7 @@ async function prepareWarm(base,read,policyOptIn,san,scope,tokens) {
   const q=new URLSearchParams({from:new Date(end-86400000).toISOString(),to:new Date(end).toISOString(),rulesMode:'topChanges10',nodesMode:'topChanges10',namespacesMode:'topChanges10'});
   function hold(route,code) {ok=false; console.log(`route:${route}:${code}`);}
   for(const path of [...(scope?['/api/contexts']:[]),'/api/status','/api/namespaces','/api/dashboard/dataplane','/api/dashboard/signals?signalsFilter=top&signalsSort=priority&signalsLimit=10&signalsOffset=0',...(policyOptIn?['/api/history/settings','/api/history/inventory','/api/history/signal-trends?'+q]:[])]) {
-    const u=new URL(path,base), route=routes.get(u.pathname);
+    const u=new URL(path,base), route=deliveryClass(u.pathname);
     if(route.startsWith('history_') && route!=='history_settings' && !enabled) continue;
     let data;
     try { data=route==='contexts'?scope:await read(u); } catch(e) {hold(route,e instanceof CaptureReadError?e.message:'read_rejected'); continue;}
@@ -231,7 +132,7 @@ async function prepareWarm(base,read,policyOptIn,san,scope,tokens) {
     } catch {hold(route,'validation_rejected');}
   }
   for(const [path,out] of outputs) try {checkedRoutePayload(path,out,san,...tokens);}
-  catch(e) {hold(routes.get(path),e instanceof PayloadRejection?e.message+':'+e.detail:'validation_rejected');}
+  catch(e) {hold(deliveryClass(path),e instanceof PayloadRejection?e.message+':'+e.detail:'validation_rejected');}
   console.log(ok?'metadata_passed':'metadata_held'); return ok?{contexts,historyEnabled:enabled,trend}:null;
 }
 const owners={signal_catalog:'dashboard-history',dataplane:'cluster-dashboard',signals:'dashboard-signals',history_settings:'dashboard-history',history_trends:'dashboard-history',history_inventory:'dashboard-history'};

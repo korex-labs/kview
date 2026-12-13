@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 // Keep this list explicit: even some files without a built-ui suffix launch Chromium.
 const files = [
   "packaging/cloudflare/worker.test.mjs",
+  "ui/e2e/capture-validation.test.mjs",
   "ui/e2e/scoped-quality.test.mjs",
   "ui/e2e/signals-key-contract.test.mjs",
   "ui/e2e/warm-dashboard.test.mjs",
