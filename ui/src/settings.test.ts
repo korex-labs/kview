@@ -244,6 +244,20 @@ describe("user settings", () => {
     expect(removeOperatorProfile(updated, profile.id).operatorProfiles).toEqual({ activeProfileId: "", definitions: [] });
   });
 
+  it("isolates nested context overrides when capturing and applying a profile", () => {
+    const settings = defaultUserSettings();
+    settings.dataplane.contextOverrides.prod = { metrics: { enabled: false } };
+    const profiled = addOperatorProfile(settings, { name: "Quiet", now: 0 });
+    const profile = profiled.operatorProfiles.definitions[0];
+    settings.dataplane.contextOverrides.prod.metrics!.enabled = true;
+    const applied = applyOperatorProfile(profiled, profile.id);
+    expect(applied.dataplane.contextOverrides.prod.metrics).toEqual({ enabled: false });
+    applied.dataplane.contextOverrides.prod.metrics!.enabled = true;
+    expect(profile.snapshot.dataplane.contextOverrides.prod.metrics).toEqual({ enabled: false });
+    expect(profile.createdAt).toBe(0);
+    expect(settings.operatorProfiles.definitions).toEqual([]);
+  });
+
   it("preserves the keyboard preset and overrides exactly through operator profiles", () => {
     const initial = defaultUserSettings();
     initial.keyboard = normalizeKeyboardSettings({
@@ -1020,6 +1034,47 @@ describe("user settings", () => {
       ["new", "new"],
     ]);
     expect(applied.appState.favouriteNamespacesByContext.prod).toEqual(["apps", "default"]);
+  });
+
+  it("merges sparse signal overrides and empty favourites without mutating either input", () => {
+    const settings = defaultUserSettings();
+    settings.dataplane.contextOverrides = {
+      prod: { metrics: { enabled: false }, signals: { overrides: { shared: { enabled: false, priority: 0 } } } },
+      dev: { profile: "focused", signals: { overrides: { local: { enabled: true } } } },
+    };
+    const input: Parameters<typeof applySettingsTransferBundle>[0] = {
+      settings,
+      appState: { v: 1, favouriteNamespacesByContext: { prod: ["apps"], dev: ["default"] } },
+      bundle: {
+        kind: "kview.settingsTransfer",
+        v: 1,
+        exportedAt: "2026-01-01T00:00:00Z",
+        sections: {
+          favourites: { favouriteNamespacesByContext: { prod: [] } },
+          signalSettings: {
+            global: defaultDataplaneSettings().signals,
+            contextOverrides: {
+              prod: { overrides: { shared: { enabled: true }, added: { enabled: false, priority: 0 } } },
+            },
+          },
+        },
+      },
+      sections: ["signalSettings", "favourites"],
+      strategy: "keepMine",
+    };
+    const before = structuredClone(input);
+    const kept = applySettingsTransferBundle(input);
+    expect(kept.settings.dataplane.contextOverrides.prod).toEqual({
+      metrics: { enabled: false },
+      signals: { overrides: { shared: { enabled: false, priority: 0 }, added: { enabled: false, priority: 0 } } },
+    });
+    const imported = applySettingsTransferBundle({ ...input, strategy: "useImported" });
+    expect(imported.appState.favouriteNamespacesByContext).toEqual({ prod: [], dev: ["default"] });
+    expect(imported.settings.dataplane.contextOverrides.dev).toEqual(before.settings.dataplane.contextOverrides.dev);
+    expect(imported.settings.keyboard).toBe(settings.keyboard);
+    const replaced = applySettingsTransferBundle({ ...input, strategy: "replaceSections" });
+    expect(replaced.settings.dataplane.contextOverrides.dev).toEqual({ profile: "focused" });
+    expect(input).toStrictEqual(before);
   });
 
   it("can replace selected transfer sections", () => {
