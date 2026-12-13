@@ -31,6 +31,7 @@ if [ -d "$embed_dir" ]; then
 fi
 
 (cd "$ui_dir" && npm ci --prefer-offline --no-audit --no-fund && npm run build)
+sh scripts/check-ui-bundle.sh "$ui_dir/dist"
 mkdir -p "$embed_dir"
 find "$embed_dir" -mindepth 1 ! -name placeholder.txt -exec rm -rf {} +
 cp -r "$ui_dir/dist/." "$embed_dir/"

@@ -257,8 +257,16 @@ local-coverage: install-git-hooks
 local-test-visibility: install-git-hooks
 	scripts/test-visibility.sh
 
+# Catalog parity is a native test, even when the binary is cross-compiled.
+.PHONY: local-check-catalog
+local-check-catalog:
+	env -u GOOS -u GOARCH -u KVIEW_UPDATE_COMPLETION go test -count=1 -run '^TestCompletionCatalog$$' ./internal/console
+
+local-build local-build-webview local-build-release local-build-webview-release local-ui: local-check-catalog
+
 local-ui: install-git-hooks
 	cd $(UI_DIR) && npm ci --prefer-offline --no-audit --no-fund && npm run build
+	sh scripts/check-ui-bundle.sh "$(UI_DIR)/dist"
 	mkdir -p $(EMBED_DIR)
 	find $(EMBED_DIR) -mindepth 1 ! -name placeholder.txt -exec rm -rf {} +
 	cp -r $(UI_DIR)/dist/* $(EMBED_DIR)/

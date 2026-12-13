@@ -232,6 +232,15 @@ verification does not leave generated asset churn in the worktree. Run
 `make ui` when you intentionally want to refresh the embedded UI assets that are
 checked into the repository.
 
+Use `make build` for a current application. Direct `go build` embeds whatever
+is already in `internal/server/ui_dist`; it does not refresh the frontend and
+is not a supported way to obtain a current UI. The Make build targets and
+`make ui` check the tracked completion catalog against Go metadata and look
+for the console request and Pod action in freshly emitted JavaScript. These
+are smoke checks, not browser tests. If command metadata changes, run
+`go generate ./internal/console` in the pinned container and commit the
+updated `localCommandCatalog.generated.json` with the source change.
+
 The `local-*` Makefile targets are implementation details for the Docker container or explicit maintainer debugging. AI coding agents must not call host `go`, `npm`, `node`, or `local-*` targets unless the project owner explicitly asks for a host-toolchain exception.
 
 The UI uses TypeScript 7's native compiler for `npm run typecheck`. TypeScript 6
