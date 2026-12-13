@@ -81,7 +81,24 @@ The UI must not surface actions the cluster forbids. Use `POST /api/capabilities
 
 ## Activity runtime
 
-Long-running work (terminals, port-forwards, Helm, etc.) integrates with the **activity runtime** so operators see status and logs in the Activity Panel.
+The Activity Panel displays backend work such as container terminals, port-forwards
+and Helm operations alongside browser-owned local terminals.
+
+### Terminal lifetimes
+
+- **Local tab:** `localTerminals.tsx` captures context and namespace at creation.
+  `ActivityTabs` keeps the view mounted when hidden. Its draft, output and up to
+  100 history entries live in the browser, not in the backend session manager.
+  Switching tabs does not retarget a command. Closing the tab disposes the view
+  and aborts outstanding completion and command requests.
+- **Local command:** `LocalTerminalView` runs one command at a time per tab.
+  Each submission gets a new HTTP request, not a persistent host shell or Pod
+  connection. Interrupt cancels that request and leaves the tab usable. Late
+  output from an interrupted request cannot update the next command.
+- **Container terminal:** `internal/session` owns the session record and target.
+  `internal/stream` opens exec or debug attach over the terminal WebSocket and
+  updates session state when the stream ends. The record is not a resumable
+  shell. Explicit session deletion calls the manager's `Stop` operation.
 
 ---
 
@@ -97,7 +114,12 @@ Prefer **clear** errors, activity timeline, and runtime logs for operator visibi
 - **Handlers** use snapshots/projections for the surfaces documented in [API_READ_OWNERSHIP.md](API_READ_OWNERSHIP.md).
 - **Direct `kube` reads** in handlers are **intentional exceptions** (detail, events, YAML, relations, selected namespace helpers, Helm chart catalog, etc.). Prefer dataplane ownership for list-style reads and keep remaining exceptions obvious in `internal/server`.
 
-When you add or change a user-facing **GET** (or read-shaped) route under `/api`, update **API_READ_OWNERSHIP.md** in the same change.
+Live list streams notify the UI of committed snapshot revisions; the UI still
+reads rows from the snapshot. In contrast, console and Pod log streams carry
+output directly. A log download is a separate bounded read, not stream replay.
+See [API read ownership](API_READ_OWNERSHIP.md#57-local-console-reads) for route
+owners and limits. Update that guide when changing a user-facing **GET** or
+read-shaped route under `/api`.
 
 ---
 

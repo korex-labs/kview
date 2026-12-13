@@ -500,7 +500,8 @@ list's drawer; manifest-only references do not establish per-kind identity.
 | `GET /api/healthz`, `GET /api/status`, `GET /api/contexts` | Server / cluster manager; `/api/status` additionally performs a lightweight discovery version check for active cluster reachability. |
 | `GET /api/activity`, `GET /api/activity/{id}/logs` | Runtime registry / logs. |
 | `GET /api/sessions`, `GET /api/sessions/{id}` | Session manager. |
-| `GET …/logs/ws`, `GET …/terminal/ws` | Streaming (not snapshot reads). |
+| `POST /api/sessions/terminal` | Creates a backend terminal session record, not a local console tab. |
+| `GET /api/sessions/{id}/terminal/ws` | `stream.TerminalWS` looks up the session and opens an interactive container stream (exec or debug attach). Read-only mode blocks both terminal creation and this upgrade. |
 | `POST /api/auth/can-i` | SSA review (write-shaped; authz read). |
 | `POST /api/sessions/pod-debug` | Backend-owned mutating workflow: exact SSAR preflight, direct Pod GET, strategic patch of `pods/ephemeralcontainers`, and terminal session creation. The terminal WebSocket waits on ephemeral-container status and streams through `pods/attach`. Not a dataplane or projection route. |
 | `GET /api/dataplane/revision` | Cheap list-cell revision metadata; does not schedule kube fetches. |
@@ -510,6 +511,52 @@ list's drawer; manifest-only references do not establish per-kind identity.
 | `GET /api/dataplane/metrics/status` | Cluster metrics-server capability probe (`installed`, `allowed`) plus the policy `enabled` flag. Backed by a short-TTL cache so repeated UI mounts share one probe per cluster. UI uses this to gate metric widgets. |
 | `GET /api/dataplane/signals/catalog` | Dataplane signal catalog derived from the effective process-local policy for the selected context. Does not itself read the Kubernetes API. |
 | `GET /api/view/resources` | Backend-owned static resource/view descriptor bundle for list labels, icons, scope, access-review targets, sidebar grouping, list view policy, saved-view policy, dashboard signal-view/filter category presentation policy, and static action presentation hints. Does not read Kubernetes and is safe for the UI to cache/fallback locally. |
+
+---
+
+### 5.7 Local console reads
+
+[`handlers_console.go`](../internal/server/handlers_console.go) requires a Bearer
+header, one explicit `X-Kview-Context` and no query string. It resolves that
+context's REST config without active-context fallback. [`internal/console`](../internal/console)
+owns the embedded commands and restricts upstream requests to permitted GETs
+using the selected credentials. Neither completion nor execution reads or
+refreshes dataplane snapshots. Both POSTs are read-shaped and usable in read-only mode.
+
+| Route | Owner and scope |
+|-------|-----------------|
+| `GET /api/console/resources` | `consoleResources` → `Resources`: bodyless discovery of resource names and aliases, not instances or proof of RBAC access. Partial discovery can omit groups. |
+| `POST /api/console/names` | `consoleNames` → `Names`: resolves one discovered namespaced resource and requests one page of up to 100 names via `PartialObjectMetadataList` in the supplied namespace. No full-object fallback or cluster-wide search. Request body limit: 2 KiB. |
+| `POST /api/console/run` | `runConsole` → `Run`: executes one command with the supplied namespace (empty defaults to `default`). Rejects lines over 8,192 decoded UTF-8 bytes rather than truncating them. |
+
+Each completion lookup has a 10-second deadline, at most 256 discovery requests,
+8,192 catalog aliases and 4 MiB per upstream response. These are not command
+runtime limits. Run streams NDJSON stdout/stderr in chunks of up to 64 KiB
+before encoding. The UI limits each frame to 1 MiB and requires an `exit` record;
+HTTP success or EOF alone does not establish command success. Disconnect or
+write failure cancels the request. See [terminal lifetimes](ARCHITECTURE.md#terminal-lifetimes).
+
+### 5.8 Pod log streams and downloads
+
+[`handlers_workloads.go`](../internal/server/handlers_workloads.go) registers two
+direct `pods/log` readers. Neither uses the Pod list snapshot or a terminal session.
+
+- `GET /api/namespaces/{ns}/pods/{name}/logs/ws` opens `stream.LogsWS` for a
+  finite tail or follow stream. Previous logs never follow. The `context` query
+  selects the cluster; omission uses the active context. Disconnect cancels the read.
+- `GET /api/namespaces/{ns}/pods/{name}/logs/download` performs a fresh, non-following
+  export, not a copy of the browser buffer. [`downloadPodLogs`](../internal/server/handlers_log_download.go)
+  requires one explicit `X-Kview-Context` and expected Pod UID. It checks Pod
+  and container instance identity before releasing the buffered attachment;
+  replacement or an instance change fails the export.
+
+Downloads allow up to 32 containers, current and/or previous instances, and
+all available logs, a time range or a tail of up to 100,000 lines. The two-minute
+request budget covers the whole export. Raw log bytes count before filtering
+(8 MiB per container instance, 32 MiB total). One source yields text; multiple
+sources yield a ZIP. Failed sources are not presented as complete: partial ZIPs
+include `errors.txt` and set `X-Kview-Export-Partial: true`. No complete source
+means an error, not an empty archive.
 
 ---
 
