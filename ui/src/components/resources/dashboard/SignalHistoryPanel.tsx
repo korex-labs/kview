@@ -236,7 +236,11 @@ function TrendRequest({ warm, toolbar, scoped, onNavigate, ruleLabels, query, to
       {actions}
     </Box>
     <Box sx={{ position: "relative" }}>
-      {graph}
+      {blocked && group && (!snapshot || query[group].length > 20 ||
+        snapshot.query[`${group}Mode`] !== query[`${group}Mode`] ||
+        JSON.stringify(snapshot.query[group]) !== JSON.stringify(query[group]))
+        ? <Typography variant="body2">Chart unavailable until the selection is within the limit.</Typography>
+        : graph}
       {group && affected.includes(group) && loading && <Typography role="status" aria-label={`${title} loading`} variant="caption" sx={{ position: "absolute", top: 0, right: 0, bgcolor: "background.paper" }}>Loading {title.toLowerCase()}…</Typography>}
     </Box>
     {group && affected.includes(group) && warning}

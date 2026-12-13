@@ -346,7 +346,8 @@ it("switches Severity type without refetching and plots the observed breakdown i
   select("Severity Type", "Stacked Delta");
   expect(card.querySelectorAll(".MuiBarChart-element")).toHaveLength(4);
   const low = within(card).getByRole("row", { name: "Low" });
-  expect(within(low).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["5", "5", "5", "—"]);
+  // Last is the latest known value, even when the final bucket is missing.
+  expect(within(low).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["5", "5", "5", "5"]);
   expect(trendCalls()).toHaveLength(1);
 });
 it("offers only discovered node UID keys, selects custom without live inventory calls", async () => {
@@ -468,7 +469,14 @@ it("rejects mismatched data, retries and keeps consent explicit without writes",
 it("blocks selection overflow rather than silently truncating favourites", async () => {
   const settings = defaultUserSettings(); settings.appearance.dashboardFavouriteNamespaceFilters = true; saveUserSettings(settings);
   render(<UserSettingsProvider><DashboardHistoryTab {...props} favouriteNamespaces={Array.from({ length: 21 }, (_, i) => `synthetic-${i}`)} /></UserSettingsProvider>); await loaded();
+  const severity = screen.getByLabelText("Severity legend");
+  expect(screen.getByLabelText("Namespaces legend")).toBeTruthy();
   select("Namespaces Filter", "Favourites"); await screen.findByText(/exceeds the API limit/);
+  expect(screen.queryByLabelText("Namespaces legend")).toBeNull();
+  expect(screen.getByLabelText("Severity legend")).toBe(severity);
   await waitFor(() => expect(trendCalls()).toHaveLength(1));
   expect(within(screen.getByRole("combobox", { name: "Namespaces Filter" })).getByText("Favourites")).toBeTruthy();
+  select("Namespaces Filter", "Top 10");
+  await screen.findByLabelText("Namespaces legend");
+  expect(screen.queryByText(/exceeds the API limit/)).toBeNull();
 });
