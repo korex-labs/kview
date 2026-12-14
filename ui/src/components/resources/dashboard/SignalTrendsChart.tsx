@@ -130,7 +130,7 @@ const legendLineHeight = 1.5;
 const legendCellPaddingY = 0.25;
 
 export type TrendChartKind = "line" | "stacked-area" | "stacked-bar";
-export default function SignalTrendsChart({ group, onNavigate, title, lines, from, to, hours, preserveZero = false, kind = "line", emptyText }: { onNavigate?: HistoryNavigate; group?: HistoryGroup; emptyText?: string; title: string; lines: ChartLine[]; from: string; to: string; hours: number; preserveZero?: boolean; kind?: TrendChartKind }) {
+export default function SignalTrendsChart({ group, onNavigate, title, lines, from, to, hours, preserveZero = false, kind = "line", emptyText, hasSnapshot = true }: { hasSnapshot?: boolean; onNavigate?: HistoryNavigate; group?: HistoryGroup; emptyText?: string; title: string; lines: ChartLine[]; from: string; to: string; hours: number; preserveZero?: boolean; kind?: TrendChartKind }) {
   const theme = useTheme();
   const chartId = useId();
   const height = React.useContext(HistoryPlotHeight);
@@ -205,6 +205,8 @@ export default function SignalTrendsChart({ group, onNavigate, title, lines, fro
   };
   const timeAxis = { id: "time", data: timestamps, valueFormatter: (value: Date) => `${utcTime(value)} UTC`, tickLabelStyle: { fontSize: 10 } };
   const tooltip = { trigger: "axis" as const, sx: { maxWidth: "min(90vw, 680px)", "& td": { whiteSpace: "normal", overflowWrap: "anywhere" } } };
+  // Preserve the chart's color assignments while waiting for an accepted snapshot.
+  if (!hasSnapshot) return <Box sx={{ height }} />;
   return <Box sx={{ position: "relative", minWidth: 0, width: "100%" }}>
     {!lines.length || (kind === "stacked-bar" && !hasObservations && emptyText) ? <Box sx={{ height, px: 2, display: "grid", placeItems: "center", textAlign: "center" }}>
       <Typography variant="body2" color="text.secondary">{emptyText || "No retained series match this selection."}</Typography>

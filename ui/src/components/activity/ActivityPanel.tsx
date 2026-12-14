@@ -303,6 +303,7 @@ export default function ActivityPanel({
         </Tooltip>
         {open && (
           <AppIconButton
+            describeChild
             tooltip={maximized ? "Return the activity panel to the bottom of the window" : "Expand the activity panel to fill the window"}
             label={fullscreenLabel}
             aria-pressed={maximized}

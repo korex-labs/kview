@@ -134,7 +134,7 @@ describe("RightDrawer", () => {
     expect(parseFloat(expandedStyle.marginTop)).toBe(0);
     expect(expandedStyle.width).toBe("100%");
     expect(expandedStyle.height).toBe("100%");
-    expect(screen.getByRole("button", { name: "Restore drawer size" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Restore drawer size" }).getAttribute("title")).toBe("Return the drawer to its previous width");
 
     fireEvent.click(screen.getByRole("button", { name: "Restore drawer size" }));
     await waitFor(() => expect(drawerPaper()?.classList.contains("kview-right-drawer-expanded")).toBe(false));

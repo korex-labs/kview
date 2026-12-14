@@ -53,6 +53,7 @@ it.each(titles)("expands only %s and restores the same plot, legend and focus wi
   const plot = chart(title);
   const legend = screen.getByLabelText(`${title} legend`);
   const open = screen.getByRole("button", { name: `Expand ${title} chart` });
+  expect(open.getAttribute("title")).toBe("Expand the chart to fill the window");
   fireEvent.click(open); await flush();
   const dialog = screen.getByRole("dialog", { name: title });
   expect(dialog.contains(plot)).toBe(true);
@@ -210,7 +211,10 @@ it("treats disabled shared history as a global error even during a local selecti
   expect(screen.getByRole("alert").textContent).toContain("Signal history is off");
   expect(within(card("Nodes")).queryByRole("alert")).toBeNull();
   expect(screen.queryByLabelText("History diagnostics")).toBeNull();
-  for (const title of titles) expect(chart(title).querySelectorAll(".MuiLineChart-line")).toHaveLength(0);
+  for (const title of titles) {
+    expect(card(title).querySelectorAll(".MuiLineChart-line, .MuiBarChart-element")).toHaveLength(0);
+    expect(within(card(title)).queryByText(/No retained series/)).toBeNull();
+  }
 });
 it("tracks two pending chart edits against the accepted snapshot and ignores the superseded failure", async () => {
   render(<DashboardHistoryTab {...props} />); await flush();
@@ -288,7 +292,10 @@ it.each(["context", "token"] as const)("reloads all for period changes, aggregat
   expect(screen.queryByLabelText("History diagnostics")).toBeNull();
   for (const title of titles) expect(screen.queryByLabelText(`${title} chart header`)).toBeNull();
   await flush(); // The new identity must confirm recording before mounting its empty charts.
-  for (const title of titles) expect(chart(title).querySelectorAll(".MuiLineChart-line")).toHaveLength(0);
+  for (const title of titles) {
+    expect(card(title).querySelectorAll(".MuiLineChart-line, .MuiBarChart-element")).toHaveLength(0);
+    expect(within(card(title)).queryByText(/No retained series/)).toBeNull();
+  }
   await finish(2); expect(screen.queryByLabelText("History diagnostics")).toBeNull();
   await finish(3); expect(screen.getByLabelText("History diagnostics")).toBeTruthy();
 });

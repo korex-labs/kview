@@ -471,7 +471,8 @@ export default function ResourceDrawerShell({
         ) : null}
         {drawerLayout ? (
           <AppIconButton
-            tooltip={drawerExpanded ? "Restore drawer size" : "Expand drawer to full screen"}
+            describeChild
+            tooltip={drawerExpanded ? "Return the drawer to its previous width" : "Expand the drawer to fill the window"}
             label={drawerExpanded ? "Restore drawer size" : "Expand drawer to full screen"}
             onClick={drawerLayout.toggleExpanded}
             sx={{ flexShrink: 0, mt: 0.25 }}

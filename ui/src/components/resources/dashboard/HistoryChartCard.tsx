@@ -42,7 +42,7 @@ export default function HistoryChartCard({ title, actions, timeControls, childre
       <PanelTitle title={title} />
       {!expanded && actions}
       <Box sx={{ ml: "auto" }}>
-        <AppIconButton tooltip="Expand chart" size="small" label={`Expand ${title} chart`} aria-haspopup="dialog"
+        <AppIconButton describeChild tooltip="Expand the chart to fill the window" size="small" label={`Expand ${title} chart`} aria-haspopup="dialog"
           onClick={event => { event.currentTarget.focus(); setHeight(expandedHeight()); setExpanded(true); }}><FullscreenOutlinedIcon fontSize="small" /></AppIconButton>
       </Box>
     </Box>
@@ -61,7 +61,7 @@ export default function HistoryChartCard({ title, actions, timeControls, childre
       <DialogTitle id={`${titleId}-header`} sx={{ display: "flex", alignItems: "center", gap: 1, px: 2, py: 1 }}>
         <span id={titleId}>{title}</span>
         <Box sx={{ ml: "auto" }}>
-          <AppIconButton tooltip="Restore chart" autoFocus label={`Restore ${title} chart`} onClick={close}><FullscreenExitOutlinedIcon /></AppIconButton>
+          <AppIconButton describeChild tooltip="Return the chart to the dashboard" autoFocus label={`Restore ${title} chart`} onClick={close}><FullscreenExitOutlinedIcon /></AppIconButton>
         </Box>
       </DialogTitle>
       <DialogContent className="kview-native-scrollbar" sx={{ px: 2 }}>

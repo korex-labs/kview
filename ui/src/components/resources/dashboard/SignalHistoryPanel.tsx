@@ -257,7 +257,7 @@ function TrendRequest({ warm, toolbar, scoped, onNavigate, ruleLabels, query, to
     if (!points.length || points.some(p => p.changesCoverage !== "complete" || p.carriedForward)) return "No changes or first-seen signals recorded. Coverage is incomplete or unknown.";
     return "No changes or first-seen signals recorded in this period.";
   }, [data]);
-  const graph = (group: Group | "severity", title: string) => <HistoryGraph onNavigate={onNavigate} emptyText={group !== "severity" && snapshot?.query[`${group}Mode`] === "topChanges10" ? changesEmptyText : undefined} type={scoped[`${group}Type`]} title={title} group={group} series={data?.[group] || emptySeries} mode={group === "severity" ? "custom" : (snapshot?.query || query)[`${group}Mode`]} ruleLabels={group === "rules" ? ruleLabels : undefined} from={data?.from || query.from} to={data?.to || query.to} hours={samplesPerBucket} />;
+  const graph = (group: Group | "severity", title: string) => <HistoryGraph hasSnapshot={!!data} onNavigate={onNavigate} emptyText={group !== "severity" && snapshot?.query[`${group}Mode`] === "topChanges10" ? changesEmptyText : undefined} type={scoped[`${group}Type`]} title={title} group={group} series={data?.[group] || emptySeries} mode={group === "severity" ? "custom" : (snapshot?.query || query)[`${group}Mode`]} ruleLabels={group === "rules" ? ruleLabels : undefined} from={data?.from || query.from} to={data?.to || query.to} hours={samplesPerBucket} />;
   return <>
     {!affected.length && warning}
     {toolbar && !data && !error && !blocked && createPortal(<DashboardLoadingStatus tab="History">Loading signal trends…</DashboardLoadingStatus>, toolbar)}
@@ -273,13 +273,13 @@ function TrendRequest({ warm, toolbar, scoped, onNavigate, ruleLabels, query, to
 const groups: Group[] = ["rules", "nodes", "namespaces"];
 const emptySeries: TrendSeries[] = [];
 type TrendSnapshot = { data: SignalTrends; query: TrendQuery };
-const HistoryGraph = React.memo(function HistoryGraph({ onNavigate, title, group, series, mode, type, ruleLabels, from, to, hours, emptyText }: { onNavigate?: HistoryNavigate; emptyText?: string; title: string; group: Group | "severity"; series: TrendSeries[]; mode: TrendMode; type: SeverityChartType | HistoryChartType; ruleLabels?: ReadonlyMap<string, string>; from: string; to: string; hours: number }) {
+const HistoryGraph = React.memo(function HistoryGraph({ hasSnapshot, onNavigate, title, group, series, mode, type, ruleLabels, from, to, hours, emptyText }: { hasSnapshot: boolean; onNavigate?: HistoryNavigate; emptyText?: string; title: string; group: Group | "severity"; series: TrendSeries[]; mode: TrendMode; type: SeverityChartType | HistoryChartType; ruleLabels?: ReadonlyMap<string, string>; from: string; to: string; hours: number }) {
   // A ranked snapshot belongs to its accepted metric until the replacement arrives.
   const delta = group !== "severity" && mode.startsWith("top") ? mode === "topChanges10" : type === "stackedDelta";
   const lines = useMemo(() => group === "severity"
     ? (["high", "medium", "low"] as const).map((metric, i) => ({ key: metric, label: ["High", "Medium", "Low"][i], color: ["#d94b48", "#c69212", "#2688ce"][i], metric: delta ? (["deltaHigh", "deltaMedium", "deltaLow"] as const)[i] : metric, points: series[0]?.points || [] }))
     : trendLines(series, mode, delta ? "changes" : "active").map(line => group === "rules" && ruleLabels ? { ...line, label: signalTypeLabel(line.key, ruleLabels) } : line), [group, series, mode, delta, ruleLabels]);
-  return <SignalTrendsChart group={group} onNavigate={onNavigate} emptyText={emptyText} title={title} kind={delta ? "stacked-bar" : type === "stackedHistogram" ? "stacked-area" : "line"} preserveZero={group === "severity" || (delta && !mode.startsWith("top"))} lines={lines} from={from} to={to} hours={hours} />;
+  return <SignalTrendsChart hasSnapshot={hasSnapshot} group={group} onNavigate={onNavigate} emptyText={emptyText} title={title} kind={delta ? "stacked-bar" : type === "stackedHistogram" ? "stacked-area" : "line"} preserveZero={group === "severity" || (delta && !mode.startsWith("top"))} lines={lines} from={from} to={to} hours={hours} />;
 });
 function Diagnostics({ data }: { data: SignalTrends }) {
   const d = data.diagnostics;
