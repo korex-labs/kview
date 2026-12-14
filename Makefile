@@ -40,23 +40,26 @@ VERSION?=$(shell sh -c 'tag=""; \
 		printf "dev"; \
 	fi')
 GO_LDFLAGS=-X github.com/korex-labs/kview/v5/internal/buildinfo.Version=$(VERSION)
-DOCKER_RUN=docker run --rm --cpus=$(DOCKER_CPUS) --memory=$(DOCKER_MEMORY) \
+DOCKER_RUN_BASE=docker run --rm --cpus=$(DOCKER_CPUS) --memory=$(DOCKER_MEMORY) \
 	-e GOMAXPROCS=$(GOMAXPROCS) -e GOFLAGS="$(GOFLAGS)" \
 	-u $(shell id -u):$(shell id -g) \
 	-e HOME=/tmp \
 	-e GOCACHE=/workspace/.cache/go-build \
 	-e GOMODCACHE=/workspace/.cache/go-mod \
 	-e npm_config_cache=/workspace/.cache/npm \
+	-v "$(CURDIR):/workspace" -w /workspace
+DOCKER_RUN=$(DOCKER_RUN_BASE) $(DOCKER_IMAGE)
+
+E2E_IMAGE?=$(DOCKER_IMAGE)-e2e
+E2E_RUN=$(DOCKER_RUN_BASE) \
 	-e PLAYWRIGHT_BROWSERS_PATH=/workspace/.cache/ms-playwright \
 	-e PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/chromium \
 	$(KVIEW_E2E_KUBECONFIG_ENV) \
 	-e KVIEW_E2E_BACKEND_PORT \
 	-e KVIEW_E2E_UI_PORT \
-	-v "$(CURDIR):/workspace" \
 	$(KVIEW_E2E_KUBECONFIG_VOLUME) \
 	$(KVIEW_E2E_DOCKER_EXTRA_ARGS) \
-	-w /workspace \
-	$(DOCKER_IMAGE)
+	$(E2E_IMAGE)
 
 .DEFAULT_GOAL := all
 # Never multiply capped containers through make -j.
@@ -68,9 +71,10 @@ DOCKER_RUN=docker run --rm --cpus=$(DOCKER_CPUS) --memory=$(DOCKER_MEMORY) \
 all: install-git-hooks check build
 
 prepare-cache: install-git-hooks
-	mkdir -p .cache/go-build .cache/go-mod .cache/npm .cache/ms-playwright
+	mkdir -p .cache/go-build .cache/go-mod .cache/npm
 
 prepare-e2e-kubeconfig: prepare-cache
+	mkdir -p .cache/ms-playwright
 	@if [ -n "$(KVIEW_E2E_HOST_KUBECONFIG)" ]; then \
 		rm -rf "$(KVIEW_E2E_KUBECONFIG_BUNDLE)"; \
 		mkdir -p "$(KVIEW_E2E_KUBECONFIG_BUNDLE)"; \
@@ -187,11 +191,19 @@ generate-app-icons: install-git-hooks docker-image prepare-cache
 		-manifest packaging/windows/kview.exe.manifest \
 		-o cmd/kview/rsrc_windows_amd64.syso
 
-e2e: install-git-hooks docker-image prepare-e2e-kubeconfig
-	$(DOCKER_RUN) make local-e2e
+.PHONY: e2e-image
+e2e-image: docker-image
+ifeq ($(DOCKER_BUILD),0)
+	docker image inspect "$(E2E_IMAGE)" >/dev/null
+else
+	docker build --build-arg TOOLCHAIN_IMAGE="$(DOCKER_IMAGE)" -t "$(E2E_IMAGE)" - < Dockerfile.e2e
+endif
 
-e2e-screenshots: install-git-hooks docker-image prepare-e2e-kubeconfig
-	$(DOCKER_RUN) make local-e2e-screenshots SCREENSHOT_GREP="$(SCREENSHOT_GREP)"
+e2e: e2e-image prepare-e2e-kubeconfig
+	$(E2E_RUN) make local-e2e
+
+e2e-screenshots: e2e-image prepare-e2e-kubeconfig
+	$(E2E_RUN) make local-e2e-screenshots SCREENSHOT_GREP="$(SCREENSHOT_GREP)"
 
 build: install-git-hooks docker-image prepare-cache
 	$(DOCKER_RUN) make local-build OUTPUT=$(OUTPUT) VERSION=$(VERSION)

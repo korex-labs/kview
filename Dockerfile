@@ -10,7 +10,6 @@ COPY --from=node /usr/local /usr/local
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends \
 		ca-certificates \
-		chromium \
 		g++ \
 		pkg-config \
 		libgtk-3-dev \

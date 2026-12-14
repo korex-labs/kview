@@ -12,7 +12,13 @@ The UI toolchain expects Node.js `>=22.23.1`, matching `ui/package.json`.
 
 ## Commands
 
-Default Make targets run inside the project Docker build image:
+Only the Docker E2E targets build a separate Chromium image (`Dockerfile.e2e`)
+and pass browser settings and optional kubeconfig mounts. Run `make e2e-image`
+to prepare it without launching tests; `DOCKER_BUILD=0` requires it locally.
+The ordinary toolchain keeps the Playwright npm dependency for type checks
+and browser-free fixtures, but does not install Chromium.
+
+Run explicitly:
 
 ```bash
 make e2e
