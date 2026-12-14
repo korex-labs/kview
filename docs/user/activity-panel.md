@@ -66,7 +66,7 @@ The embedded Helm v4 client (`helm` or `h`) reads release Secrets in the session
 - `h get values web --revision 2` shows supplied values, not computed defaults. `h get manifest web` and `h get hooks web` highlight YAML automatically, without `-o`. `h get notes web` displays plain text. Each supports `--revision`; omitting it selects the latest revision.
 - **Treat get output as sensitive.** It may include credentials or Secret manifests in terminal scrollback. For a summary without names or values, `h compare values web --from 1 --to 2` counts added, removed and changed top-level keys. This is a kview extension, not a manifest diff.
 
-Each command accepts up to 8 MiB for the Kubernetes Secret list response and 32 MiB for all decoded release revisions combined. If the list is incomplete, a release cannot be decoded, or either limit is exceeded, the command fails instead of showing partial results. If `helm list` is too large, try `helm status NAME` for one release.
+`helm list` reads only Secret metadata (100 revisions per page, up to 100 pages and 32 MiB total). It selects the latest revision by Helm labels before applying filters and output limits; it does not inspect release contents. Each response is limited to 8 MiB. Commands for a named release also limit decoded revisions to 32 MiB combined. Incomplete results are not printed.
 
 **Local terminal formatting**
 

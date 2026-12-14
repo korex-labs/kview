@@ -56,10 +56,13 @@ func helm(ctx context.Context, cfg *rest.Config, namespace string, args []string
 	// With an empty server path URL.JoinPath can yield a relative Path.
 	// Compare absolute escaped paths; never normalize the outgoing request.
 	path := strings.TrimSuffix(base.EscapedPath(), "/") + "/api/v1/namespaces/" + namespace + "/secrets"
+	expected := url.Values{"labelSelector": {selector.AsSelector().String()}}
+	if o.op == "list" {
+		expected.Set("limit", "100")
+	}
 	pinned.Wrap(func(next http.RoundTripper) http.RoundTripper {
 		return roundTrip(func(r *http.Request) (*http.Response, error) {
-			q, err := url.ParseQuery(r.URL.RawQuery)
-			if err != nil || len(q) != 1 || len(q["labelSelector"]) != 1 || q.Get("labelSelector") != selector.AsSelector().String() {
+			if r.URL.RawQuery != expected.Encode() || (o.op == "list" && r.Header.Get("Accept") != helmListAccept) {
 				return nil, scope.deny("Helm storage selector mismatch")
 			}
 			if r.URL.EscapedPath() != path {
@@ -76,8 +79,7 @@ func helm(ctx context.Context, cfg *rest.Config, namespace string, args []string
 	if err != nil {
 		return errors.New("cannot initialize Helm storage client")
 	}
-	secrets := &boundedHelmSecrets{SecretInterface: client.Secrets(namespace), owner: ctx}
-	rels, err := driver.NewSecrets(secrets).Query(selector)
+	latest, versions, err := readHelmStorage(ctx, client, namespace, o, selector, expected)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -95,6 +97,9 @@ func helm(ctx context.Context, cfg *rest.Config, namespace string, args []string
 		if errors.Is(err, errHelmDecodedLimit) {
 			return errHelmDecodedLimit
 		}
+		if errors.Is(err, errHelmListLimit) {
+			return errHelmListLimit
+		}
 		if errors.Is(err, errHelmIncomplete) {
 			return errHelmIncomplete
 		}
@@ -103,9 +108,32 @@ func helm(ctx context.Context, cfg *rest.Config, namespace string, args []string
 		}
 		return errors.New("cannot read Helm release Secrets")
 	}
+	if err != nil {
+		return driver.ErrReleaseNotFound
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	result, err := o.result(ctx, latest, versions)
+	if err != nil {
+		return err
+	}
+	return writeHelmResult(ctx, streams, o, result)
+}
+
+func readHelmStorage(ctx context.Context, client *core.CoreV1Client, namespace string, o helmOptions, selector labels.Set, expected url.Values) (map[string]*release.Release, map[int]*release.Release, error) {
+	if o.op == "list" {
+		latest, err := helmListMetadata(ctx, client.RESTClient(), namespace, expected)
+		return latest, nil, err
+	}
+	secrets := &boundedHelmSecrets{SecretInterface: client.Secrets(namespace), owner: ctx}
+	rels, err := driver.NewSecrets(secrets).Query(selector)
+	if err != nil {
+		return nil, nil, err
+	}
 	// Query silently skips malformed releases. Never present an incomplete history.
 	if len(rels) != secrets.count {
-		return errHelmIncomplete
+		return nil, nil, errHelmIncomplete
 	}
 	// Validate the full response before selecting or emitting even one revision.
 	type key struct {
@@ -118,11 +146,11 @@ func helm(ctx context.Context, cfg *rest.Config, namespace string, args []string
 	for _, item := range rels {
 		r, ok := item.(*release.Release)
 		if !ok || r == nil || r.Info == nil || r.Namespace != namespace || r.Version < 1 || !validPart(r.Name) || len(r.Name) > 53 || (o.name != "" && r.Name != o.name) {
-			return errHelmIncomplete
+			return nil, nil, errHelmIncomplete
 		}
 		id := key{r.Name, r.Version}
 		if seen[id] || !validHelmStatus(r.Info.Status) {
-			return errHelmIncomplete
+			return nil, nil, errHelmIncomplete
 		}
 		seen[id] = true
 		if prev := latest[r.Name]; prev == nil || prev.Version < r.Version {
@@ -132,18 +160,15 @@ func helm(ctx context.Context, cfg *rest.Config, namespace string, args []string
 			versions[r.Version] = r
 		}
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	result, err := o.result(ctx, latest, versions)
-	if err != nil {
-		return err
-	}
+	return latest, versions, nil
+}
+
+func writeHelmResult(ctx context.Context, streams genericiooptions.IOStreams, o helmOptions, result any) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if text, ok := result.(string); ok {
-		_, err = streams.Out.Write([]byte(text))
+		_, err := streams.Out.Write([]byte(text))
 		return err
 	}
 	if o.format == "yaml" {

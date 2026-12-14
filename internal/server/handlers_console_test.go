@@ -126,10 +126,10 @@ func TestConsoleHTTP(t *testing.T) {
 				_, _ = fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","reason":"Forbidden","code":403,"message":"private fixture detail"}`)
 				return
 			}
-			if r.URL.RawQuery != "labelSelector=owner%3Dhelm" {
+			if r.URL.RawQuery != "labelSelector=owner%3Dhelm&limit=100" || r.Header.Get("Accept") != "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1" {
 				t.Error("unexpected Helm selector")
 			}
-			_, _ = fmt.Fprint(w, `{"kind":"SecretList","apiVersion":"v1","items":[]}`)
+			_, _ = fmt.Fprint(w, `{"kind":"PartialObjectMetadataList","apiVersion":"meta.k8s.io/v1","items":[]}`)
 		case "api/v1/namespaces/ns/events":
 			_, _ = fmt.Fprint(w, `{"kind":"EventList","apiVersion":"v1","items":[]}`)
 		case "version":

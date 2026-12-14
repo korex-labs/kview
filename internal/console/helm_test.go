@@ -24,6 +24,58 @@ import (
 	"k8s.io/client-go/rest"
 )
 
+func matchesHelmRequest(r *http.Request, selector string) bool {
+	q := r.URL.Query()
+	if q.Get("labelSelector") != selector {
+		return false
+	}
+	if selector == "owner=helm" {
+		return len(q) == 2 && q.Get("limit") == "100" && r.Header.Get("Accept") == "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1"
+	}
+	return len(q) == 1
+}
+
+func TestHelmListPages(t *testing.T) {
+	const page = `{"kind":"PartialObjectMetadataList","apiVersion":"meta.k8s.io/v1","metadata":{"resourceVersion":"42","continue":%q},"items":[{"metadata":{"namespace":"demo","name":"sh.helm.release.v1.app.v%d","labels":{"name":"app","owner":"helm","version":"%d","status":%q}}}]}`
+	for _, tc := range []struct {
+		name, second string
+		ok           bool
+	}{
+		{"newest on second page", fmt.Sprintf(page, "", 10, 10, "failed"), true},
+		{"duplicate", fmt.Sprintf(page, "", 2, 2, "failed"), false},
+		{"loop", fmt.Sprintf(page, "a+b=", 10, 10, "failed"), false},
+		{"wrong label", fmt.Sprintf(page, "", 10, 9, "failed"), false},
+		{"full data", `{"kind":"SecretList","apiVersion":"v1","items":[]}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				w.Header().Set("Content-Type", "application/json")
+				if calls == 1 {
+					if !matchesHelmRequest(r, "owner=helm") {
+						t.Error("expected paged metadata only")
+					}
+					_, _ = fmt.Fprintf(w, page, "a+b=", 2, 2, "deployed")
+					return
+				}
+				if calls != 2 || r.URL.Query().Get("continue") != "a+b=" || r.URL.Query().Get("labelSelector") != "owner=helm" || r.URL.Query().Get("limit") != "100" {
+					t.Error("unexpected continuation")
+					w.WriteHeader(400)
+					return
+				}
+				_, _ = fmt.Fprint(w, tc.second)
+			}))
+			defer srv.Close()
+			var out bytes.Buffer
+			err := Run(t.Context(), &rest.Config{Host: srv.URL}, "demo", "h list --failed --max 1", genericiooptions.IOStreams{Out: &out})
+			if calls != 2 || tc.ok && (err != nil || !strings.Contains(out.String(), `"revision":10`)) || !tc.ok && (err == nil || out.Len() != 0) {
+				t.Fatalf("calls=%d err=%v output=%q", calls, err, out.String())
+			}
+		})
+	}
+}
+
 func TestHelmLocalHelp(t *testing.T) {
 	var out bytes.Buffer
 	if err := Run(t.Context(), nil, "demo", "h help", genericiooptions.IOStreams{Out: &out}); err != nil || !strings.Contains(out.String(), "helm get hooks NAME") || !strings.Contains(out.String(), "--revision") {
@@ -70,7 +122,7 @@ func TestHelmConsole(t *testing.T) {
 			requests := 0
 			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				requests++
-				if r.Method != "GET" || r.URL.Path != "/proxy/api/v1/namespaces/demo/secrets" || len(r.URL.Query()) != 1 || r.URL.Query().Get("labelSelector") != tt.selector || r.Header.Get("Authorization") != "Bearer fixture-token" {
+				if r.Method != "GET" || r.URL.Path != "/proxy/api/v1/namespaces/demo/secrets" || !matchesHelmRequest(r, tt.selector) || r.Header.Get("Authorization") != "Bearer fixture-token" {
 					t.Errorf("unexpected request: %s %s", r.Method, r.URL)
 				}
 				w.Header().Set("Content-Type", "application/json")
@@ -82,6 +134,16 @@ func TestHelmConsole(t *testing.T) {
 				items, err := secrets.List(r.Context(), metav1.ListOptions{LabelSelector: tt.selector})
 				if err != nil {
 					t.Error(err)
+					return
+				}
+				if tt.selector == "owner=helm" {
+					list := metav1.PartialObjectMetadataList{TypeMeta: metav1.TypeMeta{Kind: "PartialObjectMetadataList", APIVersion: "meta.k8s.io/v1"}}
+					for _, secret := range items.Items {
+						list.Items = append(list.Items, metav1.PartialObjectMetadata{ObjectMeta: secret.ObjectMeta})
+					}
+					if err := json.NewEncoder(w).Encode(list); err != nil {
+						t.Error(err)
+					}
 					return
 				}
 				items.TypeMeta = metav1.TypeMeta{Kind: "SecretList", APIVersion: "v1"}
@@ -151,7 +213,7 @@ func TestHelmStorageLimits(t *testing.T) {
 			}))
 			defer srv.Close()
 			var out bytes.Buffer
-			err := Run(context.Background(), &rest.Config{Host: srv.URL}, "demo", "helm list", genericiooptions.IOStreams{Out: &out, ErrOut: &out})
+			err := Run(context.Background(), &rest.Config{Host: srv.URL}, "demo", "helm history app", genericiooptions.IOStreams{Out: &out, ErrOut: &out})
 			if tc.want == "" {
 				if err != nil || !strings.Contains(out.String(), `"app"`) {
 					t.Fatalf("valid boundary rejected: %v", err)
