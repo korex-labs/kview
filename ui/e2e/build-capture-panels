@@ -5,5 +5,5 @@ out="$ui/.capture-panels-dist"
 mkdir -p -- "$out"
 exec docker run --rm --pull=never --network=none --cpus=2 --memory=4g \
   --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$ui:/ui:ro" -v "$out:/capture-output:rw" \
-  -w /ui kview-build:go1.26.12-node22.23.1 node node_modules/vite/bin/vite.js build \
+  -w /ui kview-build:go1.27.5-node22.23.1 node node_modules/vite/bin/vite.js build \
   --config e2e/capture-panels/vite.config.mts --configLoader runner

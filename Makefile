@@ -5,7 +5,7 @@ OUTPUT=$(BINARY_NAME)
 DIST_DIR=dist
 GOOS?=linux
 GOARCH?=amd64
-DOCKER_IMAGE=kview-build:go1.26.12-node22.23.1
+DOCKER_IMAGE=kview-build:go1.27.5-node22.23.1
 DOCKER_BUILD?=1
 DOCKER_CPUS?=2
 DOCKER_MEMORY?=4g
@@ -245,7 +245,7 @@ local-lint-go: install-git-hooks
 		for dir in $$(go list -f '{{.Dir}}' ./... | grep -v '/$(UI_DIR)/node_modules/'); do \
 			GO_PACKAGES="$$GO_PACKAGES .$${dir#$$ROOT}"; \
 		done; \
-		go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2 run $$GO_PACKAGES
+		go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run $$GO_PACKAGES
 
 local-coverage: install-git-hooks
 	mkdir -p $(COVERAGE_DIR)

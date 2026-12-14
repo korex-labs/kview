@@ -28,8 +28,8 @@ func TestStartupDemandIndependentCellsSameContext(t *testing.T) {
 		t.Fatal("independent cell blocked")
 	}
 	select {
-	case <-blocked:
-		t.Fatal("gate not held")
+	case err := <-blocked:
+		t.Fatalf("gate not held: restore returned %v", err)
 	default:
 	}
 }

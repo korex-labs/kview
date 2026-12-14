@@ -196,17 +196,17 @@ func (m *manager) pruneRetentionMirror(bucket int, key []byte, now time.Time, ma
 		if len(parts) != 2 {
 			return
 		}
-		cluster, identity := string(parts[0]), string(parts[1])
+		cluster, identity := parts[0], parts[1]
 		if bucket == 2 {
 			m.signalHistoryMu.Lock()
-			if rec, ok := m.signalHistory[cluster][identity]; ok && signalHistoryExpired(rec, now, maxAge) {
-				delete(m.signalHistory[cluster], identity)
+			if rec, ok := m.signalHistory[string(cluster)][string(identity)]; ok && signalHistoryExpired(rec, now, maxAge) {
+				delete(m.signalHistory[string(cluster)], string(identity))
 			}
 			m.signalHistoryMu.Unlock()
 		} else {
 			m.signalAckMu.Lock()
-			if rec, ok := m.signalAck[cluster][identity]; ok && signalAcknowledgementExpired(rec, now, maxAge) {
-				delete(m.signalAck[cluster], identity)
+			if rec, ok := m.signalAck[string(cluster)][string(identity)]; ok && signalAcknowledgementExpired(rec, now, maxAge) {
+				delete(m.signalAck[string(cluster)], string(identity))
 			}
 			m.signalAckMu.Unlock()
 		}

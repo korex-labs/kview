@@ -1,6 +1,6 @@
 module github.com/korex-labs/kview/v5
 
-go 1.26.12
+go 1.27.5
 
 require (
 	github.com/evanphx/json-patch v5.9.11+incompatible
