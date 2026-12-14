@@ -1,6 +1,7 @@
 package console
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"github.com/spf13/cobra"
@@ -26,6 +27,7 @@ func logCommand(f *cmdutil.Factory, streams genericiooptions.IOStreams, scope *r
 	var tail, limit int64
 	var since time.Duration
 	var sinceTime string
+	var prefix bool
 	c := &cobra.Command{Use: "logs POD|deployment/NAME [CONTAINER]", Short: "Read or follow one pod log stream", Aliases: []string{"log"}, Args: cobra.RangeArgs(1, 2), RunE: func(c *cobra.Command, args []string) error {
 		pod := podName(args[0])
 		deployment, isDeployment := strings.CutPrefix(args[0], "deployment/")
@@ -41,6 +43,9 @@ func logCommand(f *cmdutil.Factory, streams genericiooptions.IOStreams, scope *r
 		if o.Container != "" && !validPart(o.Container) {
 			return errors.New("invalid container")
 		}
+		if prefix && o.Container == "" {
+			return errors.New("--prefix requires an explicit container (-c NAME or positional)")
+		}
 		if tail < -1 || limit < 0 || since < 0 || since > 0 && sinceTime != "" {
 			return errors.New("invalid log bounds")
 		}
@@ -51,7 +56,7 @@ func logCommand(f *cmdutil.Factory, streams genericiooptions.IOStreams, scope *r
 			o.LimitBytes = &limit
 		}
 		if since > 0 {
-			n := int64(since / time.Second)
+			n := int64(since.Round(time.Second) / time.Second)
 			if n == 0 {
 				n = 1
 			}
@@ -90,10 +95,14 @@ func logCommand(f *cmdutil.Factory, streams genericiooptions.IOStreams, scope *r
 			return err
 		}
 		defer r.Close()
+		if prefix {
+			return copyPrefixedLogs(streams.Out, r, fmt.Sprintf("[pod/%s/%s] ", pod, o.Container))
+		}
 		_, err = io.Copy(streams.Out, r)
 		return err
 	}}
 	flags := c.Flags()
+	flags.BoolVar(&prefix, "prefix", false, "Prefix lines with pod and container (requires explicit container)")
 	flags.StringVarP(&o.Container, "container", "c", "", "Container name")
 	flags.BoolVarP(&o.Follow, "follow", "f", false, "Follow until canceled")
 	flags.BoolVarP(&o.Previous, "previous", "p", false, "Previous container instance")
@@ -103,4 +112,35 @@ func logCommand(f *cmdutil.Factory, streams genericiooptions.IOStreams, scope *r
 	flags.StringVar(&sinceTime, "since-time", "", "RFC3339 start time")
 	flags.Int64Var(&limit, "limit-bytes", 0, "Maximum bytes")
 	return c
+}
+
+// Forward partial lines immediately, including when following a quiet stream.
+func copyPrefixedLogs(out io.Writer, src io.Reader, prefix string) error {
+	buf := make([]byte, 32*1024)
+	start := true
+	for {
+		n, err := src.Read(buf)
+		for chunk := buf[:n]; len(chunk) > 0; {
+			if start {
+				if _, e := io.WriteString(out, prefix); e != nil {
+					return e
+				}
+			}
+			end := bytes.IndexByte(chunk, '\n') + 1
+			start = end != 0
+			if end == 0 {
+				end = len(chunk)
+			}
+			if _, e := out.Write(chunk[:end]); e != nil {
+				return e
+			}
+			chunk = chunk[end:]
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
 }

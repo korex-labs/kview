@@ -3,6 +3,8 @@ import { Terminal } from "@xterm/xterm";
 import { afterEach, expect, it } from "vitest";
 import { localTerminalOutput } from "./localTerminalOutput";
 
+// xterm styling is intentional here; remove only SGR sequences for text comparisons.
+const sgr = /\x1b\[\d+m/g; // eslint-disable-line no-control-regex
 let term: Terminal;
 afterEach(() => term?.dispose());
 function consoleFor(command: string) {
@@ -32,7 +34,7 @@ it("colors only complete aligned STATUS and READY values", async () => {
   }
 });
 
-it.each(["k get pod/example --output=json", "helm list", "h get values example", "helm status example -o json", "k events --output json"])("renders lossless inline JSON for %s", async command => {
+it.each(["k get pod/example --output=json", "helm list", "h compare values app --from 1 --to 2", "h list --failed --max 3", "h get values example", "helm status example -o json", "k events --output json"])("renders lossless inline JSON for %s", async command => {
   const c = consoleFor(command);
   const input = '{"n":9223372036854775807,"n":-0.00e+2,"s":"\\u0061\\"\\n\u009b","list":[true,null,{}]}';
   for (const ch of input) c.append(ch);
@@ -67,7 +69,7 @@ it.each([false, true])("styles namespace lists without changing source layout (c
   for (let i = 0; i < source.length; i += 83) c.append(source.slice(i, i + 83));
   c.finish();
   const styled = writes.join("");
-  expect(styled.replace(/\x1b\[\d+m/g, "")).toBe(source + "\r\n");
+  expect(styled.replace(sgr, "")).toBe(source + "\r\n");
   expect(styled).toContain('\x1b[33m-0.00e+2');
   expect(styled.lastIndexOf('\x1b[34m"phase"')).toBeGreaterThan(styled.length * 0.9);
   expect(writes.length).toBeLessThan(source.length / 4000 + 4);
@@ -79,18 +81,37 @@ it("flushes a split, oversized string before plain diagnostics without leaking c
   const start = '{"annotation":"' + 'a'.repeat(140000) + '\\';
   c.append(start); expect(writes.length).toBeGreaterThan(1);
   c.append('"🪴'); c.append("denied", "stderr"); c.finish(false);
-  expect(writes.join("").replace(/\x1b\[\d+m/g, "")).toBe(start + '"🪴denied\r\n');
-  expect(writes.slice(-3)).toEqual([expect.stringMatching(/\x1b\[39m$/), "denied", "\r\n"]);
+  expect(writes.join("").replace(sgr, "")).toBe(start + '"🪴denied\r\n');
+  expect(writes.slice(-3)).toEqual([expect.stringContaining("\x1b[39m"), "denied", "\r\n"]);
 });
 
-it.each(["h list -oyaml", "helm get values example --output=yaml", "k list pods -A -o yaml", "kubectl get pod/test --output yaml", "k events -o=yaml", "k api-resources -o yaml"])("tees complete %s without changing stdout or copy text", cmd => {
+it.each(["h get manifest web", "helm get hooks app --revision=2", "helm -n demo get --revision 2 manifest app"])("highlights Helm YAML: %s", async cmd => {
+  const c = consoleFor(cmd);
+  const yaml = "---\n# Source: app/templates/a.yaml\nkind: Service\n---\nkind: Deployment\n";
+  c.append(yaml.slice(0, 37)); c.append(yaml.slice(37));
+  expect(c.finish()).toBe(yaml);
+  await c.flush();
+  expect(c.fg(2, 0)).toBe(4);
+  expect(c.fg(4, 0)).toBe(4);
+  expect(c.text(4)).toBe("kind: Deployment");
+});
+
+it("keeps Helm notes plain even for a release called manifest", async () => {
+  const c = consoleFor("h get notes manifest");
+  c.append("kind: example\n");
+  expect(c.finish()).toBeUndefined();
+  await c.flush();
+  expect(c.fg(0, 0)).toBeUndefined();
+});
+
+it.each(["k rollout history deploy/web --revision=2 -o yaml", "helm get values example --revision 2 -o yaml", "h list -oyaml", "helm get values example --output=yaml", "k list pods -A -o yaml", "kubectl get pod/test --output yaml", "k events -o=yaml", "k api-resources -o yaml"])("tees complete %s without changing stdout or copy text", cmd => {
   const chunks: string[] = [];
   const output = localTerminalOutput(cmd, s => chunks.push(s));
   const yaml = "---\nkey: |-\n  a: b\n  c\td\n# comment\n";
   for (const ch of yaml) output.append(ch);
   expect(output.finish()).toBe(yaml);
   expect(chunks.join("")).toContain("\x1b[34mkey\x1b[39m");
-  expect(chunks.join("").replace(/\x1b\[\d+m/g, "")).toBe(yaml);
+  expect(chunks.join("").replace(sgr, "")).toBe(yaml);
   expect(output.finish()).toBeUndefined();
 });
 
@@ -105,7 +126,7 @@ it.each(["k get pods -o yaml", "k describe pod/example"])("keeps %s colored beyo
     for (let i = 0; i < source.length; i += 701) output.append(source.slice(i, i + 701));
     expect(output.finish()).toBeUndefined();
     const styled = writes.join("");
-    expect(styled.replace(/\x1b\[\d+m/g, "")).toBe(source);
+    expect(styled.replace(sgr, "")).toBe(source);
     expect(styled).toContain("\x1b[34mlast\x1b[39m: true\n" + tail);
   }
 });

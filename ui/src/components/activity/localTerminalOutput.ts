@@ -1,3 +1,4 @@
+import { maxJson, prettyJson } from "../../utils/prettyJson";
 import { yamlLineParts } from "../shared/yamlLineParts";
 
 // Strip remote controls before writing to xterm, including split introducers.
@@ -5,7 +6,6 @@ export const plainOutput = (text: string) => text.replace(/(?![\n\t])\p{Cc}/gu, 
 export const plainLine = (text: string) => text.replace(/\r\n|[\r\n\t]/g, " ").replace(/\p{Cc}/gu, "");
 
 const color = (slot: number, text: string) => `\x1b[${slot}m${text}\x1b[39m`;
-const maxJson = 128 * 1024;
 const maxRow = 8192;
 
 type Mode = "plain" | "table" | "json" | "yaml" | "describe";
@@ -13,13 +13,29 @@ function outputMode(command: string): Mode {
   const [cli, verb, ...args] = command.trim().split(/\s+/);
   if (/^(k|kubectl)$/.test(cli) && verb === "describe") return "describe";
   const helm = /^(h|helm)$/.test(cli);
+  if (helm) {
+    // Manifest and hooks always emit YAML, even without an output flag.
+    const path: string[] = [];
+    const tokens = [verb, ...args];
+    for (let i = 0; i < tokens.length && path.length < 2; i++) {
+      const token = tokens[i];
+      if (token === "-n" || token === "--namespace" || token === "--revision") i++;
+      else if (token && !token.startsWith("-")) path.push(token);
+    }
+    if (path[0] === "get" && (path[1] === "manifest" || path[1] === "hooks")) return "yaml";
+    if (verb === "get" && args[0] !== "values") return "plain";
+  }
+  const history = verb === "rollout" && args[0] === "history";
   const get = /^(get|list)$/.test(verb);
-  if (helm ? !/^(get|list|history|status)$/.test(verb) : !/^(k|kubectl)$/.test(cli) || !(get || /^(events|api-resources)$/.test(verb))) return "plain";
+  if (helm ? !/^(get|list|history|status|compare)$/.test(verb) : !/^(k|kubectl)$/.test(cli) || !(get || history || /^(events|api-resources)$/.test(verb))) return "plain";
   let format = "";
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === "-o" || arg === "--output") format = args[++i];
     else if (/^(?:--output=|-o=?).+/.test(arg)) format = arg.replace(/^(?:--output=|-o=?)/, "");
+    else if (/^(?:--revision|--from|--to|--offset|--max|-m|-f|--filter|-L|--label-columns)$/.test(arg)) i++;
+    else if (/^--(?:revision|from|to|offset|max|filter|label-columns)=/.test(arg)) continue;
+    else if (/^(?:-q|-r|--(?:short|reverse|failed|pending|deployed|uninstalled|uninstalling|show-kind|show-labels|ignore-not-found))$/.test(arg)) continue;
     else if (/^(?:-n|-l|--for|--api-group|--verbs|--namespace|--selector|--field-selector)$/.test(arg)) i++;
     else if (/^(?:--(?:namespace|selector|field-selector)=.+|-A|--all-namespaces|--no-headers)$/.test(arg)) continue;
     else if (!/^[\w./,-]+$/.test(arg) || arg.startsWith("-")) return "plain"; // includes -w / --watch
@@ -27,35 +43,6 @@ function outputMode(command: string): Mode {
   if (format === "yaml") return "yaml";
   if (format === "json" || (helm && format === "")) return "json";
   return !helm && get && !args.includes("--no-headers") && (format === "" || format === "wide") ? "table" : "plain";
-}
-
-// Validate syntax only. Never render from parsed JS values: both duplicate
-// members and the spelling of numeric/string tokens belong to the CLI output.
-// Empty means invalid (plain output); undefined means valid but over budget.
-function prettyJson(text: string): string | undefined {
-  try { JSON.parse(text); } catch { return ""; }
-  const tokens = text.match(/"(?:\\.|[^"\\])*"|[{}[\],:]|[^\s{}[\],:"]+/g) ?? [];
-  let depth = 0, out = "";
-  const indent = () => "\n" + "  ".repeat(depth);
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    switch (t) {
-      case "{": case "[":
-        if (++depth > 64) return;
-        out += t;
-        if (tokens[i + 1] !== "}" && tokens[i + 1] !== "]") out += indent();
-        break;
-      case "}": case "]":
-        depth--;
-        if (tokens[i - 1] !== "{" && tokens[i - 1] !== "[") out += indent();
-        out += t; break;
-      case ":": out += ": "; break;
-      case ",": out += "," + indent(); break;
-      default: out += color(t.startsWith('"') ? tokens[i + 1] === ":" ? 34 : 32 : /^[-\d]/.test(t) ? 33 : 35, t);
-    }
-    if (out.length > 4 * maxJson) return;
-  }
-  return out + "\n";
 }
 
 // Stream the original layout once pretty-printing no longer fits. Carry only
@@ -244,7 +231,7 @@ export function localTerminalOutput(command: string, write: (text: string) => vo
     },
     finish(success = true) {
       if (success && mode === "json" && !streamingJson) {
-        const pretty = prettyJson(pending);
+        const pretty = prettyJson(pending, color);
         if (pretty === undefined) { streamingJson = true; drainJson(); }
         else if (pretty) { write(pretty); pending = ""; atLineStart = true; }
       } else if (success && pending && mode === "table") { write(row(pending)); pending = ""; }

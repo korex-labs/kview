@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,7 +18,8 @@ import (
 // Names samples one page. Never negotiate a full-object fallback or follow a
 // continuation: completing a word should not enumerate an entire namespace.
 func Names(ctx context.Context, cfg *rest.Config, namespace, resource string) ([]string, error) {
-	if len(validation.IsDNS1123Label(namespace)) != 0 || !validPart(resource) {
+	helmRelease := resource == "helm:release"
+	if len(validation.IsDNS1123Label(namespace)) != 0 || (!helmRelease && !validPart(resource)) {
 		return nil, errors.New("invalid completion scope")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -27,30 +29,41 @@ func Names(ctx context.Context, cfg *rest.Config, namespace, resource string) ([
 	if err != nil {
 		return nil, err
 	}
-	if _, err = s.discover(g); err != nil {
-		return nil, err
+	if helmRelease {
+		s.namePath = "api/v1/namespaces/" + namespace + "/secrets"
+	} else {
+		if _, err = s.discover(g); err != nil {
+			return nil, err
+		}
+		mapper, err := g.ToRESTMapper()
+		if err != nil {
+			return nil, err
+		}
+		res, err := mapper.ResourceFor(schema.ParseGroupResource(resource).WithVersion(""))
+		if err != nil {
+			return nil, err
+		}
+		route := observeRoute(res)
+		if !s.routes[route] {
+			return nil, errors.New("not a readable namespaced resource")
+		}
+		s.namePath = strings.TrimSuffix(route, res.Resource) + "namespaces/" + namespace + "/" + res.Resource
 	}
-	mapper, err := g.ToRESTMapper()
-	if err != nil {
-		return nil, err
+	request := g.disc.RESTClient().Get().AbsPath(s.namePath).SetHeader("Accept", "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1").Param("limit", "100")
+	if helmRelease {
+		request.Param("labelSelector", "owner=helm")
 	}
-	res, err := mapper.ResourceFor(schema.ParseGroupResource(resource).WithVersion(""))
-	if err != nil {
-		return nil, err
-	}
-	route := observeRoute(res)
-	if !s.routes[route] {
-		return nil, errors.New("not a readable namespaced resource")
-	}
-	s.namePath = strings.TrimSuffix(route, res.Resource) + "namespaces/" + namespace + "/" + res.Resource
-	raw, err := g.disc.RESTClient().Get().AbsPath(s.namePath).SetHeader("Accept", "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1").Param("limit", "100").DoRaw(ctx)
+	raw, err := request.DoRaw(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var list struct {
 		APIVersion, Kind string
 		Items            []struct {
-			Metadata struct{ Name, Namespace string }
+			Metadata struct {
+				Name, Namespace string
+				Labels          map[string]string
+			}
 		}
 	}
 	if err = json.Unmarshal(raw, &list); err != nil || list.Kind != "PartialObjectMetadataList" || list.APIVersion != "meta.k8s.io/v1" || len(list.Items) > 100 {
@@ -59,7 +72,16 @@ func Names(ctx context.Context, cfg *rest.Config, namespace, resource string) ([
 	names := map[string]bool{}
 	for _, it := range list.Items {
 		if it.Metadata.Namespace == namespace && validPart(it.Metadata.Name) {
-			names[it.Metadata.Name] = true
+			name := it.Metadata.Name
+			if helmRelease {
+				name = it.Metadata.Labels["name"]
+				rev, ok := strings.CutPrefix(it.Metadata.Name, "sh.helm.release.v1."+name+".v")
+				n, e := strconv.ParseUint(rev, 10, 31)
+				if !ok || e != nil || n == 0 || it.Metadata.Labels["owner"] != "helm" || len(name) > 53 || !validPart(name) {
+					continue
+				}
+			}
+			names[name] = true
 		}
 	}
 	result := make([]string, 0, len(names))

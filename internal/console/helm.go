@@ -4,96 +4,45 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/spf13/pflag"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+
 	release "helm.sh/helm/v4/pkg/release/v1"
 	"helm.sh/helm/v4/pkg/storage/driver"
-	"io"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/cli-runtime/pkg/genericiooptions"
 	core "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/rest"
-	"net/http"
-	"net/url"
 	"sigs.k8s.io/yaml"
-	"slices"
-	"sort"
-	"strings"
 )
-
-type helmRow struct {
-	Name      string `json:"name"`
-	Namespace string `json:"namespace"`
-	Revision  int    `json:"revision"`
-	Status    string `json:"status"`
-}
-
-// Only these complete positional forms dispatch. Completion uses the same
-// paths, release slots and flag definitions, never a separate Helm grammar.
-type helmForm struct {
-	Path    []string `json:"path"`
-	Release bool     `json:"release"`
-}
-
-var helmForms = []helmForm{
-	{[]string{"list"}, false},
-	{[]string{"status"}, true},
-	{[]string{"history"}, true},
-	{[]string{"get", "values"}, true},
-}
-
-var helmFormats = []string{"json", "yaml"}
-
-func helmFlags(namespace string) (*pflag.FlagSet, *string, *string) {
-	flags := pflag.NewFlagSet("helm", pflag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	ns := flags.StringP("namespace", "n", namespace, "Selected namespace")
-	format := flags.StringP("output", "o", helmFormats[0], strings.Join(helmFormats, " or "))
-	return flags, ns, format
-}
 
 // Read storage metadata rather than running the upstream status action: that
 // action follows the stored manifest and fetches arbitrary workload resources.
 func helm(ctx context.Context, cfg *rest.Config, namespace string, args []string, streams genericiooptions.IOStreams) error {
-	flags, ns, format := helmFlags(namespace)
-	if err := flags.Parse(args); err != nil {
-		return errors.New("unsupported helm flag or missing flag value")
-	}
-	args = flags.Args()
-	if len(validation.IsDNS1123Label(namespace)) != 0 || *ns != namespace {
-		return errors.New("helm requires the selected namespace")
-	}
-	if !slices.Contains(helmFormats, *format) {
-		return errors.New("expected json or yaml")
-	}
-	name := ""
-	op := ""
-	for _, form := range helmForms {
-		n := len(form.Path)
-		if len(args) < n || !slices.Equal(args[:n], form.Path) {
-			continue
-		}
-		if form.Release {
-			if len(args) != n+1 {
-				continue
+	if len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
+		var text strings.Builder
+		text.WriteString("Read-only Helm · selected namespace only. Stored get output can contain secrets.\n")
+		for _, form := range helmForms {
+			fmt.Fprintf(&text, "helm %s", strings.Join(form.Path, " "))
+			if form.Release {
+				text.WriteString(" NAME")
 			}
-			name = args[n]
-		} else if len(args) != n {
-			continue
+			fmt.Fprintf(&text, "  --%s\n", strings.Join(form.Flags, " --"))
 		}
-		op = strings.Join(form.Path, " ")
-		break
+		text.WriteString("compare values requires --from N --to N and shows change counts only.\n")
+		_, err := fmt.Fprint(streams.Out, text.String())
+		return err
 	}
-	if op == "" {
-		return errors.New("expected helm list, status NAME, history NAME or get values NAME")
+	o, err := parseHelm(namespace, args)
+	if err != nil {
+		return err
 	}
 	selector := labels.Set{"owner": "helm"}
-	if op != "list" {
-		if !validPart(name) || len(name) > 53 {
-			return errors.New("invalid release name")
-		}
-		selector["name"] = name
+	if o.name != "" {
+		selector["name"] = o.name
 	}
 	scope := requestScope{command: "get", namespace: namespace, routes: map[string]bool{"api/v1/secrets": true}}
 	pinned, err := scope.pin(ctx, cfg)
@@ -158,47 +107,49 @@ func helm(ctx context.Context, cfg *rest.Config, namespace string, args []string
 	if len(rels) != secrets.count {
 		return errHelmIncomplete
 	}
-	rows := make([]helmRow, 0, len(rels))
+	// Validate the full response before selecting or emitting even one revision.
+	type key struct {
+		name    string
+		version int
+	}
+	seen := make(map[key]bool, len(rels))
 	latest := map[string]*release.Release{}
+	versions := map[int]*release.Release{}
 	for _, item := range rels {
 		r, ok := item.(*release.Release)
-		if !ok || r == nil || r.Info == nil || r.Namespace != namespace || r.Version < 1 || !validPart(r.Name) || (name != "" && r.Name != name) {
-			return errors.New("invalid stored Helm release")
+		if !ok || r == nil || r.Info == nil || r.Namespace != namespace || r.Version < 1 || !validPart(r.Name) || len(r.Name) > 53 || (o.name != "" && r.Name != o.name) {
+			return errHelmIncomplete
 		}
+		id := key{r.Name, r.Version}
+		if seen[id] || !validHelmStatus(r.Info.Status) {
+			return errHelmIncomplete
+		}
+		seen[id] = true
 		if prev := latest[r.Name]; prev == nil || prev.Version < r.Version {
 			latest[r.Name] = r
 		}
-		if op == "history" {
-			rows = append(rows, helmRow{r.Name, namespace, r.Version, r.Info.Status.String()})
+		if o.name != "" {
+			versions[r.Version] = r
 		}
 	}
-	var result any
-	if op != "list" && latest[name] == nil {
-		return driver.ErrReleaseNotFound
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	switch op {
-	case "list":
-		for _, r := range latest {
-			rows = append(rows, helmRow{r.Name, namespace, r.Version, r.Info.Status.String()})
-		}
-		sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
-		result = rows
-	case "history":
-		sort.Slice(rows, func(i, j int) bool { return rows[i].Revision < rows[j].Revision })
-		result = rows
-	case "status":
-		r := latest[name]
-		result = helmRow{name, namespace, r.Version, r.Info.Status.String()}
-	case "get values":
-		result = latest[name].Config
-		if latest[name].Config == nil {
-			result = map[string]any{}
-		}
+	result, err := o.result(ctx, latest, versions)
+	if err != nil {
+		return err
 	}
-	if *format == "yaml" {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if text, ok := result.(string); ok {
+		_, err = streams.Out.Write([]byte(text))
+		return err
+	}
+	if o.format == "yaml" {
 		b, err := yaml.Marshal(result)
 		if err != nil {
-			return err
+			return errors.New("cannot format Helm output")
 		}
 		_, err = streams.Out.Write(b)
 		return err

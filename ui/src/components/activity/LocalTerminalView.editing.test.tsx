@@ -137,6 +137,49 @@ it("fetches only for a resource slot and ignores a pending Tab after cursor or d
   expect(row()).toMatch(/demox$/); expect(runLocalCommand).not.toHaveBeenCalled();
 });
 
+it("uses Suggest names for Helm in the terminal scope and never submits on Tab", async () => {
+  const fetcher = vi.fn().mockResolvedValue(Response.json({ names: ["shop", "billing"] }));
+  vi.stubGlobal("fetch", fetcher);
+  const { term, view, row, flush } = mount();
+  const toggle = view.getByRole("checkbox", { name: "Suggest names" });
+  term.resize(160, 24);
+  term.input("h get values sh");
+  fireEvent.click(toggle); term.input("\t"); await flush();
+  expect(fetcher).not.toHaveBeenCalled();
+  fireEvent.click(toggle); await act(async () => { term.input("\t"); }); await flush();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher).toHaveBeenCalledWith("/api/console/names", expect.objectContaining({
+    headers: expect.objectContaining({ "X-Kview-Context": "east" }),
+    body: JSON.stringify({ namespace: "blue", resource: "helm:release" }),
+  }));
+  expect(row()).toMatch(/h get values shop $/);
+  expect(runLocalCommand).not.toHaveBeenCalled();
+});
+
+it("turns off name lookup in this tab without losing the draft or accepting a late response", async () => {
+  let release!: (response: Response) => void;
+  const fetcher = vi.fn(() => new Promise<Response>(resolve => { release = resolve; }));
+  vi.stubGlobal("fetch", fetcher);
+  const { term, view, flush, row } = mount();
+  term.resize(160, 24);
+  term.input("k logs deployment/wo");
+  term.input("\t");
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  const toggle = view.getByRole("checkbox", { name: "Suggest names" });
+  fireEvent.click(toggle);
+  await act(async () => { release(Response.json({ names: ["worker"] })); });
+  await flush();
+  term.input("\t"); await flush();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(row()).toMatch(/deployment\/wo$/);
+  fireEvent.click(toggle);
+  term.input("\t");
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  await act(async () => { release(Response.json({ names: ["worker"] })); }); await flush();
+  expect(row()).toMatch(/deployment\/worker\s*$/);
+  expect(runLocalCommand).not.toHaveBeenCalled();
+});
+
 it("completes deployment/name only on Tab in the explicit tab context and namespace", async () => {
   const fetcher = vi.fn().mockResolvedValue(Response.json({names:["worker"]})); vi.stubGlobal("fetch",fetcher);
   const {term,flush,row}=mount(); term.resize(160, 24); term.input("k logs deployment/wo -n green");

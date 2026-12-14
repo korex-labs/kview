@@ -7,16 +7,21 @@ const own = (obj: object, key: string) => Object.prototype.hasOwnProperty.call(o
 function values(verb: string, flag: string, type: string) {
   if (type === "bool") return ["false", "true"];
   if (flag !== "-o" && flag !== "--output") return [];
-  return verb === "version" ? ["json", "yaml"] : catalog.formats;
+  return verb === "version" || verb === "rollout history" ? ["json", "yaml"] : catalog.formats;
 }
 
-// Only predict the next token. Release names are entered literally; never
-// send a Helm argument to kubectl resource discovery or name lookup.
-function helmChoices(words: string[], prefix: string, selected?: string): string[] {
+// Helm release names have a dedicated metadata source, never kubectl discovery.
+function helmChoices(words: string[], prefix: string, suffix: string[], selected?: string): string[] | NameSlot {
   const { forms, formats } = catalog.helm;
   const flags: Flags = catalog.helm.flags;
-  const valuesFor = (flag: string) => flags[flag] === "output" ? formats : selected ? [selected] : [];
+  const types: Flags = catalog.helm.types;
+  const used = new Set<string>();
+  const valuesFor = (flag: string) => flags[flag] === "output" ? formats :
+    flags[flag] === "namespace" && selected ? [selected] : types[flags[flag]] === "bool" ? ["false", "true"] : [];
   let matches = forms;
+  const supports = (form: typeof forms[number], flag: string) =>
+    form.flags.includes(flags[flag]) && (flag !== "-m" || form.path[0] === "list");
+  const available = () => Object.keys(flags).filter(flag => !used.has(flags[flag]) && matches.some(form => supports(form, flag)));
   let position = 0;
   let positionalOnly = false;
   for (let i = 1; i < words.length; i++) {
@@ -24,10 +29,15 @@ function helmChoices(words: string[], prefix: string, selected?: string): string
     if (!positionalOnly && word === "--") { positionalOnly = true; continue; }
     if (!positionalOnly && word.startsWith("-")) {
       const [flag] = word.split("=");
-      if (!own(flags, flag)) return [];
+      if (!own(flags, flag) || used.has(flags[flag])) return [];
+      matches = matches.filter(form => supports(form, flag));
+      if (!matches.length) return [];
+      used.add(flags[flag]);
+      if (types[flags[flag]] === "bool" && !word.includes("=")) continue;
       const value = word.includes("=") ? word.slice(flag.length + 1) : words[++i];
       if (value === undefined) return valuesFor(flag);
-      if (!value || ((flags[flag] === "output" || selected !== undefined) && !valuesFor(flag).includes(value))) return [];
+      if (!value || (valuesFor(flag).length && !valuesFor(flag).includes(value))) return [];
+      if (types[flags[flag]] === "int" && (!/^\d+$/.test(value) || (flags[flag] !== "offset" && !Number(value)))) return [];
       continue;
     }
     matches = matches.filter(({ path, release }) => path[position] === word ||
@@ -37,13 +47,21 @@ function helmChoices(words: string[], prefix: string, selected?: string): string
   }
   if (!positionalOnly && prefix.startsWith("-")) {
     const [flag] = prefix.split("=");
-    if (!prefix.includes("=")) return Object.keys(flags);
-    return own(flags, flag) ? valuesFor(flag).map(v => `${flag}=${v}`) : [];
+    if (!prefix.includes("=")) return available();
+    return available().includes(flag) ? valuesFor(flag).map(v => `${flag}=${v}`) : [];
   }
   const next = matches.flatMap(({ path }) => path.slice(position, position + 1));
   if (next.length) return [...new Set(next)];
+  if (matches.some(form => form.release && form.path.length === position) && /^[a-z0-9.-]*$/.test(prefix)) {
+    // Validate flags after the cursor too, especially an overriding namespace.
+    if (suffix.length) {
+      const checked = helmChoices([...words, "placeholder", ...suffix], "", [], selected);
+      if (!Array.isArray(checked) || !checked.length) return [];
+    }
+    return { resource: "helm:release", lead: "" };
+  }
   return !prefix && !positionalOnly && matches.some(({ path, release }) => position === path.length + Number(release))
-    ? Object.keys(flags) : [];
+    ? available() : [];
 }
 
 // Like the dispatcher, tokenize on whitespace, not shell quoting. Consume flag
@@ -52,7 +70,7 @@ type NameSlot = { resource: string; lead: string; namespace?: string };
 function choices(words: string[], prefix: string, suffix: string[], selected?: string): string[] | "resources" | NameSlot {
   if (!words.length) return [...catalog.clients, "help"];
   if (!catalog.clients.includes(words[0])) return [];
-  if (catalog.helm.clients.includes(words[0])) return helmChoices(words, prefix, selected);
+  if (catalog.helm.clients.includes(words[0])) return helmChoices(words, prefix, suffix, selected);
   const commands = verbs;
   let verb = "";
   let flags: Flags = catalog.flags;
@@ -140,8 +158,8 @@ function completionSlot(line: string, cursor: number, selected?: string) {
   return { before, prefix, choices: choices(before.match(/\S+/g) ?? [], prefix, line.slice(cursor).replace(/^\S*/, "").match(/\S+/g) ?? [], selected) };
 }
 
-export function nameSlot(line: string, cursor: number) {
-  const slot = completionSlot(line, cursor).choices;
+export function nameSlot(line: string, cursor: number, selected?: string) {
+  const slot = completionSlot(line, cursor, selected).choices;
   return typeof slot === "object" && !Array.isArray(slot) ? slot : undefined;
 }
 

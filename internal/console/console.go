@@ -149,6 +149,11 @@ func kubectlCommand(ctx context.Context, cfg *rest.Config, namespace string, str
 	flags := cmd.Flags()
 	flags.StringVarP(o.PrintFlags.OutputFormat, "output", "o", "", "Output: wide, name, json or yaml")
 	flags.BoolVar(o.PrintFlags.NoHeaders, "no-headers", false, "Hide column headers")
+	flags.BoolVar(&o.IgnoreNotFound, "ignore-not-found", false, "Suppress NotFound for named objects")
+	human := o.PrintFlags.HumanReadableFlags
+	flags.BoolVar(human.ShowLabels, "show-labels", false, "Show all labels in the last column")
+	flags.BoolVar(human.ShowKind, "show-kind", false, "Show the resource kind")
+	flags.StringSliceVarP(human.ColumnLabels, "label-columns", "L", nil, "Show the specified labels as columns")
 	flags.BoolVarP(&o.Watch, "watch", "w", false, "Watch for changes")
 	flags.BoolVarP(&o.AllNamespaces, "all-namespaces", "A", false, "List across namespaces")
 	return root

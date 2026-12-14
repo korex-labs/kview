@@ -23,10 +23,27 @@
       "helm"
     ],
     "flags": {
+      "--deployed": "deployed",
+      "--failed": "failed",
+      "--filter": "filter",
+      "--from": "from",
+      "--max": "max",
       "--namespace": "namespace",
+      "--offset": "offset",
       "--output": "output",
+      "--pending": "pending",
+      "--reverse": "reverse",
+      "--revision": "revision",
+      "--short": "short",
+      "--to": "to",
+      "--uninstalled": "uninstalled",
+      "--uninstalling": "uninstalling",
+      "-f": "filter",
+      "-m": "max",
       "-n": "namespace",
-      "-o": "output"
+      "-o": "output",
+      "-q": "short",
+      "-r": "reverse"
     },
     "formats": [
       "json",
@@ -37,28 +54,120 @@
         "path": [
           "list"
         ],
-        "release": false
+        "release": false,
+        "flags": [
+          "namespace",
+          "output",
+          "filter",
+          "reverse",
+          "short",
+          "offset",
+          "max",
+          "deployed",
+          "failed",
+          "pending",
+          "uninstalling",
+          "uninstalled"
+        ]
       },
       {
         "path": [
           "status"
         ],
-        "release": true
+        "release": true,
+        "flags": [
+          "namespace",
+          "output",
+          "revision"
+        ]
       },
       {
         "path": [
           "history"
         ],
-        "release": true
+        "release": true,
+        "flags": [
+          "namespace",
+          "output",
+          "max"
+        ]
       },
       {
         "path": [
           "get",
           "values"
         ],
-        "release": true
+        "release": true,
+        "flags": [
+          "namespace",
+          "output",
+          "revision"
+        ]
+      },
+      {
+        "path": [
+          "get",
+          "manifest"
+        ],
+        "release": true,
+        "flags": [
+          "namespace",
+          "revision"
+        ]
+      },
+      {
+        "path": [
+          "get",
+          "notes"
+        ],
+        "release": true,
+        "flags": [
+          "namespace",
+          "revision"
+        ]
+      },
+      {
+        "path": [
+          "get",
+          "hooks"
+        ],
+        "release": true,
+        "flags": [
+          "namespace",
+          "revision"
+        ]
+      },
+      {
+        "path": [
+          "compare",
+          "values"
+        ],
+        "release": true,
+        "flags": [
+          "namespace",
+          "output",
+          "from",
+          "to"
+        ]
       }
-    ]
+    ],
+    "types": {
+      "deployed": "bool",
+      "failed": "bool",
+      "filter": "string",
+      "from": "int",
+      "max": "int",
+      "namespace": "string",
+      "offset": "int",
+      "output": "string",
+      "pending": "bool",
+      "reverse": "bool",
+      "revision": "int",
+      "short": "bool",
+      "to": "int",
+      "uninstalled": "bool",
+      "uninstalling": "bool"
+    }
   },
   "resources": [
     "cj",
@@ -147,6 +256,7 @@
       "-w": "bool"
     },
     "explain": {
+      "--api-version": "string",
       "--help": "bool",
       "--namespace": "string",
       "-h": "bool",
@@ -156,12 +266,17 @@
       "--all-namespaces": "bool",
       "--field-selector": "string",
       "--help": "bool",
+      "--ignore-not-found": "bool",
+      "--label-columns": "stringSlice",
       "--namespace": "string",
       "--no-headers": "bool",
       "--output": "string",
       "--selector": "string",
+      "--show-kind": "bool",
+      "--show-labels": "bool",
       "--watch": "bool",
       "-A": "bool",
+      "-L": "stringSlice",
       "-h": "bool",
       "-l": "string",
       "-n": "string",
@@ -178,12 +293,17 @@
       "--all-namespaces": "bool",
       "--field-selector": "string",
       "--help": "bool",
+      "--ignore-not-found": "bool",
+      "--label-columns": "stringSlice",
       "--namespace": "string",
       "--no-headers": "bool",
       "--output": "string",
       "--selector": "string",
+      "--show-kind": "bool",
+      "--show-labels": "bool",
       "--watch": "bool",
       "-A": "bool",
+      "-L": "stringSlice",
       "-h": "bool",
       "-l": "string",
       "-n": "string",
@@ -196,6 +316,7 @@
       "--help": "bool",
       "--limit-bytes": "int64",
       "--namespace": "string",
+      "--prefix": "bool",
       "--previous": "bool",
       "--since": "duration",
       "--since-time": "string",
@@ -213,6 +334,7 @@
       "--help": "bool",
       "--limit-bytes": "int64",
       "--namespace": "string",
+      "--prefix": "bool",
       "--previous": "bool",
       "--since": "duration",
       "--since-time": "string",
@@ -233,9 +355,11 @@
     "rollout history": {
       "--help": "bool",
       "--namespace": "string",
+      "--output": "string",
       "--revision": "int64",
       "-h": "bool",
-      "-n": "string"
+      "-n": "string",
+      "-o": "string"
     },
     "rollout status": {
       "--help": "bool",
@@ -284,7 +408,7 @@
       "-n": "string"
     },
     "wait": {
-      "--for": "string",
+      "--for": "stringArray",
       "--help": "bool",
       "--namespace": "string",
       "--timeout": "duration",

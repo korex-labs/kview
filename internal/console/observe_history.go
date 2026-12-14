@@ -17,9 +17,10 @@ import (
 
 // Deployments retain templates in owned ReplicaSets; the other two controllers
 // retain strategic merge patches. Never substitute the live template for history.
-func observeHistory(ctx context.Context, apps appsclient.AppsV1Interface, resource, namespace, name string, revision int64, out io.Writer) error {
+func observeHistory(ctx context.Context, apps appsclient.AppsV1Interface, resource, namespace, name string, revision int64, output string, out io.Writer) error {
 	causes := map[int64]string{}
 	var template *corev1.PodTemplateSpec
+	var historical any
 	switch resource {
 	case "deployments":
 		d, err := apps.Deployments(namespace).Get(ctx, name, metav1.GetOptions{})
@@ -41,6 +42,8 @@ func observeHistory(ctx context.Context, apps appsclient.AppsV1Interface, resour
 			causes[n] = rs.Annotations["kubernetes.io/change-cause"]
 			if n == revision {
 				template = &rs.Spec.Template
+				rs.APIVersion, rs.Kind = "apps/v1", "ReplicaSet"
+				historical = rs
 			}
 		}
 	case "daemonsets", "statefulsets":
@@ -51,12 +54,14 @@ func observeHistory(ctx context.Context, apps appsclient.AppsV1Interface, resour
 			if err != nil {
 				return err
 			}
+			d.APIVersion, d.Kind = "apps/v1", "DaemonSet"
 			owner, sel = d, d.Spec.Selector
 		} else {
 			d, err := apps.StatefulSets(namespace).Get(ctx, name, metav1.GetOptions{})
 			if err != nil {
 				return err
 			}
+			d.APIVersion, d.Kind = "apps/v1", "StatefulSet"
 			owner, sel = d, d.Spec.Selector
 		}
 		selector, err := metav1.LabelSelectorAsSelector(sel)
@@ -88,6 +93,7 @@ func observeHistory(ctx context.Context, apps appsclient.AppsV1Interface, resour
 					return err
 				}
 				template = &result.Spec.Template
+				historical = json.RawMessage(merged)
 			}
 		}
 	default:
@@ -96,6 +102,21 @@ func observeHistory(ctx context.Context, apps appsclient.AppsV1Interface, resour
 	if revision > 0 {
 		if template == nil {
 			return fmt.Errorf("revision %d not found", revision)
+		}
+		// Like kubectl GetHistory, print the owned ReplicaSet or the
+		// controller reconstructed from its historical strategic patch.
+		if output == "json" {
+			encoder := json.NewEncoder(out)
+			encoder.SetIndent("", "  ")
+			return encoder.Encode(historical)
+		}
+		if output == "yaml" {
+			body, err := yaml.Marshal(historical)
+			if err != nil {
+				return err
+			}
+			_, err = out.Write(body)
+			return err
 		}
 		body, err := yaml.Marshal(template)
 		if err != nil {

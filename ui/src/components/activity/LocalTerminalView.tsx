@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Box, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
+import { Box, Checkbox, FormControlLabel, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
 import CodeBlock from "../shared/CodeBlock";
-import { AppButton } from "../shared/AppActions";
+import { AppButton, DialogActionButton } from "../shared/AppActions";
 import { createActivityXterm } from "./activityXterm";
 import { localLabel, useLocalTerminals, type LocalTerminal } from "./localTerminals";
 import { commandLimitMessage, commandTooLong } from "./runLocalCommandLimits";
@@ -19,11 +19,12 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
   const host = useRef<HTMLDivElement>(null);
   const visible = useRef(active);
   const { close } = useLocalTerminals();
-  const controls = useRef<{ focus(): void; interrupt(): void } | null>(null);
+  const controls = useRef<{ focus(): void; interrupt(): void; stopNames(): void } | null>(null);
   const [status, setStatus] = useState("Ready");
   const [yaml, setYaml] = useState<string>();
   const [describeYaml, setDescribeYaml] = useState(false);
   const [viewYaml, setViewYaml] = useState(false);
+  const suggestNames = useRef(true);
   const revision = useRef(0);
   useLayoutEffect(() => { visible.current = active; revision.current++; }, [active]);
 
@@ -132,9 +133,10 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
       const line = editor.draft.join("");
       const offset = completionOffset(editor);
       let resources: string[] | undefined;
-      const slot = nameSlot(line, offset);
+      const slot = nameSlot(line, offset, session.namespace);
       let names: string[] | undefined;
       if (slot) {
+        if (!suggestNames.current) return;
         const ns = slot.namespace ?? session.namespace;
         if (!session.context.trim() || !token || !ns || ns.length > 63 || !/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(ns)) return;
         const request = new AbortController();
@@ -190,7 +192,7 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
     observer?.observe(node);
     window.addEventListener("resize", fit);
-    controls.current = { focus() { fit(); term.focus(); }, interrupt };
+    controls.current = { focus() { fit(); term.focus(); }, interrupt, stopNames() { pendingNames?.abort(); } };
     return () => {
       pendingNames?.abort();
       lifetime.abort();
@@ -206,7 +208,16 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
 
   return <Box aria-label={localLabel(session)} role="region" sx={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, bgcolor: "var(--code-bg)" }}>
     <Box sx={{ display: "flex", alignItems: "center", gap: 1, px: 1 }}>
-      <Typography variant="caption" sx={{ flex: 1 }}>Local API console · Type help for supported commands. Tab completes input; Enter runs it.</Typography>
+      <Typography variant="caption" sx={{ flex: 1 }}>Local API console · Read-only · Type help for commands. Tab completes; Enter runs.</Typography>
+      <FormControlLabel sx={{ m: 0 }} label={<Typography variant="caption">Suggest names</Typography>}
+        title="Use Tab to suggest Kubernetes object names or Helm releases in this terminal"
+        control={<Checkbox size="small" defaultChecked sx={{ p: 0.5 }} onChange={event => {
+          suggestNames.current = event.target.checked;
+          if (!event.target.checked) {
+            revision.current++;
+            controls.current?.stopNames();
+          }
+        }} />} />
       <Typography role="status" variant="caption">{status}</Typography>
       {yaml !== undefined && <AppButton onClick={() => setViewYaml(true)}>View YAML</AppButton>}
       {status === "Running" && <AppButton onClick={() => { controls.current?.interrupt(); controls.current?.focus(); }}>Interrupt (Ctrl+C)</AppButton>}
@@ -214,7 +225,7 @@ export default function LocalTerminalView({ session, token, active, focusNonce }
     {active && viewYaml && yaml !== undefined && <Dialog open fullWidth maxWidth="lg" aria-label="YAML output" onClose={() => { setViewYaml(false); setYaml(undefined); }}>
       <DialogTitle>{describeYaml ? "YAML output · resource fields only" : "YAML output"}</DialogTitle>
       <DialogContent sx={{ height: "65vh" }}><CodeBlock code={yaml} language="yaml" /></DialogContent>
-      <DialogActions><AppButton onClick={() => { setViewYaml(false); setYaml(undefined); }}>Close</AppButton></DialogActions>
+      <DialogActions><DialogActionButton action="cancel" onClick={() => { setViewYaml(false); setYaml(undefined); }}>Close</DialogActionButton></DialogActions>
     </Dialog>}
     <Box ref={host} sx={{ flex: 1, minHeight: 0, overflow: "hidden" }} />
   </Box>;

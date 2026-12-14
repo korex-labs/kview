@@ -24,11 +24,19 @@ import (
 	"k8s.io/client-go/rest"
 )
 
+func TestHelmLocalHelp(t *testing.T) {
+	var out bytes.Buffer
+	if err := Run(t.Context(), nil, "demo", "h help", genericiooptions.IOStreams{Out: &out}); err != nil || !strings.Contains(out.String(), "helm get hooks NAME") || !strings.Contains(out.String(), "--revision") {
+		t.Fatalf("%s: %v", out.String(), err)
+	}
+}
 func TestHelmConsole(t *testing.T) {
 	secrets := fake.NewSimpleClientset().CoreV1().Secrets("demo")
 	db := storage.Init(driver.NewSecrets(secrets))
 	for _, rev := range []int{2, 1} {
-		r := &release.Release{Name: "app", Namespace: "demo", Version: rev, Info: &release.Info{Status: "deployed"}, Manifest: "not a resource to fetch", Config: map[string]any{"image": fmt.Sprintf("v%d", rev)}}
+		r := &release.Release{Name: "app", Namespace: "demo", Version: rev, Info: &release.Info{Status: "deployed", Notes: fmt.Sprintf("private notes %d", rev)},
+			Manifest: fmt.Sprintf("private manifest %d", rev),
+			Hooks:    []*release.Hook{{Path: "test", Manifest: fmt.Sprintf("private hook %d", rev)}}, Config: map[string]any{"image": fmt.Sprintf("v%d", rev)}}
 		if err := db.Create(r); err != nil {
 			t.Fatal(err)
 		}
@@ -42,6 +50,17 @@ func TestHelmConsole(t *testing.T) {
 		{"helm -n demo status app", "name=app,owner=helm", `{"name":"app","namespace":"demo","revision":2,"status":"deployed"}`, false},
 		{"helm history app", "name=app,owner=helm", `[{"name":"app","namespace":"demo","revision":1,"status":"deployed"},{"name":"app","namespace":"demo","revision":2,"status":"deployed"}]`, false},
 		{"helm get values app -o yaml", "name=app,owner=helm", "image: v2", false},
+		{"h list -qrf ^app$ --deployed -m 1 --offset 0", "owner=helm", `["app"]`, false},
+		{"h list --pending --failed", "owner=helm", `[]`, false},
+		{"h list --offset=1", "owner=helm", `[]`, false},
+		{"helm status app --revision=1", "name=app,owner=helm", `{"name":"app","namespace":"demo","revision":1,"status":"deployed"}`, false},
+		{"h history app --max 1", "name=app,owner=helm", `[{"name":"app","namespace":"demo","revision":2,"status":"deployed"}]`, false},
+		{"h get values app --revision 1", "name=app,owner=helm", `{"image":"v1"}`, false},
+		{"helm --revision 1 get manifest app", "name=app,owner=helm", "private manifest 1", false},
+		{"h get notes app", "name=app,owner=helm", "private notes 2", false},
+		{"h get hooks app --revision=1", "name=app,owner=helm", "---\n# Source: test\nprivate hook 1", false},
+		{"h compare values app --from 1 --to 2", "name=app,owner=helm", `{"from":1,"to":2,"added":0,"removed":0,"changed":1}`, false},
+		{"h get hooks app", "name=app,owner=helm", "", true},
 		{"helm list", "owner=helm", "", true},
 		{"helm status app", "name=app,owner=helm", "", true},
 		{"helm history app", "name=app,owner=helm", "", true},
@@ -94,10 +113,10 @@ func TestHelmStorageLimits(t *testing.T) {
 		encoded := base64.StdEncoding.EncodeToString(raw)
 		return `{"data":{"release":"` + base64.StdEncoding.EncodeToString([]byte(encoded)) + `"}}`
 	}
-	compressed := func(size int) string {
+	compressed := func(size int, revision string) string {
 		var b bytes.Buffer
 		z := gzip.NewWriter(&b)
-		if _, err := z.Write([]byte(valid + strings.Repeat(" ", size-len(valid)))); err != nil {
+		if _, err := z.Write([]byte(strings.Replace(valid, `"version":1`, `"version":`+revision, 1) + strings.Repeat(" ", size-len(valid)))); err != nil {
 			t.Fatal(err)
 		}
 		if err := z.Close(); err != nil {
@@ -106,15 +125,16 @@ func TestHelmStorageLimits(t *testing.T) {
 		return item(b.Bytes())
 	}
 	one := item([]byte(valid))
-	half := compressed(helmDecodedLimit / 2)
+	half := compressed(helmDecodedLimit/2, "1")
 	for _, tc := range []struct {
 		name, items, want string
 		wire              int
 	}{
 		{"exact response", one, "", helmResponseLimit},
+		{"duplicate revision", one + "," + one, "invalid Helm", 0},
 		{"large response", one, "8 MiB", helmResponseLimit + 1},
-		{"exact decoded", half + "," + half, "", 0},
-		{"large decoded", half + "," + compressed(helmDecodedLimit/2+1), "32 MiB", 0},
+		{"exact decoded", half + "," + compressed(helmDecodedLimit/2, "2"), "", 0},
+		{"large decoded", half + "," + compressed(helmDecodedLimit/2+1, "2"), "32 MiB", 0},
 		{"SDK skipped invalid JSON", one + "," + item([]byte(`not json`)), "invalid Helm", 0},
 		{"bad gzip", one + "," + item([]byte{31, 139, 8, 1}), "invalid Helm", 0},
 	} {
@@ -166,9 +186,60 @@ func TestHelmStorageCancel(t *testing.T) {
 	}
 }
 
+func TestHelmMissingRevisionAndUnsafeText(t *testing.T) {
+	raw := `{"name":"app","namespace":"demo","version":2,"info":{"status":"deployed","notes":"private\u001b[0m"},"manifest":"private","hooks":[{"manifest":"private"},null]}`
+	encoded := base64.StdEncoding.EncodeToString([]byte(raw))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"apiVersion":"v1","kind":"SecretList","items":[{"data":{"release":%q}}]}`, base64.StdEncoding.EncodeToString([]byte(encoded)))
+	}))
+	defer srv.Close()
+	for _, line := range []string{
+		"h get notes app", "h get hooks app", "h status app --revision 1",
+		"h get manifest app --revision 1", "h compare values app --from 2 --to 3",
+	} {
+		var out bytes.Buffer
+		err := Run(context.Background(), &rest.Config{Host: srv.URL}, "demo", line, genericiooptions.IOStreams{Out: &out, ErrOut: &out})
+		if err == nil || out.Len() != 0 || strings.Contains(err.Error(), "private") {
+			t.Fatalf("%s: expected safe failure with no output", line)
+		}
+		if (strings.Contains(line, "--revision") || strings.Contains(line, "--to")) && err.Error() != "Helm revision not found" {
+			t.Fatalf("%s: %v", line, err)
+		}
+	}
+}
+
+func TestHelmComparisonBounds(t *testing.T) {
+	a := &release.Release{Version: 4, Config: map[string]any{"removed": nil, "nested": []any{1, 2}}}
+	b := &release.Release{Version: 5, Config: map[string]any{"added": nil, "nested": []any{2, 1}}}
+	got, err := compareHelmValues(context.Background(), a, b)
+	if err != nil || got != (helmComparison{From: 4, To: 5, Added: 1, Removed: 1, Changed: 1}) {
+		t.Fatalf("comparison: %+v %v", got, err)
+	}
+	a.Config = nil
+	b.Config = map[string]any{"private": make([]any, 9997)}
+	if _, err := compareHelmValues(context.Background(), a, b); err != nil {
+		t.Fatal(err)
+	}
+	var deep any
+	for range 65 {
+		deep = []any{deep}
+	}
+	for _, value := range []any{make([]any, 9998), deep, float64(1 << 53)} {
+		b.Config["private"] = value
+		if _, err := compareHelmValues(context.Background(), a, b); err == nil || strings.Contains(err.Error(), "private") {
+			t.Fatal("expected sanitized comparison limit error")
+		}
+	}
+}
+
 func TestHelmRejectsBeforeIO(t *testing.T) {
 	for _, line := range []string{
-		"h status", "helm history app extra", "h get values", "helm get manifest app", "h list app",
+		"h list -test.v", "h status", "helm history app extra", "h get values", "helm get manifest", "h list app",
+		"h get notes app -o json", "h get hooks app --revision 0", "h list --revision 1", "h history app -m 2",
+		"h list --max 0", "h list --offset -1", "h list -f [", "h status app --short=false", "h list -n other -n demo",
+		"h status app --revision -1", "h status app --revision 0x1", "h status app --revision 1 --revision 2",
+		"h compare values app --from 1", "h compare values app --from 1 --to 1", "h get values app --to 2",
 		"h --namespace=other list", "helm list -A", "helm list -n other", "helm list --kubeconfig=/etc/config",
 		"helm list --kube-context=x", "helm install name chart", "helm status ../name", "helm list -o template", "helm get values app --all",
 	} {

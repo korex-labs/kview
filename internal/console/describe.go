@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/fields"
@@ -59,6 +60,15 @@ func describeOne(ctx context.Context, f cmdutil.Factory, args []string, streams 
 		}
 		o.Object["data"] = data
 		delete(o.Object, "stringData")
+	}
+	// Keep the viewer contract: exactly four header lines, one YAML body,
+	// then the optional Events section. Do not lose unrecognized Pod fields.
+	if info[0].Mapping.GroupVersionKind == corev1.SchemeGroupVersion.WithKind("Pod") {
+		diagnostics, err := podDiagnostics(o.Object)
+		if err != nil {
+			return err
+		}
+		o.Object["Diagnostics"] = diagnostics
 	}
 	body, err := yaml.Marshal(o.Object)
 	if err != nil {

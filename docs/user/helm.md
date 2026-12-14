@@ -7,6 +7,8 @@ Helm views cover releases and derived chart catalog rows.
 Use Helm views to inspect release status, chart identity, namespaces, related
 Kubernetes resources, and Helm actions when available.
 
+For read-only inspection, choose **Local terminals** → **New Terminal** and run `h help`. Use `h history NAME` to find a revision and `h get manifest NAME --revision 2` to inspect revision 2. This shows the stored manifest, not the current state of the resources. The output may contain secrets. See **Activity Panel** for terminal controls.
+
 ## Helm Releases
 
 Helm Releases are namespaced. Release drawers show status, chart/app versions,

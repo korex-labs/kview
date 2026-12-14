@@ -70,8 +70,10 @@ func TestCompletionCatalog(t *testing.T) {
 	}
 	slices.Sort(helmClients)
 	set, _, _ := helmFlags("")
+	helmTypes := map[string]string{}
 	helmOptions := map[string]string{}
 	set.VisitAll(func(f *pflag.Flag) {
+		helmTypes[f.Name] = f.Value.Type()
 		helmOptions["--"+f.Name] = f.Name
 		if f.Shorthand != "" {
 			helmOptions["-"+f.Shorthand] = f.Name
@@ -80,7 +82,7 @@ func TestCompletionCatalog(t *testing.T) {
 	data, err := json.MarshalIndent(map[string]any{
 		"clients": slices.Sorted(maps.Keys(clients)), "verbs": verbs, "flags": flags(root),
 		"resources": slices.Sorted(maps.Keys(types)), "formats": outputFormats,
-		"helm": map[string]any{"clients": helmClients, "forms": helmForms, "flags": helmOptions, "formats": helmFormats},
+		"helm": map[string]any{"clients": helmClients, "forms": helmForms, "flags": helmOptions, "types": helmTypes, "formats": helmFormats},
 	}, "", "  ")
 	if err != nil {
 		t.Fatal(err)

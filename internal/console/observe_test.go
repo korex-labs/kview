@@ -33,7 +33,7 @@ func observeFixture(t *testing.T, data http.HandlerFunc) *rest.Config {
 		case "apis":
 			fmt.Fprint(w, `{"kind":"APIGroupList","groups":[{"name":"apps","versions":[{"groupVersion":"apps/v1","version":"v1"}],"preferredVersion":{"groupVersion":"apps/v1","version":"v1"}}]}`)
 		case "api/v1":
-			fmt.Fprint(w, `{"kind":"APIResourceList","groupVersion":"v1","resources":[{"name":"pods","singularName":"pod","kind":"Pod","namespaced":true,"verbs":["get","list"]},{"name":"blocked","kind":"Blocked","verbs":["create"]}]}`)
+			fmt.Fprint(w, `{"kind":"APIResourceList","groupVersion":"v1","resources":[{"name":"pods","singularName":"pod","kind":"Pod","namespaced":true,"verbs":["get","list"]},{"name":"events","kind":"Event","namespaced":true,"verbs":["get","list"]},{"name":"blocked","kind":"Blocked","verbs":["create"]}]}`)
 		case "apis/apps/v1":
 			fmt.Fprint(w, `{"kind":"APIResourceList","groupVersion":"apps/v1","resources":[{"name":"deployments","shortNames":["deploy"],"kind":"Deployment","namespaced":true,"verbs":["get","list"]},{"name":"replicasets","kind":"ReplicaSet","namespaced":true,"verbs":["get","list"]},{"name":"statefulsets","kind":"StatefulSet","namespaced":true,"verbs":["get","list"]},{"name":"controllerrevisions","kind":"ControllerRevision","namespaced":true,"verbs":["get","list"]}]}`)
 		default:
@@ -99,8 +99,16 @@ func TestObserveHistory(t *testing.T) {
 		if err != nil || !strings.Contains(out, "historical1") || strings.Contains(out, "live") {
 			t.Fatalf("revision: %q %v", out, err)
 		}
-		if _, err = runObserve(t.Context(), cfg, line+" --revision=7"); err == nil {
-			t.Fatal("accepted foreign revision")
+		for _, format := range []string{"json", "yaml"} {
+			out, err = runObserve(t.Context(), cfg, line+" --revision=1 -o "+format)
+			if err != nil || !strings.Contains(out, "historical1") || strings.Contains(out, "live") || strings.Contains(out, "Pod Template:") || !strings.Contains(out, "apps/v1") {
+				t.Fatalf("structured revision: %q %v", out, err)
+			}
+		}
+		for _, flag := range []string{"", " -o json"} {
+			if _, err = runObserve(t.Context(), cfg, line+" --revision=7"+flag); err == nil {
+				t.Fatal("accepted foreign revision")
+			}
 		}
 	}
 }

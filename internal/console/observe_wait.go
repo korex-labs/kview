@@ -14,10 +14,28 @@ import (
 	"time"
 )
 
+// Only single-result dotted fields: no filters, recursion or templates.
+func waitPath(condition string) ([]string, string, bool) {
+	expr, expected, compare := strings.Cut(strings.TrimPrefix(condition, "jsonpath="), "=")
+	if strings.HasPrefix(expr, "{") && strings.HasSuffix(expr, "}") {
+		expr = expr[1 : len(expr)-1]
+	}
+	expr = strings.TrimPrefix(expr, ".")
+	if compare && expected == "" || len(expr) > 256 || strings.Count(expr, ".") > 24 || !fieldRequest.MatchString(expr) {
+		return nil, "", false
+	}
+	return strings.Split(expr, "."), expected, true
+}
+
 // Match kubectl wait's case folding and observedGeneration precedence without
 // installing a process-wide interrupt handler or opening a collection watch.
 func observeWait(ctx context.Context, r dynamic.ResourceInterface, resource, name, condition string, once bool, out io.Writer) error {
 	var uid types.UID
+	var path []string
+	var expected string
+	if strings.HasPrefix(condition, "jsonpath=") {
+		path, expected, _ = waitPath(condition)
+	}
 	check := func(ctx context.Context) (bool, error) {
 		obj, err := r.Get(ctx, name, metav1.GetOptions{})
 		if apierrors.IsNotFound(err) {
@@ -40,6 +58,20 @@ func observeWait(ctx context.Context, r dynamic.ResourceInterface, resource, nam
 			}
 			uid = obj.GetUID()
 			return false, nil
+		}
+		if path != nil {
+			value, found, err := unstructured.NestedFieldNoCopy(obj.Object, path...)
+			if err != nil || !found || value == nil {
+				return false, err
+			}
+			if expected == "" {
+				return true, nil
+			}
+			switch value.(type) {
+			case map[string]any, []any:
+				return false, fmt.Errorf("jsonpath comparison requires a scalar field")
+			}
+			return strings.TrimSpace(fmt.Sprint(value)) == expected, nil
 		}
 		k, v, has := strings.Cut(strings.TrimPrefix(condition, "condition="), "=")
 		if !has {

@@ -15,7 +15,7 @@ import (
 // request. Do not mount upstream Cobra Run callbacks: CheckErr exits the process.
 func addInfoCommands(root *cobra.Command, f *cmdutil.Factory, streams genericiooptions.IOStreams, scope *requestScope) {
 	var showEvents bool
-	dc := &cobra.Command{Use: "describe RESOURCE NAME | RESOURCE/NAME", Short: "Describe one resource (generic fields)", Args: cobra.RangeArgs(1, 2), RunE: func(c *cobra.Command, args []string) error {
+	dc := &cobra.Command{Use: "describe RESOURCE NAME | RESOURCE/NAME", Short: "Describe one resource, including diagnostics for Pods", Args: cobra.RangeArgs(1, 2), RunE: func(c *cobra.Command, args []string) error {
 		return describeOne(c.Context(), *f, args, streams, showEvents)
 	}}
 	dc.Flags().BoolVar(&showEvents, "show-events", true, "Include related events for a namespaced object")

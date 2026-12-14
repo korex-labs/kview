@@ -23,10 +23,11 @@ import (
 const observeLimit = 5 * time.Minute
 
 type observeOptions struct {
-	revision  int64
-	watch     bool
-	timeout   time.Duration
-	condition string
+	revision   int64
+	watch      bool
+	timeout    time.Duration
+	conditions []string
+	output     string
 }
 
 func addObserveCommands(root *cobra.Command, cfg *rest.Config, streams genericiooptions.IOStreams, scope *requestScope) {
@@ -40,12 +41,13 @@ func addObserveCommands(root *cobra.Command, cfg *rest.Config, streams genericio
 		switch verb {
 		case "history":
 			c.Short = "Show revisions of one workload"
+			c.Flags().StringVarP(&o.output, "output", "o", "", "Print one specified revision as json or yaml")
 		case "status":
 			c.Short = "Wait for one rollout (use --watch=false for one check)"
 			c.Flags().BoolVarP(&o.watch, "watch", "w", true, "Wait for completion")
 		case "wait":
 			c.Short = "Wait for one named resource"
-			c.Flags().StringVar(&o.condition, "for", "", "create, delete or condition=TYPE[=VALUE]")
+			c.Flags().StringArrayVar(&o.conditions, "for", nil, "One of create, delete, condition=TYPE[=VALUE] or jsonpath={.path}[=VALUE]")
 		}
 		if verb != "history" {
 			c.Flags().DurationVar(&o.timeout, "timeout", o.timeout, "Deadline (maximum 5m; wait accepts 0 for one check)")
@@ -69,8 +71,11 @@ func (o observeOptions) run(parent context.Context, verb string, cfg *rest.Confi
 	if o.revision < 0 {
 		return errors.New("revision must be nonnegative")
 	}
-	if verb == "wait" && !observeCondition(o.condition) {
-		return errors.New("expected --for=create, delete, or condition=TYPE[=True|False|Unknown]")
+	if o.output != "" && (o.revision == 0 || o.output != "json" && o.output != "yaml") {
+		return errors.New("history output requires --revision=N (N > 0) and -o json or yaml")
+	}
+	if verb == "wait" && (len(o.conditions) != 1 || !observeCondition(o.conditions[0])) {
+		return errors.New("expected one --for=create, delete, condition=TYPE[=True|False|Unknown] or jsonpath={.field.path}[=VALUE]")
 	}
 	budget := o.timeout
 	if budget == 0 {
@@ -134,7 +139,7 @@ func (o observeOptions) run(parent context.Context, verb string, cfg *rest.Confi
 		if ns {
 			namespace = g.namespace
 		}
-		return observeWait(ctx, client.Resource(res).Namespace(namespace), res.GroupResource().String(), name, o.condition, o.timeout == 0, streams.Out)
+		return observeWait(ctx, client.Resource(res).Namespace(namespace), res.GroupResource().String(), name, o.conditions[0], o.timeout == 0, streams.Out)
 
 	}
 	gvk, err := mapper.KindFor(res)
@@ -147,7 +152,7 @@ func (o observeOptions) run(parent context.Context, verb string, cfg *rest.Confi
 		if err != nil {
 			return err
 		}
-		return observeHistory(ctx, client.AppsV1(), res.Resource, g.namespace, name, o.revision, streams.Out)
+		return observeHistory(ctx, client.AppsV1(), res.Resource, g.namespace, name, o.revision, o.output, streams.Out)
 	}
 	if o.revision != 0 && res.Resource != "deployments" {
 		return errors.New("status --revision is supported only for deployments")
@@ -181,6 +186,10 @@ func observeRoute(r schema.GroupVersionResource) string {
 func observeCondition(s string) bool {
 	if s == "create" || s == "delete" {
 		return true
+	}
+	if strings.HasPrefix(s, "jsonpath=") {
+		_, _, ok := waitPath(s)
+		return ok
 	}
 	s, ok := strings.CutPrefix(s, "condition=")
 	if !ok {

@@ -534,7 +534,7 @@ refreshes dataplane snapshots. Both POSTs are read-shaped and usable in read-onl
 | Route | Owner and scope |
 |-------|-----------------|
 | `GET /api/console/resources` | `consoleResources` → `Resources`: bodyless discovery of resource names and aliases, not instances or proof of RBAC access. Partial discovery can omit groups. |
-| `POST /api/console/names` | `consoleNames` → `Names`: resolves one discovered namespaced resource and requests one page of up to 100 names via `PartialObjectMetadataList` in the supplied namespace. No full-object fallback or cluster-wide search. Request body limit: 2 KiB. |
+| `POST /api/console/names` | `consoleNames` → `Names`: resolves one discovered namespaced resource or, for `helm:release`, selects Secret metadata with `owner=helm` directly and deduplicates release names across revisions. Requests one page of up to 100 names via `PartialObjectMetadataList` in the supplied namespace. No full-object fallback or cluster-wide search. Request body limit: 2 KiB. |
 | `POST /api/console/run` | `runConsole` → `Run`: executes one command with the supplied namespace (empty defaults to `default`). Rejects lines over 8,192 decoded UTF-8 bytes rather than truncating them. |
 
 Each completion lookup has a 10-second deadline, at most 256 discovery requests,

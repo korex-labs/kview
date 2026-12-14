@@ -134,7 +134,11 @@ func addInspectionCommands(root *cobra.Command, f *cmdutil.Factory, streams gene
 		}
 		return nil
 	}}
-	ec := &cobra.Command{Use: "explain RESOURCE[.FIELD...]", Short: "Show a field's description and immediate fields from the served OpenAPI v3 schema", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error { return explainField(c.Context(), *f, args[0], streams) }}
+	var apiVersion string
+	ec := &cobra.Command{Use: "explain RESOURCE[.FIELD...]", Short: "Show a field's description and immediate fields from the served OpenAPI v3 schema", Args: cobra.ExactArgs(1), RunE: func(c *cobra.Command, args []string) error {
+		return explainField(c.Context(), *f, args[0], apiVersion, streams)
+	}}
+	ec.Flags().StringVar(&apiVersion, "api-version", "", "Select a served API version, e.g. apps/v1")
 	root.AddCommand(tc, ci, ec)
 }
 
@@ -261,7 +265,7 @@ func topInspection(kind string, f *cmdutil.Factory, streams genericiooptions.IOS
 
 var fieldRequest = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$`)
 
-func explainField(ctx context.Context, f cmdutil.Factory, arg string, streams genericiooptions.IOStreams) error {
+func explainField(ctx context.Context, f cmdutil.Factory, arg, apiVersion string, streams genericiooptions.IOStreams) error {
 	if len(arg) > 256 || strings.Count(arg, ".") > 24 || !fieldRequest.MatchString(arg) {
 		return errors.New("expected a bounded resource.field path")
 	}
@@ -269,7 +273,24 @@ func explainField(ctx context.Context, f cmdutil.Factory, arg string, streams ge
 	if err != nil {
 		return err
 	}
-	gvr, fields, err := explain.SplitAndParseResourceRequestWithMatchingPrefix(arg, mapper)
+	var gvr schema.GroupVersionResource
+	var fields []string
+	if apiVersion == "" {
+		gvr, fields, err = explain.SplitAndParseResourceRequestWithMatchingPrefix(arg, mapper)
+	} else {
+		// With --api-version the resource is the first segment. Resolve via
+		// discovery first; never construct a schema URL from user input.
+		gv, parseErr := schema.ParseGroupVersion(apiVersion)
+		if parseErr != nil || gv.String() != apiVersion || !validPart(gv.Version) || gv.Group != "" && !validPart(gv.Group) {
+			return errors.New("expected version or group/version")
+		}
+		parts := strings.Split(arg, ".")
+		fields = parts[1:]
+		gvr, err = mapper.ResourceFor(gv.WithResource(parts[0]))
+		if err == nil && gvr.GroupVersion() != gv {
+			return errors.New("resource not served at requested API version")
+		}
+	}
 	if err != nil {
 		return err
 	}
