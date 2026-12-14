@@ -896,7 +896,6 @@ export default function ResourceListPage<TRow extends { id: string }>({
   useTableKeyboardControls(tableKeyboardControls);
 
   const emptyMessage = `No ${effectiveResourceLabel} found.`;
-  const filteredEmptyMessage = `No ${effectiveResourceLabel} match the current filter. Clear or change the filter to see ${rows.length === 1 ? "the existing item" : `the ${rows.length} existing items`}.`;
 
   const savedViewsEnabled = !columnPreferencesKey && savedResourceViewsEnabled(resourceKey);
   const savedViews = useMemo(
@@ -1199,7 +1198,10 @@ export default function ResourceListPage<TRow extends { id: string }>({
               error,
               accessDenied,
               emptyMessage,
-              filteredEmptyMessage,
+              onClearFilter: () => {
+                setFilter("");
+                filterInputRef.current?.focus();
+              },
               rowCount: rows.length,
               filter,
               resourceLabel: effectiveResourceLabel,

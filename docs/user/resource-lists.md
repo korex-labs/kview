@@ -13,6 +13,8 @@ drawers for detail, and start resource-specific actions when available.
 
 - **Text filter**: filters the current list using resource-specific fields such
   as name, namespace, status, labels, images, selectors, or related targets.
+  If the filter hides all loaded rows, choose **Clear filter** to show them again
+  without changing the namespace or sort order.
 - **Quick filter chips**: generated chips that apply common text filters when
   Smart Filters produce matches.
 - **Saved view**: opens a saved list or dashboard view. Resource list saved

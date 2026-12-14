@@ -25,7 +25,7 @@ export default function AccessDeniedState({ status, resourceLabel, message, sx }
     <Box sx={sx}>
       <Typography variant="body2">{message || buildMessage(status, resourceLabel)}</Typography>
       <Typography variant="caption" color="text.secondary">
-        Ask your cluster admin for get/list permissions.
+        {status === 401 ? "Check your credentials for the selected context." : "Ask your cluster admin for get/list permissions."}
       </Typography>
     </Box>
   );
