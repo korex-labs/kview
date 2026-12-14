@@ -2,11 +2,8 @@ import { useDashboardCaptureCopy } from "./dashboardCaptureCopy";
 import React, { useMemo, useState } from "react";
 import {
   Box,
-  Button,
   Chip,
-  IconButton,
   LinearProgress,
-  Tooltip,
   Paper,
   Table,
   TableBody,
@@ -26,7 +23,7 @@ import type {
   DashboardSignalItem,
   DashboardSignalsPanel as DashboardSignalsPanelData,
 } from "../../../types/api";
-import InfoHint from "../../shared/InfoHint";
+import { dashboardCardSx, dashboardPanelSectionSx, PanelTitle } from "./DashboardPanel";
 import ScopedCountChip from "../../shared/ScopedCountChip";
 import StatusChip from "../../shared/StatusChip";
 import OverflowTooltip from "../../shared/OverflowTooltip";
@@ -34,7 +31,7 @@ import ResourceTerminalAction, { resourceDraft } from "../../activity/ResourceTe
 import SignalActions from "../../shared/SignalActions";
 import SignalInvestigationDialog from "../../shared/SignalInvestigationDialog";
 import SignalMemoryHint from "../../shared/SignalMemoryHint";
-import { AppIconButton } from "../../shared/AppActions";
+import { AppButton, AppIconButton } from "../../shared/AppActions";
 import { signalWithHistoryKey } from "../../shared/signalIdentity";
 import {
   signalCalculatedText,
@@ -191,18 +188,11 @@ function fallbackSignalFilters(panel: DashboardSignalsPanelData | undefined, top
 // ---- sub-components ------------------------------------------------------
 
 const panelSx = {
-  p: 2,
+  ...dashboardCardSx,
   height: "100%",
   display: "flex",
   flexDirection: "column",
   gap: 1.5,
-};
-
-const sectionSx = {
-  border: "1px solid var(--panel-border)",
-  borderRadius: 1,
-  p: 1.25,
-  backgroundColor: "transparent",
 };
 
 const signalTableSx = {
@@ -444,14 +434,26 @@ export default function DashboardSignalsPanel({
           .join(" + ")
       : quickFilters.find((f) => f.id === signalFilter)?.label || signalFilterLabel(signalFilter);
 
+  const changeSearch = (query: string) => {
+    onSignalsQueryChange(query);
+    onSignalsPageChange(0);
+  };
+  const emptyResults = loading ? null : (
+    <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 1 }}>
+      <Typography variant="body2" color="text.secondary">
+        {derivedFilter ? "No derived rows match this filter." : "No cached-scope signals for this filter."}
+      </Typography>
+      {signalsQuery.trim() && (
+        <AppButton variant="text" onClick={() => changeSearch("")}>Clear search</AppButton>
+      )}
+    </Box>
+  );
+
   return (
     <Paper variant="outlined" sx={panelSx}>
-      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mb: 1 }}>
-        <Typography variant="subtitle2" color="primary">
-          Signals
-        </Typography>
-        <InfoHint
-          title={
+      <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 0.5 }}>
+        <PanelTitle title="Signals"
+          hint={
             signalPanel?.note ||
             (captureCopy
               ? "Filter the list by category. Top priority shows a limited set; category totals count matching findings in cached data."
@@ -459,7 +461,7 @@ export default function DashboardSignalsPanel({
           }
         />
         {suppressedTotal > 0 ? (
-          <Button
+          <AppButton
             size="small"
             variant="text"
             aria-expanded={showSuppressed}
@@ -470,14 +472,14 @@ export default function DashboardSignalsPanel({
             {showSuppressed ? "Hide" : "Show"} suppressed ({suppressedTotal} total
             {suppressedSummary?.snoozed ? ` · ${suppressedSummary.snoozed} snoozed` : ""}
             {suppressedSummary?.untilChanged ? ` · ${suppressedSummary.untilChanged} until changed` : ""})
-          </Button>
+          </AppButton>
         ) : null}
       </Box>
 
-      <Box sx={{ ...sectionSx, flex: 1 }}>
+      <Box sx={{ ...dashboardPanelSectionSx, flex: 1 }}>
         <SignalFilterToolbar facetsStale={facetsStale} filters={quickFilters} selected={selectedSignalFilters}
           combined={combinedSignalFilters} labelFor={signalFilterLabel} onSelect={onSignalFilterChange}
-          query={signalsQuery} onQuery={query => { onSignalsQueryChange(query); onSignalsPageChange(0); }} />
+          query={signalsQuery} onQuery={changeSearch} />
         <Box sx={{ my: 1 }}>
           <Typography variant="caption" color="text.secondary" sx={{ flex: 1 }}>
             {loading
@@ -489,9 +491,7 @@ export default function DashboardSignalsPanel({
 
         {derivedFilter ? (
           pagedDerivedRows.length === 0 ? (
-            <Typography variant="body2" color="text.secondary">
-              No derived rows match this filter.
-            </Typography>
+            emptyResults
           ) : (
             <TableContainer sx={signalTableContainerSx}>
               <Table size="small" sx={signalTableSx}>
@@ -566,9 +566,7 @@ export default function DashboardSignalsPanel({
             </TableContainer>
           )
         ) : visibleSignals.length === 0 ? (
-          <Typography variant="body2" color="text.secondary">
-            No cached-scope signals for this filter.
-          </Typography>
+          emptyResults
         ) : (
           <TableContainer sx={signalTableContainerSx}>
             <Table size="small" sx={signalTableSx}>
@@ -670,16 +668,14 @@ export default function DashboardSignalsPanel({
                           {f.reason}
                         </Typography>
                         {explanation && (
-                          <Tooltip describeChild title={explanation}>
-                            <IconButton
-                              size="small"
-                              aria-label={`Explain ${f.reason}`}
-                              sx={{ p: 0.25 }}
-                              onClick={(event) => event.stopPropagation()}
-                            >
-                              <InfoOutlinedIcon fontSize="inherit" />
-                            </IconButton>
-                          </Tooltip>
+                          <AppIconButton describeChild tooltip={explanation}
+                            size="small"
+                            label={`Explain ${f.reason}`}
+                            sx={{ p: 0.25 }}
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            <InfoOutlinedIcon fontSize="inherit" />
+                          </AppIconButton>
                         )}
                       </Box>
                       <SignalMemoryHint signal={f} fullRow />
@@ -719,7 +715,7 @@ export default function DashboardSignalsPanel({
         ) : null}
       </Box>
       {showSuppressed && suppressedTotal > 0 ? (
-        <Box id="dashboard-suppressed-signals" sx={sectionSx}>
+        <Box id="dashboard-suppressed-signals" sx={dashboardPanelSectionSx}>
           <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
             Suppressed signals
           </Typography>

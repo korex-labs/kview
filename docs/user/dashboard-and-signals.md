@@ -100,6 +100,8 @@ and saved operator profiles; they do not enable history collection or consent.
   controls. **Histogram** (default) plots active High + Medium + Low as a line per
   series. **Stacked Delta** plots observed changes as stacked bars. Changing type
   keeps your filter and selected identities, including an empty Custom selection.
+  If no retained series match, the chart shows a message instead of empty axes.
+  This does not mean the observed signal count was zero.
   **Top 10** ranks by the chosen measure over the whole period: summed active
   totals for Histogram, or changes plus first seen for Stacked Delta. **Changes**
   compares usable snapshots, including a baseline restored after restart. Each
@@ -327,7 +329,8 @@ explicit switch change in the chosen settings scope controls consent.
   Common Kubernetes kinds use their established compact names in the dashboard,
   such as **HPA**, **PVC**, **PV**, and **SA**; filtering and navigation still use
   the canonical Kubernetes kind internally.
-- **Signal search**: narrows visible signals by text.
+- **Signal search**: narrows visible signals by text. If nothing matches,
+  **Clear search** returns to the first page without changing your filters.
 - **Signal sorting**: changes signal order by priority, severity, resource, or
   seen timestamps.
 - **Saved view**: save and reapply the current dashboard signal filters, search

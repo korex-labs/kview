@@ -1,8 +1,9 @@
+import { AppButton } from "../../shared/AppActions";
 import { createPortal } from "react-dom";
 import { DashboardLoadingStatus, DashboardToolbar } from "./DashboardToolbar";
 import DenseSelectField from "../../shared/DenseSelectField";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Autocomplete, Box, Button, Checkbox, Chip, MenuItem, TextField, Typography } from "@mui/material";
+import { Alert, Autocomplete, Box, Checkbox, Chip, MenuItem, TextField, Typography } from "@mui/material";
 import { emptyHistoryCatalog, historyOptions, mergeHistoryCatalog, mergeHistoryOptions, parseHistoryCatalog, signalTypeLabel, type HistoryCatalog } from "./historyOptions";
 import type { ApiDataplaneSignalCatalogResponse } from "../../../types/api";
 import { apiGetWithContext } from "../../../api";
@@ -163,8 +164,8 @@ function SignalHistoryScope({ active, retention, reload, onNavigate, token, cont
     {nodesMode === "tag" && <Typography variant="caption">Node tags use direct assignments and name rules for cached nodes in this context, not historical tags or node metadata.</Typography>}
     {namespacesMode !== namespaceMode && <Typography variant="caption">Saved {modeLabels[namespaceMode]} filter is unavailable; showing Top 10. Your saved selection is preserved.</Typography>}
     {namespacesMode === "tag" && <Typography variant="caption">Tags use current cached namespace inventory, not historical tags.{!validInventory ? " Inventory unavailable for this context." : " Label/annotation rules require metadata present in that inventory."}</Typography>}
-    {retention === "unavailable" && <Alert severity="warning" action={<Button onClick={reload}>Retry retention</Button>}>Could not verify local History settings. Graphs are unavailable.</Alert>}
-    {inventoryError && <Alert severity="warning" action={<Button onClick={() => setChoicesRetry(v => v + 1)}>Retry choices</Button>}>Cached history choices unavailable: {inventoryError}</Alert>}
+    {retention === "unavailable" && <Alert severity="warning" action={<AppButton variant="text" onClick={reload}>Retry retention</AppButton>}>Could not verify local History settings. Graphs are unavailable.</Alert>}
+    {inventoryError && <Alert severity="warning" action={<AppButton variant="text" onClick={() => setChoicesRetry(v => v + 1)}>Retry choices</AppButton>}>Cached history choices unavailable: {inventoryError}</Alert>}
     {(inventory.truncated || catalogTruncated || options.truncated || nodeOptions.length > 4096 || namespaceOptions.length > 4096 || mergeHistoryOptions(options.rules, inventory.rules).length > 4096) && <Alert severity="warning">History choices reached the bounded catalog limit (4096 per group). Selected identities remain available.</Alert>}
     {overLimit && <Alert severity="warning">This {selectedNodes.length > 20 ? "node" : "namespace"} selection exceeds the API limit of 20. Choose fewer tags or use Custom to choose a smaller set; no series were silently omitted.</Alert>}
     {!token || !context ? <Alert severity="info">Sign in and select an active context to read history.</Alert> : canRead && <TrendRequest warm={warm} toolbar={toolbar} scoped={scoped} onNavigate={onNavigate} ruleLabels={ruleLabels} query={query} token={token} samplesPerBucket={samplesPerBucket} controls={groupControls} blocked={overLimit} onEvidence={evidence} onCatalogTruncated={setCatalogTruncated} />}
@@ -234,7 +235,7 @@ function TrendRequest({ warm, toolbar, scoped, onNavigate, ruleLabels, query, to
     firstLoad.current = false;
     return () => { current = false; clearTimeout(timer); controller?.abort(); };
   }, [identity, token, retry, blocked, onEvidence, onCatalogTruncated, warm]);
-  const warning = error && <Alert severity="warning" action={<Button onClick={() => setRetry(v => v + 1)}>Retry signals</Button>}>{error}</Alert>;
+  const warning = error && <Alert severity="warning" action={<AppButton variant="text" onClick={() => setRetry(v => v + 1)}>Retry signals</AppButton>}>{error}</Alert>;
   const card = (title: string, actions: React.ReactNode, graph: React.ReactNode, group?: Group) => <HistoryChartCard title={title} actions={actions} timeControls={controls.timeControls}>
     <Box sx={{ position: "relative" }}>
       {blocked && group && (!snapshot || query[group].length > 20 ||

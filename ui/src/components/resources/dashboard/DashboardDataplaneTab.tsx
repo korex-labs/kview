@@ -9,7 +9,7 @@ import {
   GAUGE_COLOR_WARNING,
   GAUGE_COLOR_ERROR,
 } from "../../../theme/sxTokens";
-import InfoHint from "../../shared/InfoHint";
+import { dashboardCardSx, dashboardPanelSectionSx, DataplaneTitle } from "./DashboardPanel";
 import MetricCard from "../../shared/MetricCard";
 import StackedMetricBar from "../../shared/StackedMetricBar";
 import GaugeTableRow from "../../shared/GaugeTableRow";
@@ -30,24 +30,6 @@ function stateChipColor(state: string): "success" | "warning" | "error" | "defau
   return dataplaneCoarseStateChipColor(state) as "success" | "warning" | "error" | "default";
 }
 
-function PanelTitle({ title, hint }: { title: string; hint: string }) {
-  return (
-    <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mb: 1 }}>
-      <Typography variant="subtitle2" color="primary">
-        {title}
-      </Typography>
-      <InfoHint title={hint} />
-    </Box>
-  );
-}
-
-const dashboardPanelSectionSx = {
-  border: "1px solid var(--panel-border)",
-  borderRadius: 1,
-  p: 1.25,
-  backgroundColor: "transparent",
-};
-
 function StatCell({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <TableRow>
@@ -67,8 +49,8 @@ export function DataplanePlaceholder() {
       {["Known namespace scope", "Nodes"].map(label => <MetricCard key={label} label={label} value={<PlaceholderBar />} />)}
     </Box>
     {["Known Resources", "Scope And Freshness", "Coverage", "Dataplane Stats"].map(title => (
-      <Paper variant="outlined" sx={{ p: 2 }} key={title}>
-        <Typography variant="subtitle2" color="primary">{title}</Typography>
+      <Paper variant="outlined" sx={dashboardCardSx} key={title}>
+        <DataplaneTitle title={title} />
         <PlaceholderBar />
       </Paper>
     ))}
@@ -108,8 +90,8 @@ export default function DashboardDataplaneTab({ item, observations, metricsUsabl
         />
       </Box>
 
-      <Paper data-capture-section={captureCopy ? "resources" : undefined} variant="outlined" sx={{ p: 2 }}>
-        <PanelTitle
+      <Paper data-capture-section={captureCopy ? "resources" : undefined} variant="outlined" sx={dashboardCardSx}>
+        <DataplaneTitle
           title="Known Resources"
           hint="Resource counts are not inferred cluster totals; they are summed from cached namespace list snapshots."
         />
@@ -153,8 +135,8 @@ export default function DashboardDataplaneTab({ item, observations, metricsUsabl
       </Paper>
 
       {metricsUsable && usage ? (
-        <Paper data-capture-section={captureCopy ? "usage" : undefined} variant="outlined" sx={{ p: 2 }}>
-          <PanelTitle
+        <Paper data-capture-section={captureCopy ? "usage" : undefined} variant="outlined" sx={dashboardCardSx}>
+          <DataplaneTitle
             title="Cluster usage"
             hint="Cluster-wide CPU and memory rolled up from cached metrics.k8s.io snapshots. Pod totals sum across known namespaces; node totals sum across sampled nodes."
           />
@@ -189,8 +171,8 @@ export default function DashboardDataplaneTab({ item, observations, metricsUsabl
       ) : null}
 
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", xl: "1fr 1fr" }, gap: 2 }}>
-        <Paper data-capture-section={captureCopy ? "scope" : undefined} variant="outlined" sx={{ p: 2 }}>
-          <PanelTitle title="Scope And Freshness" hint="Observation metadata moved here so the attention panel stays focused." />
+        <Paper data-capture-section={captureCopy ? "scope" : undefined} variant="outlined" sx={dashboardCardSx}>
+          <DataplaneTitle title="Scope And Freshness" hint="Review the active profile, discovery mode and refresh interval for these observations." />
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mb: 1 }}>
             <ScopedCountChip size="small" variant="outlined" label="Profile" count={plane.profile} />
             <ScopedCountChip size="small" variant="outlined" label="Discovery" count={plane.discoveryMode} />
@@ -210,8 +192,8 @@ export default function DashboardDataplaneTab({ item, observations, metricsUsabl
           </Table>
         </Paper>
 
-        <Paper data-capture-section={captureCopy ? "coverage" : undefined} variant="outlined" sx={{ p: 2 }}>
-          <PanelTitle title="Coverage" hint="Row projection coverage comes from cached pod/deployment snapshots and active enrichment sessions." />
+        <Paper data-capture-section={captureCopy ? "coverage" : undefined} variant="outlined" sx={dashboardCardSx}>
+          <DataplaneTitle title="Coverage" hint="Row projection coverage comes from cached pod/deployment snapshots and active enrichment sessions." />
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, mb: 1 }}>
             <ScopedCountChip size="small" variant="outlined" label="Known lists" count={knownScope} />
             <ScopedCountChip size="small" variant="outlined" label="Row projections" count={scope?.rowProjectionCachedNamespaces ?? "—"} />
@@ -232,8 +214,8 @@ export default function DashboardDataplaneTab({ item, observations, metricsUsabl
         </Paper>
       </Box>
 
-      <Paper data-capture-section={captureCopy ? "stats" : undefined} variant="outlined" sx={{ p: 2 }}>
-        <PanelTitle
+      <Paper data-capture-section={captureCopy ? "stats" : undefined} variant="outlined" sx={dashboardCardSx}>
+        <DataplaneTitle
           title="Dataplane Stats"
           hint="Session-lifetime dataplane metrics since app startup. This tracks dataplane snapshot traffic and cache state only, not direct kube reads outside dataplane."
         />

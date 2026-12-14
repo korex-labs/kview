@@ -81,7 +81,7 @@ function panel(): DashboardSignalsPanelData {
   };
 }
 
-function renderPanel(item = visibleSignal, onInspect = vi.fn()) {
+function renderPanel(item = visibleSignal, onInspect = vi.fn(), overrides: Partial<React.ComponentProps<typeof DashboardSignalsPanel>> = {}) {
   return render(
     <ActiveContextProvider value="west">
       <DashboardSignalsPanel
@@ -100,12 +100,32 @@ function renderPanel(item = visibleSignal, onInspect = vi.fn()) {
         signalsRowsPerPage={10}
         onSignalsRowsPerPageChange={vi.fn()}
         onInspect={onInspect}
+        {...overrides}
       />
     </ActiveContextProvider>,
   );
 }
 
 afterEach(cleanup);
+
+it.each(["high", "derived"])("clears only search and resets pagination for %s", filter => {
+  const query = vi.fn(), page = vi.fn(), select = vi.fn();
+  renderPanel(visibleSignal, vi.fn(), {
+    signalPanel: { ...panel(), items: [], itemsTotal: 0 }, signalFilter: filter, signalFilters: [filter],
+    signalsPage: 0, onSignalsQueryChange: query, onSignalsPageChange: page, onSignalFilterChange: select,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(query).toHaveBeenCalledWith("");
+  expect(page).toHaveBeenCalledWith(0);
+  expect(select).not.toHaveBeenCalled();
+});
+
+it("does not announce an empty search while loading", () => {
+  renderPanel(visibleSignal, vi.fn(), { loading: true, signalPanel: { ...panel(), items: [], itemsTotal: 0 } });
+  expect(screen.getByText("Loading matching signals...")).toBeTruthy();
+  expect(screen.queryByText(/No cached/)).toBeNull();
+  expect(screen.queryByText("Clear search")).toBeNull();
+});
 
 it("keeps the rollout explanation off the row and opens only the failing Pod on row click", async () => {
   const inspect = vi.fn();

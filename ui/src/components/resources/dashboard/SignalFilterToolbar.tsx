@@ -1,5 +1,6 @@
+import { AppButton } from "../../shared/AppActions";
 import { Fragment, useId, useState } from "react";
-import { Box, Button, Popover, TextField, Typography, useMediaQuery, useTheme } from "@mui/material";
+import { Box, Popover, TextField, Typography, useMediaQuery, useTheme } from "@mui/material";
 import HistoryIcon from "@mui/icons-material/History";
 import LabelOutlined from "@mui/icons-material/LabelOutlined";
 import FactCheckOutlined from "@mui/icons-material/FactCheckOutlined";
@@ -109,26 +110,26 @@ export default function SignalFilterToolbar(props: Props) {
     const active = choices.filter(f => selected.includes(f.id));
     const first = active[0];
     const label = first?.label === "All" && first.id !== "all" ? `${first.sections[0]}: All` : first?.label;
-    return <Button key={name} size="small" variant="outlined" aria-haspopup="dialog"
+    return <AppButton key={name} size="small" variant="outlined" aria-haspopup="dialog"
       aria-expanded={menu?.name === name} aria-controls={menu?.name === name ? popupId : undefined}
       endIcon={<ArrowDropDownIcon />} sx={{ minWidth: 0, height: dropdownFieldHeight, justifyContent: "space-between" }}
       onClick={event => { setMenu({ name, anchor: event.currentTarget }); setSearch(""); setVisibleLimit(100); }}>
       <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
         {name}{label && `: ${label}`}{active.length > 1 && ` +${active.length - 1}`}
       </Box>
-    </Button>;
+    </AppButton>;
   }
 
   return <Box role="group" aria-label="Signal filters" sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 9rem), 1fr))", alignItems: "center", gap: 0.75, minWidth: 0 }}>
     <TextField size="small" label="Search signals" value={query} onChange={e => onQuery(e.target.value)}
       placeholder="name, kind, namespace..." sx={{ minWidth: 0, "& .MuiInputBase-root": { height: dropdownFieldHeight } }} />
     {chooser(groups[0])}
-    {options.filter(f => f.group === "Severity").map(f => <Button key={f.id} size="small"
+    {options.filter(f => f.group === "Severity").map(f => <AppButton variant="text" key={f.id} size="small"
       aria-label={`${f.label}: ${props.facetsStale ? "count unavailable" : f.count ?? "count unavailable"}`} aria-pressed={selected.includes(f.id)}
       sx={{ minWidth: 0, height: dropdownFieldHeight, p: 0, textTransform: "none", outline: selected.includes(f.id) ? "2px solid currentColor" : undefined }}
       onClick={() => onSelect(f.id)}>
       <ScopedCountChip sx={{ width: "100%", height: "100%", "&& .MuiChip-label, & .MuiChip-label > span": { width: "100%" }, "& .MuiChip-label > span > span:first-of-type": { flex: 1 } }} label={f.label.replace(/ severity$/i, "")} count={props.facetsStale ? "—" : f.count ?? "—"} color={tone(f)} />
-    </Button>)}
+    </AppButton>)}
     {(narrow ? ["Filters"] : [...groups.slice(1), "More filters"]).map(chooser)}
     <Popover open={Boolean(menu)} anchorEl={menu?.anchor} onClose={() => setMenu(null)}
       anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
@@ -147,7 +148,7 @@ export default function SignalFilterToolbar(props: Props) {
           return <Fragment key={f.id}>
             {namespace && menu.name === "Filters" && f === firstNamespace &&
               <Typography variant="overline">Namespace</Typography>}
-            <Button disabled={props.facetsStale && !checked && f.id !== "top" && f.id !== "all"} fullWidth size="small" aria-pressed={checked}
+            <AppButton disabled={props.facetsStale && !checked && f.id !== "top" && f.id !== "all"} fullWidth size="small" aria-pressed={checked}
             aria-label={`${description ? `${description}: ` : ""}${f.label}${count !== undefined ? `, ${count}` : ""}`}
             sx={{ justifyContent: "flex-start", gap: 1, textTransform: "none", bgcolor: checked ? "action.selected" : undefined }}
             onClick={() => {
@@ -166,9 +167,9 @@ export default function SignalFilterToolbar(props: Props) {
                 <HistoryIcon fontSize="small" titleAccess="Recent namespace" />}
               <Typography component="span" variant="body2" sx={{ flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{count ?? "—"}</Typography>
 
-          </Button></Fragment>;
+          </AppButton></Fragment>;
         })}
-        {matches.length > visibleLimit && <Button fullWidth onClick={() => setVisibleLimit(n => n + 100)}>Show more ({matches.length - visibleLimit} remaining)</Button>}
+        {matches.length > visibleLimit && <AppButton variant="text" fullWidth onClick={() => setVisibleLimit(n => n + 100)}>Show more ({matches.length - visibleLimit} remaining)</AppButton>}
         {!matches.length && <Typography variant="body2">No matching filters.</Typography>}
       </>}
     </Popover>

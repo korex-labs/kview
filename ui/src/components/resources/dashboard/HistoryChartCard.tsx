@@ -1,6 +1,8 @@
+import { AppIconButton } from "../../shared/AppActions";
 import React, { useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Box, Dialog, DialogContent, DialogTitle, IconButton, Paper, Tooltip, Typography } from "@mui/material";
+import { Box, Dialog, DialogContent, DialogTitle, Paper } from "@mui/material";
+import { dashboardCardSx, PanelTitle } from "./DashboardPanel";
 import FullscreenOutlinedIcon from "@mui/icons-material/FullscreenOutlined";
 import FullscreenExitOutlinedIcon from "@mui/icons-material/FullscreenExitOutlined";
 
@@ -35,14 +37,14 @@ export default function HistoryChartCard({ title, actions, timeControls, childre
     setAttached(true);
   }, [attach]);
   const close = () => setExpanded(false);
-  return <Paper variant="outlined" sx={{ p: 1.25, minWidth: 0 }}>
+  return <Paper variant="outlined" sx={dashboardCardSx}>
     <Box component="header" aria-label={`${title} chart header`} sx={{ display: "flex", flexWrap: "wrap", gap: 1, alignItems: "center", minHeight: 40, boxSizing: "content-box", pt: 1, pb: 0.75 }}>
-      <Typography variant="subtitle2" sx={{ flexShrink: 0 }}>{title}</Typography>
+      <PanelTitle title={title} />
       {!expanded && actions}
-      <Tooltip title="Expand chart">
-        <IconButton size="small" aria-label={`Expand ${title} chart`} aria-haspopup="dialog" sx={{ ml: "auto" }}
-          onClick={event => { event.currentTarget.focus(); setHeight(expandedHeight()); setExpanded(true); }}><FullscreenOutlinedIcon fontSize="small" /></IconButton>
-      </Tooltip>
+      <Box sx={{ ml: "auto" }}>
+        <AppIconButton tooltip="Expand chart" size="small" label={`Expand ${title} chart`} aria-haspopup="dialog"
+          onClick={event => { event.currentTarget.focus(); setHeight(expandedHeight()); setExpanded(true); }}><FullscreenOutlinedIcon fontSize="small" /></AppIconButton>
+      </Box>
     </Box>
     <div ref={inline} />
     <HistoryPlotHeight.Provider value={expanded ? height : 240}>
@@ -58,9 +60,9 @@ export default function HistoryChartCard({ title, actions, timeControls, childre
       slotProps={{ paper: { sx: { m: 1, width: "calc(100% - 16px)", height: "calc(100% - 16px)", maxHeight: "calc(100% - 16px)" } } }}>
       <DialogTitle id={`${titleId}-header`} sx={{ display: "flex", alignItems: "center", gap: 1, px: 2, py: 1 }}>
         <span id={titleId}>{title}</span>
-        <Tooltip title="Restore chart">
-          <IconButton autoFocus aria-label={`Restore ${title} chart`} sx={{ ml: "auto" }} onClick={close}><FullscreenExitOutlinedIcon /></IconButton>
-        </Tooltip>
+        <Box sx={{ ml: "auto" }}>
+          <AppIconButton tooltip="Restore chart" autoFocus label={`Restore ${title} chart`} onClick={close}><FullscreenExitOutlinedIcon /></AppIconButton>
+        </Box>
       </DialogTitle>
       <DialogContent className="kview-native-scrollbar" sx={{ px: 2 }}>
         <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1, py: 1 }}>{timeControls}{actions}</Box>

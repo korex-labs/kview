@@ -206,8 +206,8 @@ export default function SignalTrendsChart({ group, onNavigate, title, lines, fro
   const timeAxis = { id: "time", data: timestamps, valueFormatter: (value: Date) => `${utcTime(value)} UTC`, tickLabelStyle: { fontSize: 10 } };
   const tooltip = { trigger: "axis" as const, sx: { maxWidth: "min(90vw, 680px)", "& td": { whiteSpace: "normal", overflowWrap: "anywhere" } } };
   return <Box sx={{ position: "relative", minWidth: 0, width: "100%" }}>
-    {kind === "stacked-bar" && !hasObservations && emptyText ? <Box sx={{ height, px: 2, display: "grid", placeItems: "center", textAlign: "center" }}>
-      <Typography variant="body2" color="text.secondary">{emptyText}</Typography>
+    {!lines.length || (kind === "stacked-bar" && !hasObservations && emptyText) ? <Box sx={{ height, px: 2, display: "grid", placeItems: "center", textAlign: "center" }}>
+      <Typography variant="body2" color="text.secondary">{emptyText || "No retained series match this selection."}</Typography>
     </Box> : kind === "stacked-bar" ? <BarChart {...common} series={barSeries} onHighlightChange={item => {
       const bar = item && barsById.get(item.seriesId);
       if (!item || bar) setChartHighlight(bar ? { seriesId: bar.lineKey } : null);
@@ -234,7 +234,7 @@ export default function SignalTrendsChart({ group, onNavigate, title, lines, fro
       </g>}
     </LineChart>}
     {hasMagnitude && <Typography variant="caption" color="text.secondary">Outlined: undirected or reclassified (count)</Typography>}
-    {kind !== "stacked-bar" && !lines.length && <Typography variant="caption">No selected retained series.</Typography>}
+
     {kind !== "stacked-bar" && hidden.length > 0 && <Typography variant="caption" color="text.secondary" title={`Hidden for this period: ${hidden.map(line => line.label).join(", ")}. All observed values of the plotted measure are zero with complete coverage; missing intervals remain unknown. Custom selections are unchanged.`}>{hidden.length} zero-only series hidden.</Typography>}
     {kind !== "stacked-bar" && plotted.length > 0 && !hasObservations && <Typography variant="caption" color="text.secondary">No observed samples in this period — unknown is not zero.</Typography>}
     <Box className="kview-native-scrollbar" sx={{ fontSize: "0.75rem", lineHeight: legendLineHeight, maxHeight: `calc(${(legendVisibleRows + 1) * legendLineHeight}em + ${theme.spacing((legendVisibleRows + 1) * 2 * legendCellPaddingY)})`, overflow: "auto", mt: 0.5 }}>

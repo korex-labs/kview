@@ -54,6 +54,7 @@ it("shows the Dataplane sections before HTTP, then scoped subtotals before a ret
   for (const label of ["Known namespace scope", "Nodes", "Known Resources", "Scope And Freshness", "Coverage", "Dataplane Stats"]) {
     expect(preview.getByText(label)).toBeTruthy();
   }
+  expect(preview.getByRole("heading", { name: "Known Resources", level: 6 })).toBeTruthy();
   expect(preview.queryByText("0")).toBeNull();
   expect(status().textContent).toBe("Requesting dataplane statistics…");
   expect(status().querySelector('[role="progressbar"]')).toBeTruthy();

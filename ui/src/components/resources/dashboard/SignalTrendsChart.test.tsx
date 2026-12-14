@@ -330,9 +330,16 @@ it("responds to container resize without rebuilding a fixed-size SVG", async () 
   await act(async () => { observers.forEach(callback => callback()); await new Promise(resolve => setTimeout(resolve, 40)); });
   expect(container.querySelector(".MuiLineChart-line")!.getAttribute("d")).not.toBe(before);
 });
+it.each(["line", "stacked-area", "stacked-bar"] as const)("shows one centered empty state without axes for %s", kind => {
+  const { container } = render(<SignalTrendsChart title="Nodes" kind={kind} lines={[]} from={from} to="2026-01-01T02:00:00Z" hours={1} />);
+  const message = screen.getByText("No retained series match this selection.");
+  expect(getComputedStyle(message.parentElement!).placeItems).toBe("center");
+  expect(container.querySelector("svg")).toBeNull();
+  expect(screen.queryByText("No data to display")).toBeNull();
+});
 it("distinguishes empty selection, unknown data and observed zero", () => {
   const empty = mount([]);
-  expect(screen.getByText("No selected retained series.")).toBeTruthy();
+  expect(screen.getByText("No retained series match this selection.")).toBeTruthy();
   empty.unmount();
   const unknown = mount([line([null, null])]);
   expect(screen.getByText(/No observed samples/)).toBeTruthy();
@@ -589,7 +596,7 @@ it.each([{ lines: [] }, { lines: [changes([0, 0], "zero")] }, { lines: [changes(
   const { container } = render(<SignalTrendsChart title="Changes" kind="stacked-bar" emptyText="No confirmed changes in this period." lines={lines} from={from} to="2026-01-01T02:00:00Z" hours={1} />);
   expect(screen.getByText("No confirmed changes in this period.")).toBeTruthy();
   expect(screen.queryByText("No data to display")).toBeNull();
-  expect(screen.queryByText(/No activity|No selected retained series|zero-only/)).toBeNull();
+  expect(screen.queryByText(/No activity|No retained series match this selection|zero-only/)).toBeNull();
   expect(container.querySelectorAll(".MuiBarChart-element")).toHaveLength(0);
 });
 
