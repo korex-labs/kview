@@ -9,6 +9,7 @@ import (
 	"time"
 
 	bolt "go.etcd.io/bbolt"
+	bbolterrors "go.etcd.io/bbolt/errors"
 )
 
 func TestSignalScopedReplacementRollbackAndReopen(t *testing.T) {
@@ -59,10 +60,10 @@ func TestSignalScopedReplacementRollbackAndReopen(t *testing.T) {
 	m := &manager{persistence: store}
 	// bbolt rejects Put after the old prefix has already been deleted.
 	bad := strings.Repeat("x", bolt.MaxKeySize+1)
-	if result, err := m.ImportSignalHistory("ctx", map[string]SignalHistoryRecord{bad: h}, "replaceSections"); !errors.Is(err, bolt.ErrKeyTooLarge) || result != (SignalHistoryImportResult{}) {
+	if result, err := m.ImportSignalHistory("ctx", map[string]SignalHistoryRecord{bad: h}, "replaceSections"); !errors.Is(err, bbolterrors.ErrKeyTooLarge) || result != (SignalHistoryImportResult{}) {
 		t.Fatalf("history rollback: %+v, %v", result, err)
 	}
-	if result, err := m.ImportSignalAcknowledgements("ctx", map[string]SignalAcknowledgementRecord{bad: a}, "replaceSections"); !errors.Is(err, bolt.ErrKeyTooLarge) || result != (SignalAcknowledgementImportResult{}) {
+	if result, err := m.ImportSignalAcknowledgements("ctx", map[string]SignalAcknowledgementRecord{bad: a}, "replaceSections"); !errors.Is(err, bbolterrors.ErrKeyTooLarge) || result != (SignalAcknowledgementImportResult{}) {
 		t.Fatalf("ack rollback: %+v, %v", result, err)
 	}
 	if !reflect.DeepEqual(m.ExportSignalHistory("ctx"), history) || !reflect.DeepEqual(m.ExportSignalAcknowledgements("ctx"), acks) {

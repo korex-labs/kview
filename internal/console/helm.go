@@ -90,7 +90,7 @@ func helm(ctx context.Context, cfg *rest.Config, namespace string, args []string
 		}
 		var sizeErr *http.MaxBytesError
 		if errors.As(err, &sizeErr) {
-			return errors.New("Helm Secret list exceeds 8 MiB")
+			return errors.New("helm Secret list exceeds 8 MiB")
 		}
 		if errors.Is(err, errHelmDecodedLimit) {
 			return errHelmDecodedLimit

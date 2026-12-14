@@ -71,7 +71,8 @@ func (s *requestScope) checkInspection(r *http.Request, path string) scopeError 
 	}
 	if s.command == "explain" {
 		route, _ := r.Context().Value(schemaRouteKey{}).(string)
-		if path != route || !(path == "openapi/v3/api/v1" || len(p) == 5 && strings.Join(p[:3], "/") == "openapi/v3/apis") {
+		validSchema := path == "openapi/v3/api/v1" || len(p) == 5 && strings.Join(p[:3], "/") == "openapi/v3/apis"
+		if path != route || !validSchema {
 			return wrongPath
 		}
 		if len(q) != 0 {

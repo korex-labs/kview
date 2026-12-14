@@ -136,7 +136,7 @@ func (s *requestScope) pin(owner context.Context, config *rest.Config) (*rest.Co
 				return nil, err
 			}
 			if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-				resp.Body.Close()
+				_ = resp.Body.Close()
 				release()
 				return nil, s.deny(redirectDenied)
 			}

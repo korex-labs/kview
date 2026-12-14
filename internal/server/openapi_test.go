@@ -216,7 +216,7 @@ func TestOpenAPIRouterContract(t *testing.T) {
 		if r.URL.Path != "/private/version" {
 			t.Errorf("unexpected upstream path %s", r.URL.Path)
 		}
-		fmt.Fprint(w, `{"gitVersion":"v1.32.0"}`)
+		_, _ = fmt.Fprint(w, `{"gitVersion":"v1.32.0"}`)
 	})
 	get := doc.Paths[detailsPath]["get"]
 	post := doc.Paths[consolePath]["post"]

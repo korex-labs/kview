@@ -88,7 +88,7 @@ func TestConsoleHTTP(t *testing.T) {
 		}
 		if r.Header.Get("Authorization") != "Bearer "+credential {
 			t.Error("missing cluster credential")
-			http.Error(w, "unauthorized", 401)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -104,48 +104,48 @@ func TestConsoleHTTP(t *testing.T) {
 		scope, path := strings.TrimSuffix(p[0], " Prefix"), p[1]
 		switch path {
 		case "api":
-			fmt.Fprint(w, `{"kind":"APIVersions","versions":["v1"]}`)
+			_, _ = fmt.Fprint(w, `{"kind":"APIVersions","versions":["v1"]}`)
 		case "apis":
 			if scope != "b" {
-				fmt.Fprint(w, `{"kind":"APIGroupList","groups":[]}`)
+				_, _ = fmt.Fprint(w, `{"kind":"APIGroupList","groups":[]}`)
 				return
 			}
-			fmt.Fprint(w, `{"kind":"APIGroupList","groups":[{"name":"garden.example","versions":[{"groupVersion":"garden.example/v1","version":"v1"}],"preferredVersion":{"groupVersion":"garden.example/v1","version":"v1"}}]}`)
+			_, _ = fmt.Fprint(w, `{"kind":"APIGroupList","groups":[{"name":"garden.example","versions":[{"groupVersion":"garden.example/v1","version":"v1"}],"preferredVersion":{"groupVersion":"garden.example/v1","version":"v1"}}]}`)
 		case "apis/garden.example/v1":
-			fmt.Fprint(w, `{"kind":"APIResourceList","groupVersion":"garden.example/v1","resources":[{"name":"orchids","singularName":"orchid","shortNames":["orc"],"namespaced":true,"kind":"Orchid","verbs":["list","get"]},{"name":"orchids/proxy","kind":"Proxy","verbs":["get"]}]}`)
+			_, _ = fmt.Fprint(w, `{"kind":"APIResourceList","groupVersion":"garden.example/v1","resources":[{"name":"orchids","singularName":"orchid","shortNames":["orc"],"namespaced":true,"kind":"Orchid","verbs":["list","get"]},{"name":"orchids/proxy","kind":"Proxy","verbs":["get"]}]}`)
 		case "apis/garden.example/v1/namespaces/ns/orchids":
-			fmt.Fprint(w, `{"kind":"OrchidList","apiVersion":"garden.example/v1","items":[{"kind":"Orchid","apiVersion":"garden.example/v1","metadata":{"name":"iris","namespace":"ns"}}]}`)
+			_, _ = fmt.Fprint(w, `{"kind":"OrchidList","apiVersion":"garden.example/v1","items":[{"kind":"Orchid","apiVersion":"garden.example/v1","metadata":{"name":"iris","namespace":"ns"}}]}`)
 		case "apis/garden.example/v1/namespaces/ns/orchids/iris":
-			fmt.Fprint(w, `{"kind":"Orchid","apiVersion":"garden.example/v1","metadata":{"name":"iris","namespace":"ns"},"spec":{"color":"violet"}}`)
+			_, _ = fmt.Fprint(w, `{"kind":"Orchid","apiVersion":"garden.example/v1","metadata":{"name":"iris","namespace":"ns"},"spec":{"color":"violet"}}`)
 		case "apis/garden.example/v1/namespaces/ns/orchids/private":
 			w.WriteHeader(403)
-			fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","message":"forbidden by fixture RBAC","reason":"Forbidden","code":403}`)
+			_, _ = fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","message":"forbidden by fixture RBAC","reason":"Forbidden","code":403}`)
 		case "api/v1/namespaces/ns/secrets":
 			if scope == "b" && r.URL.RawQuery == "labelSelector=name%3Dapp%2Cowner%3Dhelm" {
 				w.WriteHeader(http.StatusForbidden)
-				fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","reason":"Forbidden","code":403,"message":"private fixture detail"}`)
+				_, _ = fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","reason":"Forbidden","code":403,"message":"private fixture detail"}`)
 				return
 			}
 			if r.URL.RawQuery != "labelSelector=owner%3Dhelm" {
 				t.Error("unexpected Helm selector")
 			}
-			fmt.Fprint(w, `{"kind":"SecretList","apiVersion":"v1","items":[]}`)
+			_, _ = fmt.Fprint(w, `{"kind":"SecretList","apiVersion":"v1","items":[]}`)
 		case "api/v1/namespaces/ns/events":
-			fmt.Fprint(w, `{"kind":"EventList","apiVersion":"v1","items":[]}`)
+			_, _ = fmt.Fprint(w, `{"kind":"EventList","apiVersion":"v1","items":[]}`)
 		case "version":
-			fmt.Fprint(w, `{"gitVersion":"v1.37.1","major":"1","minor":"37"}`)
+			_, _ = fmt.Fprint(w, `{"gitVersion":"v1.37.1","major":"1","minor":"37"}`)
 		case "apis/apps/v1/namespaces/ns/deployments/web":
-			fmt.Fprint(w, `{"kind":"Deployment","apiVersion":"apps/v1","metadata":{"namespace":"ns","name":"web","uid":"d"},"spec":{"selector":{"matchLabels":{"app":"web"}}}}`)
+			_, _ = fmt.Fprint(w, `{"kind":"Deployment","apiVersion":"apps/v1","metadata":{"namespace":"ns","name":"web","uid":"d"},"spec":{"selector":{"matchLabels":{"app":"web"}}}}`)
 		case "apis/apps/v1/namespaces/ns/replicasets":
 			if r.URL.Query().Get("labelSelector") != "app=web" {
 				t.Error("missing deployment selector")
 			}
-			fmt.Fprint(w, `{"kind":"ReplicaSetList","apiVersion":"apps/v1","items":[{"metadata":{"namespace":"ns","name":"current","uid":"rs","ownerReferences":[{"controller":true,"kind":"Deployment","name":"web","uid":"d"}]}},{"metadata":{"namespace":"ns","name":"foreign","uid":"other","ownerReferences":[{"controller":true,"kind":"Deployment","name":"web","uid":"replaced"}]}}]}`)
+			_, _ = fmt.Fprint(w, `{"kind":"ReplicaSetList","apiVersion":"apps/v1","items":[{"metadata":{"namespace":"ns","name":"current","uid":"rs","ownerReferences":[{"controller":true,"kind":"Deployment","name":"web","uid":"d"}]}},{"metadata":{"namespace":"ns","name":"foreign","uid":"other","ownerReferences":[{"controller":true,"kind":"Deployment","name":"web","uid":"replaced"}]}}]}`)
 		case "api/v1/namespaces/ns/pods/fixture/log":
 			if r.URL.Query().Get("container") != "app" {
 				t.Error("missing log container")
 			}
-			fmt.Fprintln(w, "fixture line")
+			_, _ = fmt.Fprintln(w, "fixture line")
 			if r.URL.Query().Get("follow") == "true" {
 				w.(http.Flusher).Flush()
 				started <- scope
@@ -153,43 +153,43 @@ func TestConsoleHTTP(t *testing.T) {
 				stopped <- scope
 			}
 		case "api/v1":
-			fmt.Fprint(w, `{"kind":"APIResourceList","groupVersion":"v1","resources":[{"name":"events","namespaced":true,"kind":"Event","verbs":["get","list","watch"]},{"name":"pods","singularName":"pod","namespaced":true,"kind":"Pod","verbs":["get","list","watch"]},{"name":"namespaces","singularName":"namespace","shortNames":["ns"],"kind":"Namespace","verbs":["get","list"]}]}`)
+			_, _ = fmt.Fprint(w, `{"kind":"APIResourceList","groupVersion":"v1","resources":[{"name":"events","namespaced":true,"kind":"Event","verbs":["get","list","watch"]},{"name":"pods","singularName":"pod","namespaced":true,"kind":"Pod","verbs":["get","list","watch"]},{"name":"namespaces","singularName":"namespace","shortNames":["ns"],"kind":"Namespace","verbs":["get","list"]}]}`)
 		case "api/v1/namespaces/ns/pods/fixture-sensitive":
 			http.Redirect(w, r, "/private-redirect-target", http.StatusFound)
 		case "api/v1/namespaces":
-			fmt.Fprint(w, `{"kind":"NamespaceList","apiVersion":"v1","items":[{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"fixture-namespace"}}]}`)
+			_, _ = fmt.Fprint(w, `{"kind":"NamespaceList","apiVersion":"v1","items":[{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"fixture-namespace"}}]}`)
 		case "api/v1/pods", "api/v1/namespaces/ns/pods", "api/v1/namespaces/override/pods":
 			if strings.Contains(r.Header.Get("Accept"), "PartialObjectMetadataList") {
 				if scope != "b" || path != "api/v1/namespaces/override/pods" || r.URL.Query().Get("limit") != "100" || r.URL.Query().Has("continue") {
 					t.Errorf("unexpected completion request %s", r.URL)
 				}
-				fmt.Fprint(w, `{"kind":"PartialObjectMetadataList","apiVersion":"meta.k8s.io/v1","metadata":{"continue":"unused"},"items":[{"metadata":{"name":"wanted","namespace":"override"}},{"metadata":{"name":"other","namespace":"ns"}}]}`)
+				_, _ = fmt.Fprint(w, `{"kind":"PartialObjectMetadataList","apiVersion":"meta.k8s.io/v1","metadata":{"continue":"unused"},"items":[{"metadata":{"name":"wanted","namespace":"override"}},{"metadata":{"name":"other","namespace":"ns"}}]}`)
 				return
 			}
 			if r.URL.Query().Get("labelSelector") == "fixture=large" {
-				fmt.Fprint(w, `{"kind":"PodList","apiVersion":"v1","items":[`)
+				_, _ = fmt.Fprint(w, `{"kind":"PodList","apiVersion":"v1","items":[`)
 				for i := range 24 {
 					if i != 0 {
-						fmt.Fprint(w, ",")
+						_, _ = fmt.Fprint(w, ",")
 					}
-					fmt.Fprintf(w, `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"pod-%d","namespace":"ns","annotations":{"fixture":%q}}}`, i, payload)
+					_, _ = fmt.Fprintf(w, `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"pod-%d","namespace":"ns","annotations":{"fixture":%q}}}`, i, payload)
 				}
-				fmt.Fprint(w, `]}`)
+				_, _ = fmt.Fprint(w, `]}`)
 				return
 			}
 			if r.URL.Query().Get("labelSelector") == "app=web" {
-				fmt.Fprint(w, `{"kind":"PodList","apiVersion":"v1","items":[`)
+				_, _ = fmt.Fprint(w, `{"kind":"PodList","apiVersion":"v1","items":[`)
 				for i, v := range [][]string{{"aaa", "foreign", "other", "Running"}, {"bbb", "current", "rs", "Pending"}, {"zzz", "current", "rs", "Running"}, {"fixture", "current", "rs", "Running"}} {
 					if i > 0 {
-						fmt.Fprint(w, ",")
+						_, _ = fmt.Fprint(w, ",")
 					}
-					fmt.Fprintf(w, `{"metadata":{"namespace":"ns","name":%q,"ownerReferences":[{"kind":"ReplicaSet","controller":true,"name":%q,"uid":%q}]},"status":{"phase":%q}}`, v[0], v[1], v[2], v[3])
+					_, _ = fmt.Fprintf(w, `{"metadata":{"namespace":"ns","name":%q,"ownerReferences":[{"kind":"ReplicaSet","controller":true,"name":%q,"uid":%q}]},"status":{"phase":%q}}`, v[0], v[1], v[2], v[3])
 				}
-				fmt.Fprint(w, `]}`)
+				_, _ = fmt.Fprint(w, `]}`)
 				return
 			}
 			if r.URL.Query().Get("labelSelector") == "app=test" && r.URL.Query().Get("fieldSelector") == "status.phase=Running" {
-				fmt.Fprint(w, `{"kind":"PodList","apiVersion":"v1","items":[{"apiVersion":"v1","kind":"Pod","metadata":{"name":"filtered","namespace":"ns"}}]}`)
+				_, _ = fmt.Fprint(w, `{"kind":"PodList","apiVersion":"v1","items":[{"apiVersion":"v1","kind":"Pod","metadata":{"name":"filtered","namespace":"ns"}}]}`)
 				return
 			}
 			if r.URL.Query().Get("watch") == "true" {
@@ -204,7 +204,7 @@ func TestConsoleHTTP(t *testing.T) {
 			if strings.Contains(path, "/override/") {
 				ns = "override"
 			}
-			fmt.Fprintf(w, `{"kind":"PodList","apiVersion":"v1","metadata":{"resourceVersion":"5"},"items":[{"apiVersion":"v1","kind":"Pod","metadata":{"name":%q,"namespace":%q,"resourceVersion":"5"}}]}`, scope+"-"+strings.ReplaceAll(path, "/", "-"), ns)
+			_, _ = fmt.Fprintf(w, `{"kind":"PodList","apiVersion":"v1","metadata":{"resourceVersion":"5"},"items":[{"apiVersion":"v1","kind":"Pod","metadata":{"name":%q,"namespace":%q,"resourceVersion":"5"}}]}`, scope+"-"+strings.ReplaceAll(path, "/", "-"), ns)
 		default:
 			t.Errorf("unexpected upstream %s", r.URL)
 			http.NotFound(w, r)
@@ -304,7 +304,7 @@ users:
 		status              int
 	}{{"a", "", "", 401}, {"a", "", "?token=synthetic", 401}, {"", "synthetic", "", 400}, {"unknown", "synthetic", "", 404}} {
 		res := do(ctx, tc.scope, "k get pods", tc.token, tc.query)
-		res.Body.Close()
+		_ = res.Body.Close()
 		if res.StatusCode != tc.status {
 			t.Fatalf("got %d want %d", res.StatusCode, tc.status)
 		}
@@ -313,7 +313,7 @@ users:
 		for _, exact := range []string{strings.Repeat("<", 8192), strings.Repeat("🌿", 2048)} {
 			for extra, want := range map[string]int{"": 200, "x": 413} {
 				res := do(ctx, "a", exact+extra, "synthetic", "")
-				res.Body.Close()
+				_ = res.Body.Close()
 				if res.StatusCode != want {
 					t.Fatalf("%d decoded bytes: got %d want %d", len(exact+extra), res.StatusCode, want)
 				}
@@ -322,7 +322,7 @@ users:
 	})
 	t.Run("large PodList", func(t *testing.T) {
 		res := do(ctx, "a", "k get pods -l fixture=large -o json", "synthetic", "")
-		defer res.Body.Close()
+		defer func() { _ = res.Body.Close() }()
 		lines := bufio.NewScanner(res.Body)
 		lines.Buffer(nil, 1<<20)
 		var out strings.Builder
@@ -374,7 +374,7 @@ users:
 	check := func(scope, line, want string, code int) {
 		t.Helper()
 		res := do(ctx, scope, line, "synthetic", "")
-		defer res.Body.Close()
+		defer func() { _ = res.Body.Close() }()
 		if res.StatusCode != 200 || res.Header.Get("Content-Type") != "application/x-ndjson" {
 			t.Fatal(res.Status)
 		}
@@ -396,7 +396,7 @@ users:
 		for _, cmd := range []struct{ line, want string }{{"kubectl get pods", scope + "-api-v1-namespaces-ns-pods"}, {"k get ns", "fixture-namespace"}} {
 			t.Run(scope+"/"+cmd.line, func(t *testing.T) {
 				res := do(ctx, scope, cmd.line, "synthetic", "")
-				defer res.Body.Close()
+				defer func() { _ = res.Body.Close() }()
 				data, err := io.ReadAll(res.Body)
 				if err != nil || !strings.Contains(string(data), cmd.want) || !strings.HasSuffix(string(data), "{\"type\":\"exit\",\"code\":0}\n") {
 					t.Fatalf("%s: %s (%v)", cmd.line, data, err)
@@ -428,7 +428,7 @@ users:
 		t.Helper()
 		c, stop := context.WithCancel(ctx)
 		res := do(c, scope, "k get pods -w -o name", "synthetic", "")
-		t.Cleanup(func() { stop(); res.Body.Close() })
+		t.Cleanup(func() { stop(); _ = res.Body.Close() })
 		scan := bufio.NewScanner(res.Body)
 		if !scan.Scan() || !strings.Contains(scan.Text(), "pod/"+scope+"-api-v1-namespaces-ns-pods") {
 			t.Fatalf("initial watch: %s", scan.Text())
@@ -452,7 +452,7 @@ users:
 			t.Fatal(err)
 		}
 		data, err := io.ReadAll(res.Body)
-		res.Body.Close()
+		_ = res.Body.Close()
 		if err != nil || res.StatusCode != tc.status {
 			t.Fatalf("resources %s: %s %s", tc.scope, res.Status, data)
 		}
@@ -474,14 +474,14 @@ users:
 		t.Fatal(err)
 	}
 	names, err := io.ReadAll(nr.Body)
-	nr.Body.Close()
+	_ = nr.Body.Close()
 	if err != nil || nr.StatusCode != 200 || strings.TrimSpace(string(names)) != `{"names":["wanted"]}` {
 		t.Fatalf("names: %s %s %v", nr.Status, names, err)
 	}
 	logCtx, stopLogs := context.WithCancel(ctx)
 	defer stopLogs()
 	res := do(logCtx, "b", "k log -f deployment/web app", "synthetic", "")
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	scanner := bufio.NewScanner(res.Body)
 	if !scanner.Scan() || !strings.Contains(scanner.Text(), "Using pod/fixture") || !scanner.Scan() || !strings.Contains(scanner.Text(), "fixture line") {
 		t.Fatal("missing live log output", scanner.Text())

@@ -19,10 +19,14 @@ func TestImagePullObservationLoss(t *testing.T) {
 		{"pod-cleared", "listed", "available", "source-missing", false},
 		{"bootstrap", "listed", "available", "source-missing", false},
 		{"never-usable", "listed", "available", "source-missing", true},
+		{"bootstrap-no-uid", "listed", "available", "source-missing", false},
+		{"never-usable-no-uid", "listed", "available", "source-missing", true},
 		{"healthy-control", "listed", "available", "available", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const rule = "pod_image_pull_failure"
+			missingUID := tc.name == "bootstrap-no-uid" || tc.name == "never-usable-no-uid"
+			bootstrap := missingUID || tc.name == "bootstrap" || tc.name == "never-usable"
 			m := newExplanationTestManager(t)
 			p := addExplanationTestPlane(m, "synthetic")
 			at := time.Now().UTC().Truncate(time.Hour)
@@ -49,6 +53,9 @@ func TestImagePullObservationLoss(t *testing.T) {
 			}
 			pod := func(fail bool) {
 				v := dto.PodListItemDTO{Namespace: "apps", Name: "stable", UID: "pod-id", Phase: "Running", Ready: "1/1", AgeSec: 864000}
+				if missingUID {
+					v.UID = ""
+				}
 				if fail {
 					v.ContainerWaitingReasons = []string{"ImagePullBackOff"}
 				}
@@ -62,7 +69,7 @@ func TestImagePullObservationLoss(t *testing.T) {
 				}
 			}
 			catalog(true, false)
-			if tc.name != "bootstrap" && tc.name != "never-usable" {
+			if !bootstrap {
 				pod(false)
 			} else if tc.present {
 				setNamespacedSnapshot(&p.podsStore, "apps", PodsSnapshot{})
@@ -75,7 +82,7 @@ func TestImagePullObservationLoss(t *testing.T) {
 				catalog(false, tc.name == "catalog-failed")
 			case "pod-cleared":
 				clearNamespacedSnapshot(&p.podsStore, "apps")
-			case "bootstrap", "never-usable":
+			case "bootstrap", "never-usable", "bootstrap-no-uid", "never-usable-no-uid":
 				loss = first
 			}
 			appendBatch()
@@ -107,13 +114,17 @@ func TestImagePullObservationLoss(t *testing.T) {
 				t.Fatal("missing active failure")
 			}
 			changes := out.Rules[0].Points[0].ConfirmedChanges
-			if tc.name != "bootstrap" && tc.name != "never-usable" {
+			if !bootstrap {
 				if changes != 1 || out.Rules[0].Points[0].Counts.FirstSeen != 0 {
 					t.Fatal("lost confirmed appearance", changes)
 				}
 				return
 			}
-			if changes != 0 || out.Rules[0].Points[0].Counts.FirstSeen != 1 {
+			wantFirstSeen := 1
+			if missingUID {
+				wantFirstSeen = 0
+			}
+			if changes != 0 || out.Rules[0].Points[0].Counts.FirstSeen != wantFirstSeen {
 				t.Fatal("spurious event", changes)
 			}
 			for _, h := range out.TransitionHours {
@@ -121,16 +132,17 @@ func TestImagePullObservationLoss(t *testing.T) {
 					if r.Rule != rule {
 						continue
 					}
+					if !missingUID {
+						t.Fatal("first discovery recorded as rejected transition", r)
+					}
 					o, n := r.Old.PodObservation, r.New.PodObservation
 					if o == nil || n == nil || o.FirstRetainedGap == nil {
 						t.Fatal("missing projection evidence", r)
 					}
-					if bootstrap := tc.name == "bootstrap" || tc.name == "never-usable"; bootstrap != (o.BeforeGap == nil) {
+					if o.BeforeGap != nil {
 						t.Fatal("invented or lost preceding baseline", o)
 					}
-					if o.BeforeGap != nil && (o.BeforeGap.Domain != "available" || !o.BeforeGap.DomainAt.Equal(first)) {
-						t.Fatal("wrong pre-loss domain", o.BeforeGap)
-					}
+
 					g := o.FirstRetainedGap
 					if !g.At.Equal(loss) || !o.At.Equal(at.Add(-time.Minute)) || g.Membership != tc.membership || g.Catalog.Status != tc.catalog || g.Catalog.Revision == 0 || g.PodsPresent != tc.present || g.Pods.Status != tc.pods || g.Domain != "omitted" || !g.DomainAt.IsZero() || n.Domain != "available" || !n.DomainAt.Equal(at) || n.Membership != "listed" || n.FirstRetainedGap != nil {
 						t.Fatalf("unexpected retained capture: gap=%+v previous=%+v new=%+v", g, o, n)
@@ -138,7 +150,9 @@ func TestImagePullObservationLoss(t *testing.T) {
 					return
 				}
 			}
-			t.Fatal("missing durable rejection")
+			if missingUID {
+				t.Fatal("missing durable rejection")
+			}
 		})
 	}
 }

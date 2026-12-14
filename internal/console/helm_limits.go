@@ -70,7 +70,7 @@ func helmReleaseSize(ctx context.Context, encoded []byte, remaining int64) (int6
 	if err != nil {
 		return 0, errHelmIncomplete
 	}
-	defer gz.Close()
+	defer func() { _ = gz.Close() }()
 	var buf [32 << 10]byte
 	var total int64
 	for {

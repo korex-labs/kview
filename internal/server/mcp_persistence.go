@@ -60,24 +60,24 @@ func mcpGrantDirectory(dir string) (*os.Root, error) {
 			}
 		}
 		if err != nil || !info.IsDir() {
-			root.Close()
+			_ = root.Close()
 			return nil, errMCPGrantStore
 		}
 		child, err := root.OpenRoot(part)
-		root.Close()
+		_ = root.Close()
 		if err != nil {
 			return nil, err
 		}
 		actual, err := child.Stat(".")
 		if err != nil || !os.SameFile(info, actual) {
-			child.Close()
+			_ = child.Close()
 			return nil, errMCPGrantStore
 		}
 		root = child
 	}
 	info, err := root.Stat(".")
 	if err != nil || info.Mode().Perm() != 0700 {
-		root.Close()
+		_ = root.Close()
 		return nil, errMCPGrantStore
 	}
 	return root, nil
@@ -88,7 +88,7 @@ func openMCPGrantDB(dir string) (*bolt.DB, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	info, err := root.Lstat(mcpGrantFile)
 	fresh := errors.Is(err, os.ErrNotExist)
 	// bbolt initializes zero-length files even when they already existed.
@@ -107,7 +107,7 @@ func openMCPGrantDB(dir string) (*bolt.DB, bool, error) {
 		}
 		actual, err := f.Stat()
 		if err != nil || !actual.Mode().IsRegular() || actual.Mode().Perm() != 0600 || (!fresh && (!os.SameFile(info, actual) || actual.Size() == 0)) {
-			f.Close()
+			_ = f.Close()
 			return nil, errMCPGrantStore
 		}
 		return f, nil
@@ -208,7 +208,7 @@ func (c *mcpControl) openGrantStore(dir string) error {
 	}
 	defer func() {
 		if c.store == nil {
-			db.Close()
+			_ = db.Close()
 		}
 	}()
 	snap := mcpGrantSnapshot{Listener: c.host, Grants: []storedMCPGrant{}}

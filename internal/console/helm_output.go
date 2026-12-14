@@ -74,7 +74,7 @@ func (o helmOptions) result(ctx context.Context, latest map[string]*release.Rele
 	if r == nil {
 		return nil, driver.ErrReleaseNotFound
 	}
-	missing := errors.New("Helm revision not found")
+	missing := errors.New("helm revision not found")
 	if o.revision != 0 {
 		r = versions[o.revision]
 		if r == nil {
@@ -153,7 +153,7 @@ func compareHelmValues(ctx context.Context, a, b *release.Release) (helmComparis
 	remaining := 10000
 	for _, config := range []map[string]any{a.Config, b.Config} {
 		if !helmComparable(config, 0, &remaining) {
-			return helmComparison{}, errors.New("Helm values exceed comparison limits")
+			return helmComparison{}, errors.New("helm values exceed comparison limits")
 		}
 	}
 	result := helmComparison{From: a.Version, To: b.Version}

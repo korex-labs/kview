@@ -16,7 +16,7 @@ func TestDescribePodViewerSections(t *testing.T) {
 	cfg := observeFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/selected/api/v1/namespaces/ns/pods/x":
-			fmt.Fprint(w, `{"apiVersion":"v1","kind":"Pod","metadata":{"namespace":"ns","name":"x","uid":"p1","managedFields":[],"annotations":{"kubectl.kubernetes.io/last-applied-configuration":"omit"},"ownerReferences":[{"controller":true,"kind":"ReplicaSet","name":"web"}]},
+			_, _ = fmt.Fprint(w, `{"apiVersion":"v1","kind":"Pod","metadata":{"namespace":"ns","name":"x","uid":"p1","managedFields":[],"annotations":{"kubectl.kubernetes.io/last-applied-configuration":"omit"},"ownerReferences":[{"controller":true,"kind":"ReplicaSet","name":"web"}]},
 "spec":{"nodeName":"node1","initContainers":[{"name":"init"}],"containers":[{"name":"web","image":"web-image"},{"name":"side"}],"ephemeralContainers":[{"name":"debug"}]},
 "status":{"phase":"Running","podIP":"10.0.0.3","conditions":[{"type":"Ready","status":"False","reason":"ContainersNotReady"}],"containerStatuses":[{"name":"side","ready":true,"state":{"running":{}}},{"name":"web","restartCount":4,"state":{"waiting":{"reason":"CrashLoopBackOff"}},"lastState":{"terminated":{"reason":"OOMKilled","exitCode":137}}}]}}`)
 		case "/selected/api/v1/namespaces/ns/events":
@@ -24,7 +24,7 @@ func TestDescribePodViewerSections(t *testing.T) {
 			if r.URL.Query().Get("fieldSelector") != "involvedObject.kind=Pod,involvedObject.name=x,involvedObject.uid=p1" || r.URL.Query().Get("limit") != "100" {
 				t.Error(r.URL)
 			}
-			fmt.Fprint(w, `{"apiVersion":"v1","kind":"EventList","items":[{"type":"Warning","reason":"BackOff","message":"retry"}]}`)
+			_, _ = fmt.Fprint(w, `{"apiVersion":"v1","kind":"EventList","items":[{"type":"Warning","reason":"BackOff","message":"retry"}]}`)
 		default:
 			t.Errorf("unexpected request %s", r.URL)
 		}
@@ -79,7 +79,7 @@ func TestLogPrefix(t *testing.T) {
 		if r.URL.Path != "/selected/api/v1/namespaces/ns/pods/x/log" || r.URL.Query().Get("container") != "main" || r.URL.Query().Get("sinceSeconds") != "2" || r.URL.Query().Has("prefix") {
 			t.Error(r.URL)
 		}
-		fmt.Fprint(w, payload)
+		_, _ = fmt.Fprint(w, payload)
 	})
 	out, err := runObserve(t.Context(), cfg, "logs pod/x main --prefix --since=1.6s")
 	const p = "[pod/x/main] "

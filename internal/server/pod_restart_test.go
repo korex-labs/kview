@@ -51,7 +51,9 @@ func TestPodPersistenceRestartInitialRoute(t *testing.T) {
 		}
 		switch parts[5] {
 		case "events":
-			_, _ = w.Write([]byte(`{"apiVersion":"v1","kind":"EventList","items":[]}`))
+			// Keep optional Events enrichment from rewriting the saved Pod rows
+			// between the initial response and the restart comparison.
+			http.Error(w, "events unavailable", http.StatusForbidden)
 		case "pods":
 			items := []any{}
 			if parts[0] == "ctx-b" && parts[4] == "app" {

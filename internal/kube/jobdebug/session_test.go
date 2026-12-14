@@ -303,7 +303,7 @@ func TestManager_JobLifecycle(t *testing.T) {
 			var deletes atomic.Int32
 			transport := jobTransport(func(r *http.Request) (*http.Response, error) {
 				if r.Body != nil {
-					defer r.Body.Close()
+					defer func() { _ = r.Body.Close() }()
 				}
 				reply := func(code int, body string) (*http.Response, error) {
 					return &http.Response{StatusCode: code, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil

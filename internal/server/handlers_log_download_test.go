@@ -21,7 +21,7 @@ const downloadOne = "uid=u&container=app&instance=current&range=all"
 
 func exportPod(w http.ResponseWriter, uid string) {
 	w.Header().Set("Content-Type", "application/json")
-	fmt.Fprintf(w, `{"kind":"Pod","apiVersion":"v1","metadata":{"uid":%q},"spec":{"containers":[{"name":"app"},{"name":"extra"},{"name":"other"}],"initContainers":[{"name":"init"}],"ephemeralContainers":[{"name":"debug"}]}}`, uid)
+	_, _ = fmt.Fprintf(w, `{"kind":"Pod","apiVersion":"v1","metadata":{"uid":%q},"spec":{"containers":[{"name":"app"},{"name":"extra"},{"name":"other"}],"initContainers":[{"name":"init"}],"ephemeralContainers":[{"name":"debug"}]}}`, uid)
 }
 func exportRequest(ctx context.Context, query, cluster, token string) *http.Request {
 	r := httptest.NewRequestWithContext(ctx, "GET", downloadPath+query, nil)
@@ -83,9 +83,9 @@ func TestLogDownloadSources(t *testing.T) {
 						return
 					}
 					if mode == "time" {
-						fmt.Fprintf(w, "2020-01-01T00:00:00Z before\n2020-01-01T00:00:00.1Z  %s\n2020-01-01T00:00:01Z end\r\n2020-01-01T00:00:02Z after", key)
+						_, _ = fmt.Fprintf(w, "2020-01-01T00:00:00Z before\n2020-01-01T00:00:00.1Z  %s\n2020-01-01T00:00:01Z end\r\n2020-01-01T00:00:02Z after", key)
 					} else {
-						fmt.Fprint(w, key)
+						_, _ = fmt.Fprint(w, key)
 					}
 				default:
 					t.Errorf("unexpected %s", r.URL.Path)
@@ -114,7 +114,7 @@ func TestLogDownloadSources(t *testing.T) {
 					t.Fatal(err)
 				}
 				data, err := io.ReadAll(r)
-				r.Close()
+				_ = r.Close()
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -153,9 +153,9 @@ func TestLogDownloadIdentity(t *testing.T) {
 					if tc.status == 403 {
 						w.Header().Set("Content-Type", "application/json")
 						w.WriteHeader(403)
-						fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","code":403}`)
+						_, _ = fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","code":403}`)
 					} else {
-						fmt.Fprint(w, "sensitive-content")
+						_, _ = fmt.Fprint(w, "sensitive-content")
 					}
 					return
 				}
@@ -188,7 +188,7 @@ func TestLogDownloadSameUIDRestart(t *testing.T) {
 			s, _, _ := newLogsTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if strings.HasSuffix(r.URL.Path, "/log") {
 					logs.Add(1)
-					fmt.Fprint(w, "private-log")
+					_, _ = fmt.Fprint(w, "private-log")
 					return
 				}
 				fields := tc.before
@@ -196,7 +196,7 @@ func TestLogDownloadSameUIDRestart(t *testing.T) {
 					fields = tc.after
 				}
 				w.Header().Set("Content-Type", "application/json")
-				fmt.Fprintf(w, `{"kind":"Pod","apiVersion":"v1","metadata":{"uid":"u"},"spec":{"containers":[{"name":"app"}],"initContainers":[{"name":"init"}],"ephemeralContainers":[{"name":"debug"}]},"status":{%q:[{"name":%q,%s}]}}`, tc.group, tc.container, fields)
+				_, _ = fmt.Fprintf(w, `{"kind":"Pod","apiVersion":"v1","metadata":{"uid":"u"},"spec":{"containers":[{"name":"app"}],"initContainers":[{"name":"init"}],"ephemeralContainers":[{"name":"debug"}]},"status":{%q:[{"name":%q,%s}]}}`, tc.group, tc.container, fields)
 			}))
 			w := httptest.NewRecorder()
 			q := "uid=u&container=" + tc.container + "&instance=" + tc.instance + "&range=all"
@@ -219,7 +219,7 @@ func TestLogDownloadEarlyRangeLimit(t *testing.T) {
 			exportPod(w, "u")
 			return
 		}
-		w.Write(data)
+		_, _ = w.Write(data)
 	}))
 	w := httptest.NewRecorder()
 	q := "uid=u&container=app&instance=current&range=time&from=2020-01-01T00:00:00Z&to=2020-01-01T00:00:01Z"
@@ -239,7 +239,7 @@ func TestLogDownloadLimits(t *testing.T) {
 			data := bytes.Repeat([]byte("x"), tc.n)
 			s, _, _ := newLogsTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if strings.HasSuffix(r.URL.Path, "/log") {
-					w.Write(data)
+					_, _ = w.Write(data)
 				} else {
 					exportPod(w, "u")
 				}
@@ -267,7 +267,7 @@ func TestLogDownloadAggregateLimit(t *testing.T) {
 			if r.URL.Query().Get("limitBytes") != "1" {
 				t.Error("aggregate budget not exhausted")
 			}
-			fmt.Fprint(w, "x")
+			_, _ = fmt.Fprint(w, "x")
 			return
 		}
 		_, _ = w.Write(data)
@@ -294,7 +294,7 @@ func TestLogDownloadAggregateLimit(t *testing.T) {
 				t.Fatal(err)
 			}
 			b, err := io.ReadAll(r)
-			r.Close()
+			_ = r.Close()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -326,7 +326,7 @@ func TestLogDownloadCancel(t *testing.T) {
 		}
 		switch logs.Add(1) {
 		case 1:
-			fmt.Fprint(w, "private-log")
+			_, _ = fmt.Fprint(w, "private-log")
 			return
 		case 2:
 		default:

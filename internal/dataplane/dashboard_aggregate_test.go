@@ -783,6 +783,7 @@ func TestAggregateDashboardSignalSuppressionRebuildsVisibleSummary(t *testing.T)
 	planeAny, _ := mm.PlaneForCluster(t.Context(), "ctx-dashboard-suppression")
 	plane := planeAny.(*clusterPlane)
 	ns := "apps"
+	setClusterSnapshot(&plane.nsStore, NamespaceSnapshot{Meta: plane.snapshotMetaHot(time.Now().UTC()), Items: []dto.NamespaceListItemDTO{{Name: ns}}})
 	meta := SnapshotMetadata{ObservedAt: time.Now().UTC()}
 	setNamespacedSnapshot(&plane.podsStore, ns, PodsSnapshot{Meta: meta, Items: []dto.PodListItemDTO{{Name: "api", Namespace: ns, Restarts: 12, Phase: "Running", Ready: "1/1"}}})
 	setNamespacedSnapshot(&plane.secsStore, ns, SecretsSnapshot{Meta: meta, Items: []dto.SecretDTO{{Name: "empty", Namespace: ns}}})
@@ -839,6 +840,7 @@ func TestAggregateDashboardSuppressedItemsCapPreservesExactTotalAndIgnoresVisibl
 	planeAny, _ := mm.PlaneForCluster(t.Context(), "ctx-dashboard-suppression-cap")
 	plane := planeAny.(*clusterPlane)
 	ns := "apps"
+	setClusterSnapshot(&plane.nsStore, NamespaceSnapshot{Meta: plane.snapshotMetaHot(time.Now().UTC()), Items: []dto.NamespaceListItemDTO{{Name: ns}}})
 	items := make([]dto.PodListItemDTO, SignalSuppressionProjectionSampleLimit+2)
 	for i := range items {
 		items[i] = dto.PodListItemDTO{Name: fmt.Sprintf("pod-%03d", i), Namespace: ns, Restarts: 12, Phase: "Running", Ready: "1/1"}

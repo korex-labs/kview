@@ -120,9 +120,9 @@ func TestClusterDetailsSwitchInFlight(t *testing.T) {
 			case <-r.Context().Done():
 				return
 			}
-			fmt.Fprint(w, `{"gitVersion":"v1.32.1","extra":"secret"}`)
+			_, _ = fmt.Fprint(w, `{"gitVersion":"v1.32.1","extra":"secret"}`)
 		case "Bearer secret-writer":
-			http.Error(w, "secret", 403)
+			http.Error(w, "secret", http.StatusForbidden)
 		default:
 			t.Error("wrong credentials")
 		}
@@ -163,7 +163,7 @@ func TestClusterDetailsProbeFailures(t *testing.T) {
 				}
 				w.Header().Set("Location", "/secret")
 				w.WriteHeader(tc.code)
-				fmt.Fprint(w, tc.body)
+				_, _ = fmt.Fprint(w, tc.body)
 			})
 			w := requestDetails(t.Context(), h, "first")
 			checkDetails(t, w, map[string]string{"status": tc.status, "version": ""})

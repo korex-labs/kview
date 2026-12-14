@@ -94,7 +94,7 @@ func (m *Manager) probeVersion(parent context.Context, name, endpoint string) (s
 	if err != nil {
 		return "unavailable", ""
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	switch resp.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return "forbidden", ""

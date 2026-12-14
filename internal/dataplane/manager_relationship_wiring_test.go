@@ -223,7 +223,8 @@ func TestProductionClusterDescriptorPersistsRelationshipSidecarAndFallsBack(t *t
 	assertRelationshipResource(t, live.Relationships, "Node", "", "worker-0")
 
 	fallbackPlane := relationshipTestPlane(policy, store)
-	fallback, err := fallbackPlane.NodesSnapshot(context.Background(), newWorkScheduler(1), productionRelationshipClientsProvider{err: errors.New("cluster unavailable")}, WorkPriorityCritical)
+	// Critical startup reads return restored data before the background refresh.
+	fallback, err := fallbackPlane.NodesSnapshot(context.Background(), newWorkScheduler(1), productionRelationshipClientsProvider{err: errors.New("cluster unavailable")}, WorkPriorityMedium)
 	if err == nil {
 		t.Fatal("failed cluster refresh unexpectedly succeeded")
 	}
@@ -260,7 +261,8 @@ func TestProductionNamespacedDescriptorPersistsRelationshipSidecarAndFallsBack(t
 	}
 
 	fallbackPlane := relationshipTestPlane(policy, store)
-	fallback, err := fallbackPlane.PodsSnapshot(context.Background(), newWorkScheduler(1), productionRelationshipClientsProvider{err: errors.New("cluster unavailable")}, "apps", WorkPriorityCritical)
+	// Critical startup reads return restored data before the background refresh.
+	fallback, err := fallbackPlane.PodsSnapshot(context.Background(), newWorkScheduler(1), productionRelationshipClientsProvider{err: errors.New("cluster unavailable")}, "apps", WorkPriorityMedium)
 	if err == nil {
 		t.Fatal("failed namespaced refresh unexpectedly succeeded")
 	}

@@ -90,7 +90,7 @@ func (s *observeDeploymentStatusViewer) Status(obj runtime.Unstructured, revisio
 		}
 		return fmt.Sprintf("deployment %q successfully rolled out\n", deployment.Name), true, nil
 	}
-	return fmt.Sprintf("Waiting for deployment spec update to be observed...\n"), false, nil
+	return "Waiting for deployment spec update to be observed...\n", false, nil
 }
 
 // Status returns a message describing daemon set status, and a bool value indicating if the status is considered done.
@@ -115,7 +115,7 @@ func (s *observeDaemonSetStatusViewer) Status(obj runtime.Unstructured, revision
 		}
 		return fmt.Sprintf("daemon set %q successfully rolled out\n", daemon.Name), true, nil
 	}
-	return fmt.Sprintf("Waiting for daemon set spec update to be observed...\n"), false, nil
+	return "Waiting for daemon set spec update to be observed...\n", false, nil
 }
 
 // Status returns a message describing statefulset status, and a bool value indicating if the status is considered done.

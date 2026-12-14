@@ -94,7 +94,7 @@ func TestInspectionBodyLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	n, err := io.Copy(io.Discard, res.Body)
 	if n != 4<<20 || err == nil {
 		t.Fatalf("read %d, err=%v", n, err)

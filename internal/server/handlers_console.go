@@ -202,7 +202,9 @@ func (s *Server) runConsole(w http.ResponseWriter, r *http.Request) {
 	code := 0
 	if err := console.Run(ctx, cfg, ns, *body.Line, genericiooptions.IOStreams{Out: out, ErrOut: stderr}); err != nil {
 		code = 1
-		fmt.Fprintln(stderr, err)
+		if _, writeErr := fmt.Fprintln(stderr, err); writeErr != nil {
+			return
+		}
 	}
 	if out.finish() != nil || stderr.finish() != nil {
 		return

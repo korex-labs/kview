@@ -29,13 +29,13 @@ func observeFixture(t *testing.T, data http.HandlerFunc) *rest.Config {
 		w.Header().Set("Content-Type", "application/json")
 		switch strings.TrimPrefix(r.URL.Path, "/selected/") {
 		case "api":
-			fmt.Fprint(w, `{"kind":"APIVersions","versions":["v1"]}`)
+			_, _ = fmt.Fprint(w, `{"kind":"APIVersions","versions":["v1"]}`)
 		case "apis":
-			fmt.Fprint(w, `{"kind":"APIGroupList","groups":[{"name":"apps","versions":[{"groupVersion":"apps/v1","version":"v1"}],"preferredVersion":{"groupVersion":"apps/v1","version":"v1"}}]}`)
+			_, _ = fmt.Fprint(w, `{"kind":"APIGroupList","groups":[{"name":"apps","versions":[{"groupVersion":"apps/v1","version":"v1"}],"preferredVersion":{"groupVersion":"apps/v1","version":"v1"}}]}`)
 		case "api/v1":
-			fmt.Fprint(w, `{"kind":"APIResourceList","groupVersion":"v1","resources":[{"name":"pods","singularName":"pod","kind":"Pod","namespaced":true,"verbs":["get","list"]},{"name":"events","kind":"Event","namespaced":true,"verbs":["get","list"]},{"name":"blocked","kind":"Blocked","verbs":["create"]}]}`)
+			_, _ = fmt.Fprint(w, `{"kind":"APIResourceList","groupVersion":"v1","resources":[{"name":"pods","singularName":"pod","kind":"Pod","namespaced":true,"verbs":["get","list"]},{"name":"events","kind":"Event","namespaced":true,"verbs":["get","list"]},{"name":"blocked","kind":"Blocked","verbs":["create"]}]}`)
 		case "apis/apps/v1":
-			fmt.Fprint(w, `{"kind":"APIResourceList","groupVersion":"apps/v1","resources":[{"name":"deployments","shortNames":["deploy"],"kind":"Deployment","namespaced":true,"verbs":["get","list"]},{"name":"replicasets","kind":"ReplicaSet","namespaced":true,"verbs":["get","list"]},{"name":"statefulsets","kind":"StatefulSet","namespaced":true,"verbs":["get","list"]},{"name":"controllerrevisions","kind":"ControllerRevision","namespaced":true,"verbs":["get","list"]}]}`)
+			_, _ = fmt.Fprint(w, `{"kind":"APIResourceList","groupVersion":"apps/v1","resources":[{"name":"deployments","shortNames":["deploy"],"kind":"Deployment","namespaced":true,"verbs":["get","list"]},{"name":"replicasets","kind":"ReplicaSet","namespaced":true,"verbs":["get","list"]},{"name":"statefulsets","kind":"StatefulSet","namespaced":true,"verbs":["get","list"]},{"name":"controllerrevisions","kind":"ControllerRevision","namespaced":true,"verbs":["get","list"]}]}`)
 		default:
 			data(w, r)
 		}
@@ -57,7 +57,7 @@ func TestObserveHistory(t *testing.T) {
 			if strings.Contains(r.URL.Path, "statefulsets") {
 				kind = "StatefulSet"
 			}
-			fmt.Fprintf(w, `{"kind":%q,"apiVersion":"apps/v1","metadata":{"name":"x","namespace":"ns","uid":"owner"},"spec":{"replicas":1,"selector":{"matchLabels":{"app":"x"}},"template":{"spec":{"containers":[{"name":"main","image":"live"}]}}}}`, kind)
+			_, _ = fmt.Fprintf(w, `{"kind":%q,"apiVersion":"apps/v1","metadata":{"name":"x","namespace":"ns","uid":"owner"},"spec":{"replicas":1,"selector":{"matchLabels":{"app":"x"}},"template":{"spec":{"containers":[{"name":"main","image":"live"}]}}}}`, kind)
 		case apps + "replicasets", apps + "controllerrevisions":
 			if r.URL.Query().Get("labelSelector") != "app=x" {
 				t.Error("missing workload selector")
@@ -67,23 +67,23 @@ func TestObserveHistory(t *testing.T) {
 			if rs {
 				kind = "ReplicaSetList"
 			}
-			fmt.Fprintf(w, `{"kind":%q,"apiVersion":"apps/v1","items":[`, kind)
+			_, _ = fmt.Fprintf(w, `{"kind":%q,"apiVersion":"apps/v1","items":[`, kind)
 			for i, n := range []int{3, 1, 7} {
 				if i > 0 {
-					fmt.Fprint(w, ",")
+					_, _ = fmt.Fprint(w, ",")
 				}
 				owner := "owner"
 				if n == 7 {
 					owner = "unrelated"
 				}
-				fmt.Fprintf(w, `{"metadata":{"name":"r%d","namespace":"ns","annotations":{"deployment.kubernetes.io/revision":"%d","kubernetes.io/change-cause":"cause%d"},"ownerReferences":[{"uid":%q,"controller":true}]},`, n, n, n, owner)
+				_, _ = fmt.Fprintf(w, `{"metadata":{"name":"r%d","namespace":"ns","annotations":{"deployment.kubernetes.io/revision":"%d","kubernetes.io/change-cause":"cause%d"},"ownerReferences":[{"uid":%q,"controller":true}]},`, n, n, n, owner)
 				if rs {
-					fmt.Fprintf(w, `"spec":{"replicas":0,"template":{"spec":{"containers":[{"name":"main","image":"historical%d"}]}}}}`, n)
+					_, _ = fmt.Fprintf(w, `"spec":{"replicas":0,"template":{"spec":{"containers":[{"name":"main","image":"historical%d"}]}}}}`, n)
 				} else {
-					fmt.Fprintf(w, `"revision":%d,"data":{"spec":{"template":{"$patch":"replace","spec":{"containers":[{"name":"main","image":"historical%d"}]}}}}}`, n, n)
+					_, _ = fmt.Fprintf(w, `"revision":%d,"data":{"spec":{"template":{"$patch":"replace","spec":{"containers":[{"name":"main","image":"historical%d"}]}}}}}`, n, n)
 				}
 			}
-			fmt.Fprint(w, "]}")
+			_, _ = fmt.Fprint(w, "]}")
 		default:
 			t.Errorf("unexpected path %s", r.URL)
 			http.NotFound(w, r)
@@ -126,7 +126,7 @@ func TestObserveChanges(t *testing.T) {
 				if strings.Contains(tc.path, "pods") {
 					kind, version = "Pod", "v1"
 				}
-				fmt.Fprintf(w, `{"kind":%q,"apiVersion":%q,"metadata":{"name":"x","uid":"same","generation":2,"annotations":{"deployment.kubernetes.io/revision":"3"}},"spec":{"replicas":1},"status":{"observedGeneration":%d,"replicas":1,"availableReplicas":1,"updatedReplicas":1,"conditions":[{"type":"Ready","status":"True"}]}}`, kind, version, generation)
+				_, _ = fmt.Fprintf(w, `{"kind":%q,"apiVersion":%q,"metadata":{"name":"x","uid":"same","generation":2,"annotations":{"deployment.kubernetes.io/revision":"3"}},"spec":{"replicas":1},"status":{"observedGeneration":%d,"replicas":1,"availableReplicas":1,"updatedReplicas":1,"conditions":[{"type":"Ready","status":"True"}]}}`, kind, version, generation)
 			})
 			out, err := runObserve(t.Context(), cfg, tc.line+" --timeout=3s")
 			if err != nil || calls.Load() != 2 || !strings.Contains(out, tc.want) {
@@ -186,10 +186,10 @@ func TestObserveWaitOnce(t *testing.T) {
 				calls.Add(1)
 				if tc.absent {
 					w.WriteHeader(404)
-					fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"NotFound","code":404}`)
+					_, _ = fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"NotFound","code":404}`)
 					return
 				}
-				fmt.Fprint(w, `{"kind":"Pod","apiVersion":"v1","metadata":{"name":"x"},"status":{"conditions":[{"type":"Ready","status":"False"}]}}`)
+				_, _ = fmt.Fprint(w, `{"kind":"Pod","apiVersion":"v1","metadata":{"name":"x"},"status":{"conditions":[{"type":"Ready","status":"False"}]}}`)
 			})
 			_, err := runObserve(t.Context(), cfg, "wait pods/x --timeout=0 --for="+tc.condition)
 			if calls.Load() != 1 || (err == nil) != tc.wantOK {

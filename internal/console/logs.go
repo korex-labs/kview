@@ -94,7 +94,7 @@ func logCommand(f *cmdutil.Factory, streams genericiooptions.IOStreams, scope *r
 		if err != nil {
 			return err
 		}
-		defer r.Close()
+		defer func() { _ = r.Close() }()
 		if prefix {
 			return copyPrefixedLogs(streams.Out, r, fmt.Sprintf("[pod/%s/%s] ", pod, o.Container))
 		}

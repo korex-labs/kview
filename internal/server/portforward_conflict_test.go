@@ -11,13 +11,13 @@ import (
 	"testing"
 
 	"github.com/korex-labs/kview/v5/internal/cluster"
-	"k8s.io/apimachinery/pkg/util/httpstream/spdy"
+	"k8s.io/streaming/pkg/httpstream/spdy"
 )
 
 func TestPortForwardConflict(t *testing.T) {
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "denied") {
-			http.Error(w, "address already in use", 403)
+			http.Error(w, "address already in use", http.StatusForbidden)
 			return
 		}
 		w.Header().Set("X-Stream-Protocol-Version", "portforward.k8s.io")

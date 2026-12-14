@@ -18,26 +18,26 @@ func TestCustomRead(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/selected/api":
-			fmt.Fprint(w, `{"kind":"APIVersions","versions":["v1"]}`)
+			_, _ = fmt.Fprint(w, `{"kind":"APIVersions","versions":["v1"]}`)
 		case "/selected/api/v1":
-			fmt.Fprint(w, `{"kind":"APIResourceList","groupVersion":"v1","resources":[{"name":"namespaces","kind":"Namespace","namespaced":false,"verbs":["get","list"]},{"name":"pods","kind":"Pod","namespaced":true,"verbs":["get","list"]}]}`)
+			_, _ = fmt.Fprint(w, `{"kind":"APIResourceList","groupVersion":"v1","resources":[{"name":"namespaces","kind":"Namespace","namespaced":false,"verbs":["get","list"]},{"name":"pods","kind":"Pod","namespaced":true,"verbs":["get","list"]}]}`)
 			// cli-runtime checks namespace existence on a named 404.
 		case "/selected/api/v1/namespaces/ns":
-			fmt.Fprint(w, `{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"ns"}}`)
+			_, _ = fmt.Fprint(w, `{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"ns"}}`)
 		case "/selected/apis":
-			fmt.Fprint(w, `{"kind":"APIGroupList","groups":[{"name":"garden.example","versions":[{"groupVersion":"garden.example/v1","version":"v1"},{"groupVersion":"garden.example/v2","version":"v2"}],"preferredVersion":{"groupVersion":"garden.example/v1","version":"v1"}}]}`)
+			_, _ = fmt.Fprint(w, `{"kind":"APIGroupList","groups":[{"name":"garden.example","versions":[{"groupVersion":"garden.example/v1","version":"v1"},{"groupVersion":"garden.example/v2","version":"v2"}],"preferredVersion":{"groupVersion":"garden.example/v1","version":"v1"}}]}`)
 		case "/selected/apis/garden.example/v1", "/selected/apis/garden.example/v2":
-			fmt.Fprintf(w, `{"kind":"APIResourceList","groupVersion":%q,"resources":[{"name":"orchids","singularName":"orchid","namespaced":true,"kind":"Orchid","verbs":["get","list"]}]}`, strings.TrimPrefix(r.URL.Path, "/selected/apis/"))
+			_, _ = fmt.Fprintf(w, `{"kind":"APIResourceList","groupVersion":%q,"resources":[{"name":"orchids","singularName":"orchid","namespaced":true,"kind":"Orchid","verbs":["get","list"]}]}`, strings.TrimPrefix(r.URL.Path, "/selected/apis/"))
 		case "/selected/openapi/v3/apis/garden.example/v2":
-			fmt.Fprint(w, `{"components":{"schemas":{"Orchid":{"x-kubernetes-group-version-kind":[{"group":"garden.example","version":"v2","kind":"Orchid"}],"properties":{"status":{"description":"Second version","type":"object"}}}}}}`)
+			_, _ = fmt.Fprint(w, `{"components":{"schemas":{"Orchid":{"x-kubernetes-group-version-kind":[{"group":"garden.example","version":"v2","kind":"Orchid"}],"properties":{"status":{"description":"Second version","type":"object"}}}}}}`)
 		case "/selected/apis/garden.example/v1/namespaces/ns/orchids/x":
-			fmt.Fprint(w, `{"apiVersion":"garden.example/v1","kind":"Orchid","metadata":{"name":"x","namespace":"ns","labels":{"color":"purple"}},"status":{"phase":"Bloom"}}`)
+			_, _ = fmt.Fprint(w, `{"apiVersion":"garden.example/v1","kind":"Orchid","metadata":{"name":"x","namespace":"ns","labels":{"color":"purple"}},"status":{"phase":"Bloom"}}`)
 		case "/selected/apis/garden.example/v1/namespaces/ns/orchids/absent":
 			w.WriteHeader(404)
-			fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"NotFound","code":404}`)
+			_, _ = fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"NotFound","code":404}`)
 		case "/selected/apis/garden.example/v1/namespaces/ns/orchids/private":
 			w.WriteHeader(403)
-			fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","code":403,"message":"denied"}`)
+			_, _ = fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","code":403,"message":"denied"}`)
 		default:
 			t.Error(r.URL)
 			http.NotFound(w, r)

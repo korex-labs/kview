@@ -17,7 +17,7 @@ func TestHelmNames(t *testing.T) {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(code)
-			fmt.Fprint(w, `{"kind":"PartialObjectMetadataList","apiVersion":"meta.k8s.io/v1","metadata":{"continue":"stop"},"items":[
+			_, _ = fmt.Fprint(w, `{"kind":"PartialObjectMetadataList","apiVersion":"meta.k8s.io/v1","metadata":{"continue":"stop"},"items":[
  {"metadata":{"namespace":"demo","name":"sh.helm.release.v1.shop.v1","labels":{"name":"shop","owner":"helm"}}},
  {"metadata":{"namespace":"demo","name":"sh.helm.release.v1.shop.v2","labels":{"name":"shop","owner":"helm"}}},
  {"metadata":{"namespace":"other","name":"sh.helm.release.v1.private.v1","labels":{"name":"private","owner":"helm"}}},

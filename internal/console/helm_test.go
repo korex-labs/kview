@@ -76,7 +76,7 @@ func TestHelmConsole(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				if tt.forbidden {
 					w.WriteHeader(403)
-					fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","code":403,"message":"private server detail"}`)
+					_, _ = fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","code":403,"message":"private server detail"}`)
 					return
 				}
 				items, err := secrets.List(r.Context(), metav1.ListOptions{LabelSelector: tt.selector})
@@ -191,7 +191,7 @@ func TestHelmMissingRevisionAndUnsafeText(t *testing.T) {
 	encoded := base64.StdEncoding.EncodeToString([]byte(raw))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"apiVersion":"v1","kind":"SecretList","items":[{"data":{"release":%q}}]}`, base64.StdEncoding.EncodeToString([]byte(encoded)))
+		_, _ = fmt.Fprintf(w, `{"apiVersion":"v1","kind":"SecretList","items":[{"data":{"release":%q}}]}`, base64.StdEncoding.EncodeToString([]byte(encoded)))
 	}))
 	defer srv.Close()
 	for _, line := range []string{
@@ -203,7 +203,7 @@ func TestHelmMissingRevisionAndUnsafeText(t *testing.T) {
 		if err == nil || out.Len() != 0 || strings.Contains(err.Error(), "private") {
 			t.Fatalf("%s: expected safe failure with no output", line)
 		}
-		if (strings.Contains(line, "--revision") || strings.Contains(line, "--to")) && err.Error() != "Helm revision not found" {
+		if (strings.Contains(line, "--revision") || strings.Contains(line, "--to")) && err.Error() != "helm revision not found" {
 			t.Fatalf("%s: %v", line, err)
 		}
 	}

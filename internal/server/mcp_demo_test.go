@@ -30,11 +30,11 @@ func TestMCPDemo(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/namespaces/shop/pods":
-			fmt.Fprint(w, `{"kind":"PodList","apiVersion":"v1","items":[
+			_, _ = fmt.Fprint(w, `{"kind":"PodList","apiVersion":"v1","items":[
  {"metadata":{"name":"checkout-old","namespace":"shop","uid":"old"},"spec":{"containers":[{"name":"api"}]},"status":{"phase":"Running","containerStatuses":[{"name":"api","ready":true,"state":{"running":{}}}]}},
  {"metadata":{"name":"checkout-new","namespace":"shop","uid":"new"},"spec":{"containers":[{"name":"api"}]},"status":{"phase":"Running","containerStatuses":[{"name":"api","ready":false,"state":{"waiting":{"reason":"CrashLoopBackOff","message":"not-for-export"}}}]}}]}`)
 		case "/api/v1/namespaces/shop/events":
-			fmt.Fprint(w, `{"kind":"EventList","apiVersion":"v1","items":[]}`)
+			_, _ = fmt.Fprint(w, `{"kind":"EventList","apiVersion":"v1","items":[]}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -113,7 +113,7 @@ contexts:
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode != status {
 			t.Fatalf("%s: HTTP %d", method, resp.StatusCode)
 		}

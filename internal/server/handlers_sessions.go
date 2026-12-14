@@ -364,7 +364,7 @@ func (s *Server) registerSessionRoutes(api chi.Router) {
 			effectiveLocal, stopFn, err = startForward(0)
 		}
 
-		if err != nil && targetKind == "service" && !(body.LocalPort > 0 && errors.Is(err, kube.ErrLocalPortInUse)) {
+		if err != nil && targetKind == "service" && (body.LocalPort <= 0 || !errors.Is(err, kube.ErrLocalPortInUse)) {
 			// Some clusters/kube-proxies do not support service port-forward robustly.
 			// Fallback to one backing Pod while preserving service metadata in session.
 			if podName, podErr := svcs.ResolveServiceTargetPod(ctx, clients, ns, targetResource); podErr == nil && podName != "" {

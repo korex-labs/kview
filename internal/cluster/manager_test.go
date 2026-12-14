@@ -25,7 +25,7 @@ func TestClientsUseStartupSnapshot(t *testing.T) {
 				t.Errorf("unexpected request to %s: %s", name, r.URL)
 			}
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprintf(w, `{"apiVersion":"v1","kind":"NamespaceList","items":[{"metadata":{"name":%q}}]}`, name)
+			_, _ = fmt.Fprintf(w, `{"apiVersion":"v1","kind":"NamespaceList","items":[{"metadata":{"name":%q}}]}`, name)
 		}))
 		t.Cleanup(s.Close)
 		return s

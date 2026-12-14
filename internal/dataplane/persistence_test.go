@@ -14,6 +14,7 @@ import (
 	"github.com/korex-labs/kview/v5/internal/cluster"
 	"github.com/korex-labs/kview/v5/internal/kube/dto"
 	bolt "go.etcd.io/bbolt"
+	bbolterrors "go.etcd.io/bbolt/errors"
 )
 
 type persistenceFailingClientsProvider struct{}
@@ -181,7 +182,7 @@ func TestBoltSnapshotPersistenceMigrationRollbackOnSchemaCollision(t *testing.T)
 		_ = store.Close()
 		t.Fatal("unexpected store after failed migration")
 	}
-	if !errors.Is(err, bolt.ErrIncompatibleValue) {
+	if !errors.Is(err, bbolterrors.ErrIncompatibleValue) {
 		t.Fatalf("migration error: %v", err)
 	}
 	db = open()
@@ -501,7 +502,8 @@ func TestExecuteNamespacedSnapshotRelationshipPersistedFallbackOnLiveFailure(t *
 		return store
 	}, nil)
 
-	snap, err := plane.PodsSnapshot(context.Background(), newWorkScheduler(1), persistenceFailingClientsProvider{}, "app", WorkPriorityCritical)
+	// Critical startup reads return restored data before the background refresh.
+	snap, err := plane.PodsSnapshot(context.Background(), newWorkScheduler(1), persistenceFailingClientsProvider{}, "app", WorkPriorityMedium)
 	if err == nil {
 		t.Fatalf("expected live refresh error")
 	}
