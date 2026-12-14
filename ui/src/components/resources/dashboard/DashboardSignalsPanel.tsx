@@ -434,6 +434,7 @@ export default function DashboardSignalsPanel({
           .join(" + ")
       : quickFilters.find((f) => f.id === signalFilter)?.label || signalFilterLabel(signalFilter);
 
+  const searchInput = React.useRef<HTMLInputElement>(null);
   const changeSearch = (query: string) => {
     onSignalsQueryChange(query);
     onSignalsPageChange(0);
@@ -444,7 +445,7 @@ export default function DashboardSignalsPanel({
         {derivedFilter ? "No derived rows match this filter." : "No cached-scope signals for this filter."}
       </Typography>
       {signalsQuery.trim() && (
-        <AppButton variant="text" onClick={() => changeSearch("")}>Clear search</AppButton>
+        <AppButton variant="text" onClick={() => { searchInput.current?.focus(); changeSearch(""); }}>Clear search</AppButton>
       )}
     </Box>
   );
@@ -479,7 +480,7 @@ export default function DashboardSignalsPanel({
       <Box sx={{ ...dashboardPanelSectionSx, flex: 1 }}>
         <SignalFilterToolbar facetsStale={facetsStale} filters={quickFilters} selected={selectedSignalFilters}
           combined={combinedSignalFilters} labelFor={signalFilterLabel} onSelect={onSignalFilterChange}
-          query={signalsQuery} onQuery={changeSearch} />
+          searchInputRef={searchInput} query={signalsQuery} onQuery={changeSearch} />
         <Box sx={{ my: 1 }}>
           <Typography variant="caption" color="text.secondary" sx={{ flex: 1 }}>
             {loading

@@ -36,6 +36,7 @@ describe("EventsPanel", () => {
     expect(screen.queryByText("fixture event")).toBeNull();
     expect(screen.getByText("No events match the current filters.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Filter events" }));
     expect(screen.getByText("fixture event")).toBeTruthy();
   });
   it("returns from an empty later page without losing the query", async () => {

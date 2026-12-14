@@ -86,6 +86,7 @@ function EventsPanelContent<T extends EventCardEvent>({
   getEventTarget,
   onSubResourceClick,
 }: EventsPanelProps<T>) {
+  const filterInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [selectedSubResource, setSelectedSubResource] = useState("");
   const [remoteItems, setRemoteItems] = useState<T[]>([]);
@@ -210,6 +211,7 @@ function EventsPanelContent<T extends EventCardEvent>({
                 setQuery(event.target.value);
                 setRemoteOffset(0);
               }}
+              inputRef={filterInput}
               placeholder={filterPlaceholder}
               slotProps={{ htmlInput: { "aria-label": filterPlaceholder } }}
               sx={{ minWidth: 220 }}
@@ -228,14 +230,15 @@ function EventsPanelContent<T extends EventCardEvent>({
           <CircularProgress size={22} aria-label="Loading events" />
         </Box>
       ) : filteredEvents.length === 0 && remoteMode && remoteOffset > 0 ? (
-        <Box>
+        <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 1 }}>
           <EmptyState message="No events on this page." />
-          <AppButton onClick={() => setRemoteOffset(0)}>First page</AppButton>
+          <AppButton variant="text" onClick={() => { filterInput.current?.focus(); setRemoteOffset(0); }}>First page</AppButton>
         </Box>
       ) : filteredEvents.length === 0 && (normalizedQuery || selectedSubResource) ? (
-        <Box>
+        <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 1 }}>
           <EmptyState message="No events match the current filters." />
-          <AppButton onClick={() => {
+          <AppButton variant="text" onClick={() => {
+            filterInput.current?.focus();
             setQuery("");
             setSelectedSubResource("");
             setRemoteOffset(0);

@@ -28,6 +28,7 @@ type Props = {
   facetsStale?: boolean;
   labelFor: (id: string) => string;
   onSelect: (id: string) => void;
+  searchInputRef?: React.Ref<HTMLInputElement>;
   query: string;
   onQuery: (query: string) => void;
 };
@@ -121,7 +122,7 @@ export default function SignalFilterToolbar(props: Props) {
   }
 
   return <Box role="group" aria-label="Signal filters" sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 9rem), 1fr))", alignItems: "center", gap: 0.75, minWidth: 0 }}>
-    <TextField size="small" label="Search signals" value={query} onChange={e => onQuery(e.target.value)}
+    <TextField size="small" label="Search signals" inputRef={props.searchInputRef} value={query} onChange={e => onQuery(e.target.value)}
       placeholder="name, kind, namespace..." sx={{ minWidth: 0, "& .MuiInputBase-root": { height: dropdownFieldHeight } }} />
     {chooser(groups[0])}
     {options.filter(f => f.group === "Severity").map(f => <AppButton variant="text" key={f.id} size="small"

@@ -115,6 +115,7 @@ it.each(["high", "derived"])("clears only search and resets pagination for %s", 
     signalsPage: 0, onSignalsQueryChange: query, onSignalsPageChange: page, onSignalFilterChange: select,
   });
   fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Search signals" }));
   expect(query).toHaveBeenCalledWith("");
   expect(page).toHaveBeenCalledWith(0);
   expect(select).not.toHaveBeenCalled();
