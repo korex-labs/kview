@@ -1,5 +1,6 @@
+import { AppButton } from "../../shared/AppActions";
 import React, { useEffect, useRef, useState } from "react";
-import { Box, Button, Typography } from "@mui/material";
+import { Box, Typography } from "@mui/material";
 import { useActiveContext } from "../../../activeContext";
 import StorageLink from "./StorageLink";
 import { listStorage, storageError, type StorageItem } from "./storageApi";
@@ -30,7 +31,7 @@ function Lookup({ context, token, pv }: Props & { context: string }) {
       if (!controller.signal.aborted) { request.current = null; setLoading(false); }
     }
   }
-  return <Box><Button disabled={loading || !context} onClick={load}>{loading ? "Checking attachments…" : "Check volume attachments"}</Button>
+  return <Box><AppButton disabled={loading || !context} onClick={load}>{loading ? "Checking attachments…" : "Check volume attachments"}</AppButton>
     {error && <Typography role="alert">{error}</Typography>}
     {items?.length === 0 && <Typography>No VolumeAttachments reported for this PV.</Typography>}
     {items?.map(item => <StorageLink key={item.name} resource="volumeattachments" name={item.name} uid={item.uid} token={token} />)}

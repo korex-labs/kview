@@ -1,5 +1,6 @@
+import { AppButton } from "../../shared/AppActions";
 import React, { useEffect, useState } from "react";
-import { Box, Button, CircularProgress, Tab, Tabs } from "@mui/material";
+import { Box, CircularProgress, Tab, Tabs } from "@mui/material";
 import { apiGetWithContext } from "../../../api";
 import { useActiveContext } from "../../../activeContext";
 import RightDrawer from "../../layout/RightDrawer";
@@ -37,7 +38,7 @@ function Session({ token, resource, name, uid, context, onClose }: Props & { con
     title={`${isClass ? "StorageClass" : "VolumeAttachment"}: ${name}`} resourceIdentity={{ resource, name, uid: item?.uid }} onClose={onClose}>
     <>
     <Tabs value={0}><Tab label="Overview" data-keyboard-action-id="drawer.tab.overview" /></Tabs>
-    <Box>{!context || error ? <><ErrorState message={error || "Select a context first."} />{context && <Button onClick={() => { setError(""); setRetry(n => n + 1); }}>Retry</Button>}</> : !item ? <CircularProgress size={24} /> :
+    <Box>{!context || error ? <><ErrorState message={error || "Select a context first."} />{context && <AppButton onClick={() => { setError(""); setRetry(n => n + 1); }}>Retry</AppButton>}</> : !item ? <CircularProgress size={24} /> :
       <KeyValueTable columns={2} rows={isClass ? [
         { label: "Provisioner", value: item.provisioner }, { label: "Default", value: yesNo(item.isDefault) },
         { label: "Binding mode", value: item.volumeBindingMode }, { label: "Reclaim policy", value: item.reclaimPolicy },

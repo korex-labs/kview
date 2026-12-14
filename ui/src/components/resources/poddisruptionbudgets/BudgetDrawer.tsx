@@ -1,5 +1,6 @@
+import { AppButton } from "../../shared/AppActions";
 import React, { useEffect, useState } from "react";
-import { Box, Button, CircularProgress, Tab, Tabs } from "@mui/material";
+import { Box, CircularProgress, Tab, Tabs } from "@mui/material";
 import { useActiveContext } from "../../../activeContext";
 import RightDrawer from "../../layout/RightDrawer";
 import ResourceDrawerShell from "../../shared/ResourceDrawerShell";
@@ -33,7 +34,7 @@ function Detail({ context, token, namespace, name, uid, onClose }: Props & { con
   return <RightDrawer open onClose={onClose}><ResourceDrawerShell resourceIcon="policy" token={token} title={`PodDisruptionBudget: ${name}`} resourceIdentity={{ resource: budgetResource, namespace, name, uid: item?.uid }} onClose={onClose}>
     <>
       <Tabs value={0}><Tab icon={<DetailTabIcon label="Overview" />} iconPosition="start" label="Overview" data-keyboard-action-id="drawer.tab.overview" /></Tabs>
-      <Box sx={drawerBodySx}>{error ? <><ErrorState message={error} /><Button onClick={() => { setError(""); setAttempt(n => n + 1); }}>Retry</Button></> : !item ? <CircularProgress size={24} /> :
+      <Box sx={drawerBodySx}>{error ? <><ErrorState message={error} /><AppButton onClick={() => { setError(""); setAttempt(n => n + 1); }}>Retry</AppButton></> : !item ? <CircularProgress size={24} /> :
         <Box className="kview-native-scrollbar" sx={drawerTabContentSx}>
         <Section title="Budget specification"><KeyValueTable columns={2} rows={[
           { label: "Namespace", value: <ResourceLinkChip label={namespace} onClick={() => setNamespaceOpen(true)} /> }, { label: "Selector", value: <BudgetSelector selector={item.selector} /> },

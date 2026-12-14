@@ -1,5 +1,6 @@
+import { AppButton } from "./AppActions";
 import React from "react";
-import { Box, Button, Typography } from "@mui/material";
+import { Box, Typography } from "@mui/material";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import type { DashboardSignalItem } from "../../types/api";
 import type { ChipColor } from "../../utils/k8sUi";
@@ -125,7 +126,7 @@ export default function AttentionSummary(props: AttentionSummaryProps) {
                 <Typography variant="caption" color="text.secondary" sx={{ ml: "auto" }}>
                   {suppressedTotal} suppressed
                 </Typography>
-                <Button
+                <AppButton
                   size="small"
                   variant="text"
                   aria-expanded={showSuppressed}
@@ -134,7 +135,7 @@ export default function AttentionSummary(props: AttentionSummaryProps) {
                   sx={{ minWidth: 0, p: 0.25, textTransform: "none" }}
                 >
                   {showSuppressed ? "Hide" : "Show"} suppressed ({suppressedTotal})
-                </Button>
+                </AppButton>
               </>
             ) : null}
           </Box>

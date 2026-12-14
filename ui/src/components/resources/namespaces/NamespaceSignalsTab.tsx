@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from "react";
 import {
   Box,
-  Button,
   Chip,
   Menu,
   MenuItem,
@@ -33,7 +32,7 @@ import StatusChip from "../../shared/StatusChip";
 import SignalActions from "../../shared/SignalActions";
 import SignalInvestigationDialog from "../../shared/SignalInvestigationDialog";
 import SignalMemoryHint from "../../shared/SignalMemoryHint";
-import { AppIconButton } from "../../shared/AppActions";
+import { AppButton, AppIconButton } from "../../shared/AppActions";
 import { signalWithHistoryKey } from "../../shared/signalIdentity";
 import { useActiveContext } from "../../../activeContext";
 import { dispatchApplyFocusedResourceView } from "../../../focusedResourceViews";
@@ -396,7 +395,7 @@ export default function NamespaceSignalsTab({
       <Section
         title="Signals"
         actions={suppressedSignalCount > 0 ? (
-          <Button
+          <AppButton
             size="small"
             variant="text"
             aria-expanded={showSuppressed}
@@ -405,7 +404,7 @@ export default function NamespaceSignalsTab({
             sx={{ textTransform: "none" }}
           >
             {showSuppressed ? "Hide" : "Show"} suppressed ({suppressedSignalCount})
-          </Button>
+          </AppButton>
         ) : undefined}
       >
         {signals.length === 0 ? (

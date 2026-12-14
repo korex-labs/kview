@@ -1,5 +1,6 @@
+import { AppButton } from "../../shared/AppActions";
 import React, { useEffect, useState } from "react";
-import { Box, Button, CircularProgress, Tab, Tabs } from "@mui/material";
+import { Box, CircularProgress, Tab, Tabs } from "@mui/material";
 import { useActiveContext } from "../../../activeContext";
 import { drawerTabContentCompactSx } from "../../../theme/sxTokens";
 import RightDrawer from "../../layout/RightDrawer";
@@ -70,7 +71,7 @@ function Session({ context, token, name, uid, resource, onClose }: Props & { con
     resourceIdentity={isClass ? undefined : { resource, name, uid: item?.uid }}>
     <><Tabs value={0}><Tab label="Overview" data-keyboard-action-id="drawer.tab.overview" /></Tabs>
     <Box className="kview-native-scrollbar" sx={{ ...drawerTabContentCompactSx, overflowWrap: "anywhere" }}>
-      {!context || error ? <><ErrorState message={error || "Select a context first."} notFoundMessage="The resource or its API was not found." />{context && <Button onClick={() => { setError(""); setRetry(n => n + 1); }}>Retry</Button>}</>
+      {!context || error ? <><ErrorState message={error || "Select a context first."} notFoundMessage="The resource or its API was not found." />{context && <AppButton onClick={() => { setError(""); setRetry(n => n + 1); }}>Retry</AppButton>}</>
         : !item ? <CircularProgress size={24} /> : <Overview resource={resource} item={item} />}
     </Box></>
   </ResourceDrawerShell></RightDrawer>;

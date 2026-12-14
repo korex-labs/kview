@@ -1,8 +1,8 @@
+import { AppButton } from "../shared/AppActions";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Autocomplete,
   Box,
-  Button,
   Chip,
   CircularProgress,
   Paper,
@@ -252,13 +252,13 @@ export default function GlobalSearchInput({
     <Paper {...paperProps}>
       {children}
       {error && suggestions.length > 0 ? <Typography role="alert" color="error" sx={{ px: 2, py: 0.75 }}>{error}</Typography> : null}
-      {error ? <Button size="small" fullWidth disabled={loading}
-        onMouseDown={(event) => event.preventDefault()} onClick={retryFailed}>Retry failed search</Button> : null}
+      {error ? <AppButton variant="text" size="small" fullWidth disabled={loading}
+        onMouseDown={(event) => event.preventDefault()} onClick={retryFailed}>Retry failed search</AppButton> : null}
       {hasMore && !isCommandQuery(query) ? (
         <Box sx={{ p: 0.75, borderTop: "1px solid", borderColor: "divider" }}>
-          <Button size="small" fullWidth disabled={loading}
+          <AppButton variant="text" size="small" fullWidth disabled={loading}
             onMouseDown={(event) => event.preventDefault()}
-            onClick={loadMore}>Load more cached resources</Button>
+            onClick={loadMore}>Load more cached resources</AppButton>
         </Box>
       ) : null}
     </Paper>

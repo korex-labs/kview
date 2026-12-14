@@ -1,5 +1,6 @@
+import { AppButton } from "../../shared/AppActions";
 import React, { useCallback, useMemo, useState } from "react";
-import { Alert, Box, Button, Chip, Stack } from "@mui/material";
+import { Alert, Box, Chip, Stack } from "@mui/material";
 import type { ApiResourceIdentity, ResourceOwnershipResponse, ResourcePresenceItem } from "../../../types/api";
 import type { ManifestResource } from "../../../utils/helmManifest";
 import { ResourceMapView } from "../../shared/ResourceMapPanel";
@@ -44,7 +45,7 @@ export default function HelmReleaseResourceMap({
       <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: "wrap" }}>
         <Chip size="small" label={`${response.edges.filter((edge) => edge.type === "helmManifest").length} declarations shown`} />
         <Chip size="small" label={ownership ? `${ownership.cache.freshness || "unknown"} cache · ${ownership.cache.snapshotsMissing} missing snapshots` : "Declaration-only · cache not loaded"} variant="outlined" />
-        {history.size ? <Button size="small" aria-expanded={showHistory} onClick={() => setShowHistory((shown) => !shown)}>{showHistory ? "Hide" : "Show"} workload history ({history.size})</Button> : null}
+        {history.size ? <AppButton variant="text" size="small" aria-expanded={showHistory} onClick={() => setShowHistory((shown) => !shown)}>{showHistory ? "Hide" : "Show"} workload history ({history.size})</AppButton> : null}
       </Stack>
       <ResourceMapView response={visible} podGroups={ownership?.podGroups} presentationMaxNodes={200} onOpenResource={openResource} canOpenResource={canOpenResource} showCacheFreshness={false} layoutDirection="LR" />
       {ownership ? <Box component="details"><Box component="summary" sx={{ cursor: "pointer", typography: "caption" }}>Cache coverage and limits</Box><Box sx={{ typography: "caption" }}>{ownership.coverage.reasons?.join("; ")} · Scan {ownership.cache.scannedRecords}/{ownership.limits.maxScanRecords}; topology limit {ownership.limits.maxNodes}; up to {ownership.maxMembers} members per owner. Group state counts describe observed Pods only; Running is not a readiness guarantee. Limited samples are distinct from collapsed groups.</Box></Box> : null}

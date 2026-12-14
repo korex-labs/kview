@@ -1,8 +1,9 @@
+import { AppButton } from "../../shared/AppActions";
 import React, { useEffect, useState } from "react";
 import Section from "../../shared/Section";
 import ErrorState from "../../shared/ErrorState";
 import EmptyState from "../../shared/EmptyState";
-import { Box, Button, CircularProgress, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
+import { Box, CircularProgress, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
 import { useActiveContext } from "../../../activeContext";
 import ResourceLinkChip from "../../shared/ResourceLinkChip";
 import { BudgetStatus } from "./BudgetPresentation";
@@ -36,7 +37,7 @@ function Lookup({ context, token, namespace, labels }: Props & { context: string
   return <><Section title="Disruption budgets" dividerPlacement="content">
     {!available && <Typography variant="body2" color="text.secondary">Pod labels or context unavailable.</Typography>}
     {available && !items && !error && <CircularProgress size={24} aria-label="Loading disruption budgets" />}
-    {available && error && <Box role="alert"><ErrorState message={error} /><Button onClick={() => { setError(""); retry(n => n + 1); }}>Retry</Button></Box>}
+    {available && error && <Box role="alert"><ErrorState message={error} /><AppButton onClick={() => { setError(""); retry(n => n + 1); }}>Retry</AppButton></Box>}
     {matches?.length === 0 && <EmptyState message="No disruption budgets select this Pod." />}
     {!!matches?.length && <Box sx={{ overflowX: "auto" }}><Table size="small" aria-label="Matching disruption budgets">
       <TableHead><TableRow><TableCell>Budget</TableCell><TableCell>Disruptions allowed</TableCell><TableCell>Reported status</TableCell></TableRow></TableHead>
