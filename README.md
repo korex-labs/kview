@@ -7,11 +7,9 @@
 [![Go version](https://img.shields.io/github/go-mod/go-version/korex-labs/kview)](go.mod)
 [![License](https://img.shields.io/github/license/korex-labs/kview)](LICENSE)
 
-kview is a **local, single-binary Kubernetes UI** for fast, view-first cluster exploration. It runs entirely on your machine — no cloud service, no agent installation, no cluster-side components required.
+kview is a **local Kubernetes UI** for investigating problems across clusters. Follow a failing rollout from the dashboard to a Pod, inspect its logs, and check which workloads depend on the same resources. Run a single binary with your kubeconfig, in a browser or desktop window. No in-cluster agent or hosted service is required.
 
----
-
-[Install and run](#getting-started) · [Operator guide](docs/user/index.md) · [Contributing](CONTRIBUTING.md) · [Architecture and contracts](#documentation)
+[Install and run](#getting-started) · [Features](#features) · [Operator guide](docs/user/index.md) · [Build from source](#build-from-source) · [Contributing](CONTRIBUTING.md)
 
 ## Screenshots
 
@@ -25,15 +23,11 @@ More selected screenshots are available in [docs/screenshots](docs/screenshots/)
 
 ## Why kview
 
-- **Single binary, zero install.** Drop the binary on your machine and point it at your kubeconfig. Embed auth plugins on `PATH` if your contexts use them; nothing else is needed.
-- **Honest, truthful read metadata.** Dataplane-backed list responses carry `freshness`, `coverage`, `degradation`, `completeness`, and coarse `state` so you know exactly what you are looking at, not just a stale table with no indication of when it was last read.
-- **Deep cross-resource navigation.** Drawer-based inspection with nested drawers, cross-resource links, and related-resource panels let you follow a signal from a dashboard alert through to a pod log or config map without leaving the UI.
-- **RBAC-aware throughout.** Capability checks gate every action button and gracefully degrade list and detail views when permissions are limited. Derived projections such as node workload rollups from cached pod snapshots remain useful even when direct node reads are denied.
-- **Predictable operator workflows.** The cluster dashboard, namespace summaries, and signals panels are designed for triage. Signals carry stable identity, advisory text, and filter keys so you can drill from a cluster-wide view into a specific namespace and then into the exact resource.
-- **Smart background reads.** A scheduler-mediated dataplane handles list snapshot TTLs, deduplication, priority queuing, and partial/degraded responses. The UI refreshes in the background; you do not need to manually poll.
-- **Custom commands and actions.** Define container command presets (run on matching pod containers) and workload action presets (set/unset env, set image, raw JSON patch) from the Settings view without touching the binary.
+- **Start with a symptom.** Filter [Signals](docs/user/dashboard-and-signals.md) by namespace, severity or resource kind. Open the affected object to see events, logs and YAML. With local History enabled, check whether similar problems appeared before the rollout.
+- **Follow dependencies.** Open [Resource Map](docs/user/resource-drawers.md) to trace ownership and references. Check freshness and coverage before treating a missing relationship or an empty list as evidence that nothing is there.
+- **Keep your place.** Pin an investigation to a terminal tab while you explore another context in the UI. Save notes and investigation snapshots locally without annotating cluster resources.
 
----
+The embedded API console and optional MCP integration are **read-only**. The GUI also supports [actions that change cluster state](docs/user/actions-and-safety.md), subject to permissions and safeguards.
 
 ## Getting Started
 
@@ -185,6 +179,84 @@ Webview-enabled builds use webview as the default launch mode. You can also requ
 
 This runs the same embedded HTTP server and UI inside a native desktop webview window instead of opening a browser tab.
 
+## Features
+
+### Resource exploration
+
+- Dense resource tables with filtering and sorting for built-in resources and [custom resources](docs/user/custom-resources.md)
+- Drawer-based detail inspection with YAML, events, related resources, and status-focused summaries
+- Guarded inline YAML editing on supported resources with validation, typed confirmation, and conflict-aware live apply
+- Nested drawers and cross-resource navigation
+- Capability-aware action buttons: delete, restart, scale, RBAC operations, Helm operations, and custom workload patches
+
+### Cluster dashboard and signals
+
+- Cluster-wide summary with namespace and node snapshot blocks, resource totals, and attention signals
+- Signals cover elevated pod restarts, pod image pull failures, CrashLoopBackOff
+  waiting states, unschedulable pods, unavailable Deployments, stale Helm
+  releases, abnormal jobs, quota pressure, empty ConfigMaps/Secrets, and
+  low-confidence potentially unused PVCs and service accounts
+- Each signal carries stable identity, severity, advisory text (`likelyCause`, `suggestedAction`), and backend-provided quick-filter keys
+- Derived node workload rollups and Helm chart catalog rows from cached snapshots when direct reads are limited
+
+### Namespace summaries and insights
+
+- Projection-backed namespace summaries with workload health rollups, RBAC counts, Helm release list, and coverage metadata
+- Namespace insights surface the exact signals for each ResourceQuota, PVC, Service, or Helm release by resource identity
+- Partial/degraded payloads returned instead of hard-failing when only part of the namespace is visible
+
+### Read-side dataplane
+
+- Per-context snapshot stores with scheduler-mediated TTLs, deduplication, priority queuing, and bounded concurrency
+- Namespace and node observers, idle-gated enrichment, and background sweep option for large clusters
+- Optional local snapshot persistence in a bbolt file for stale fallback and quick-access search (`GET /api/dataplane/search`)
+- Dataplane-backed list responses include `freshness`, `coverage`, `degradation`, `completeness`, and `state` metadata
+
+### Mutations
+
+```text
+POST /api/actions
+```
+
+Supported families: delete, restart, scale, selected workload and RBAC operations, Helm install/upgrade/uninstall. Handlers are registered in the backend `ActionRegistry`; the UI checks RBAC capabilities before surfacing each button.
+
+### Activity panel
+
+- [Experimental API console](docs/user/activity-panel.md) with a read-only subset of `kubectl` (`k`) and Helm (`h`). Try `k get pods`, `k describe pod/NAME`, `h history NAME` or `h get manifest NAME`. Press Tab to complete commands and names. No external CLI is needed for these commands.
+- The console is not a host shell. **Container shell** runs a process inside a container and is separate from the console.
+- Pod Debug, port-forward, log and runtime sessions
+- Namespace row enrichment progress and long-running dataplane snapshot activity
+
+### Local integrations
+
+Use **Settings → Integrations** to grant a trusted local [MCP client](docs/MCP.md) read-only access to cached Signals. Choose namespaces separately for each context, set an expiry and optionally include History or Resource Map. Copy the token at creation; each grant can be revoked independently. A client may send resource names and other metadata to its model provider.
+
+### Local operator workflow
+
+- Configurable keyboard presets and per-action bindings shared by runtime dispatch,
+  Settings, command suggestions, and in-app Help
+- Local Resource Notes, saved Investigation Snapshots, and bounded Signal Memory
+  without writing operator knowledge to Kubernetes resources
+- Reversible per-signal exclusion rules for reducing known noise by resource name,
+  namespace, label, or annotation
+- Kubernetes-native Pod Debug sessions using guarded ephemeral-container creation
+  and the existing terminal Activity surface
+
+### User settings
+
+Browser-local settings profile (stored in `localStorage`, importable/exportable as JSON) controls:
+
+- Dashboard refresh and initial Activity Panel state
+- Smart-filter chip generation and scoped filter rules
+- Custom container command presets and custom workload action presets
+- Keyboard presets and per-action bindings, Pod Debug defaults, Resource Tags,
+  Dynamic Links, Saved Views, and Operator Profiles
+- Dataplane policy: snapshot TTLs, enrichment caps, observer intervals, scheduler budget, dashboard signal thresholds
+
+---
+
+## Development
+
 ### Build from source
 
 ```bash
@@ -284,76 +356,6 @@ make lint-go
 ```
 
 This runs `golangci-lint` with a practical baseline (`govet`, `staticcheck`, `errcheck`, `unused`, `ineffassign`, and `gofmt` checks).
-
----
-
-## Features
-
-### Resource exploration
-
-- Dense resource tables with filtering and sorting across all standard Kubernetes resource kinds
-- Drawer-based detail inspection with YAML, events, related resources, and status-focused summaries
-- Guarded inline YAML editing on supported resources with validation, typed confirmation, and conflict-aware live apply
-- Nested drawers and cross-resource navigation
-- Capability-aware action buttons: delete, restart, scale, RBAC operations, Helm operations, and custom workload patches
-
-### Cluster dashboard and signals
-
-- Cluster-wide summary with namespace and node snapshot blocks, resource totals, and attention signals
-- Signals cover elevated pod restarts, pod image pull failures, CrashLoopBackOff
-  waiting states, unschedulable pods, unavailable Deployments, stale Helm
-  releases, abnormal jobs, quota pressure, empty ConfigMaps/Secrets, and
-  low-confidence potentially unused PVCs and service accounts
-- Each signal carries stable identity, severity, advisory text (`likelyCause`, `suggestedAction`), and backend-provided quick-filter keys
-- Derived node workload rollups and Helm chart catalog rows from cached snapshots when direct reads are limited
-
-### Namespace summaries and insights
-
-- Projection-backed namespace summaries with workload health rollups, RBAC counts, Helm release list, and coverage metadata
-- Namespace insights surface the exact signals for each ResourceQuota, PVC, Service, or Helm release by resource identity
-- Partial/degraded payloads returned instead of hard-failing when only part of the namespace is visible
-
-### Read-side dataplane
-
-- Per-context snapshot stores with scheduler-mediated TTLs, deduplication, priority queuing, and bounded concurrency
-- Namespace and node observers, idle-gated enrichment, and background sweep option for large clusters
-- Optional local snapshot persistence in a bbolt file for stale fallback and quick-access search (`GET /api/dataplane/search`)
-- Dataplane-backed list responses include `freshness`, `coverage`, `degradation`, `completeness`, and `state` metadata
-
-### Mutations
-
-```text
-POST /api/actions
-```
-
-Supported families: delete, restart, scale, selected workload and RBAC operations, Helm install/upgrade/uninstall. Handlers are registered in the backend `ActionRegistry`; the UI checks RBAC capabilities before surfacing each button.
-
-### Activity panel
-
-- Terminal, Pod Debug, port-forward, and runtime/system sessions
-- Namespace row enrichment progress and long-running dataplane snapshot activity
-
-### Local operator workflow
-
-- Configurable keyboard presets and per-action bindings shared by runtime dispatch,
-  Settings, command suggestions, and in-app Help
-- Local Resource Notes, saved Investigation Snapshots, and bounded Signal Memory
-  without writing operator knowledge to Kubernetes resources
-- Reversible per-signal exclusion rules for reducing known noise by resource name,
-  namespace, label, or annotation
-- Kubernetes-native Pod Debug sessions using guarded ephemeral-container creation
-  and the existing terminal Activity surface
-
-### User settings
-
-Browser-local settings profile (stored in `localStorage`, importable/exportable as JSON) controls:
-
-- Dashboard refresh and initial Activity Panel state
-- Smart-filter chip generation and scoped filter rules
-- Custom container command presets and custom workload action presets
-- Keyboard presets and per-action bindings, Pod Debug defaults, Resource Tags,
-  Dynamic Links, Saved Views, and Operator Profiles
-- Dataplane policy: snapshot TTLs, enrichment caps, observer intervals, scheduler budget, dashboard signal thresholds
 
 ---
 
