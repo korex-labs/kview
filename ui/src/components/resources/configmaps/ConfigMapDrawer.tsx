@@ -5,15 +5,14 @@ import {
   Tabs,
   Tab,
   CircularProgress,
-  Chip,
   Accordion,
   AccordionSummary,
   AccordionDetails,
 } from "@mui/material";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import { useConnectionState } from "../../../connectionState";
-import { fmtAge, fmtTs, valueOrDash } from "../../../utils/format";
-import { detectLanguageFromKey } from "../../../utils/syntaxDetect";
+import { fmtAge, fmtBytes, fmtTs, valueOrDash } from "../../../utils/format";
+import DataKeyLabel from "../../shared/DataKeyLabel";
 import Section from "../../shared/Section";
 import DrawerActionStrip from "../../shared/DrawerActionStrip";
 import KeyValueTable from "../../shared/KeyValueTable";
@@ -23,7 +22,7 @@ import AttentionSummary from "../../shared/AttentionSummary";
 import MetadataSection from "../../shared/MetadataSection";
 import EventsList from "../../shared/EventsList";
 import EventsPanel from "../../shared/EventsPanel";
-import CodeBlock from "../../shared/CodeBlock";
+import DataKeyValue from "../../shared/DataKeyValue";
 import ConfigMapActions from "./ConfigMapActions";
 import NamespaceDrawer from "../namespaces/NamespaceDrawer";
 import RightDrawer from "../../layout/RightDrawer";
@@ -80,17 +79,6 @@ type ConfigMapMetadata = {
 function formatImmutable(val?: boolean) {
   if (val === undefined || val === null) return "-";
   return val ? "Yes" : "No";
-}
-
-function formatBytes(bytes?: number) {
-  if (bytes === undefined || bytes === null) return "-";
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(1)} KB`;
-  const mb = kb / 1024;
-  if (mb < 1024) return `${mb.toFixed(1)} MB`;
-  const gb = mb / 1024;
-  return `${gb.toFixed(1)} GB`;
 }
 
 const MAX_VALUE_PREVIEW_CHARS = 4096;
@@ -270,7 +258,7 @@ export default function ConfigMapDrawer(props: {
                         columns={2}
                         sx={{ mt: 1 }}
                         rows={[
-                          { label: "Total", value: formatBytes(summary?.totalBytes) },
+                          { label: "Total", value: summary?.totalBytes == null ? "-" : fmtBytes(summary.totalBytes) },
                         ]}
                       />
                     </Section>
@@ -309,13 +297,7 @@ export default function ConfigMapDrawer(props: {
                           }
                         >
                           <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                            <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap", flexGrow: 1 }}>
-                              <Typography variant="subtitle2" sx={monospaceSx}>
-                                {valueOrDash(k.name)}
-                              </Typography>
-                              {k.type && <Chip size="small" label={k.type} />}
-                              {k.sizeBytes !== undefined && <Chip size="small" label={formatBytes(k.sizeBytes)} />}
-                            </Box>
+                            <DataKeyLabel name={k.name} type={k.type} sizeBytes={k.sizeBytes} />
                           </AccordionSummary>
                           <AccordionDetails>
                             {isBinary ? (
@@ -340,7 +322,7 @@ export default function ConfigMapDrawer(props: {
                                   </Typography>
                                 )}
                                 <Box sx={{ mt: truncated ? 0.5 : 0 }}>
-                                  <CodeBlock code={dataValue.value} language={detectLanguageFromKey(k.name)} showCopy />
+                                  <DataKeyValue name={k.name} value={dataValue.value} truncated={truncated} />
                                 </Box>
                               </>
                             ) : (

@@ -9,6 +9,8 @@ import { useTextViewerFontSize } from "./useTextViewerFontSize";
 
 type CodeBlockProps = {
   code: string;
+  /** Original text when the display has been formatted. */
+  copyText?: string;
   /** If set, uses syntax highlighting for this language. Otherwise renders plain monospace. */
   language?: string;
   /** Show copy button. Default true. */
@@ -469,6 +471,7 @@ function PlainCodeContent({
 
 export default function CodeBlock({
   code,
+  copyText = code,
   language,
   showCopy = true,
   smartCollapse = false,
@@ -478,7 +481,7 @@ export default function CodeBlock({
   if (language && !isYamlLanguage(language)) {
     return (
       <Box sx={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, minWidth: 0, overflow: "hidden" }}>
-        {showCopy && <CopyButton text={code} />}
+        {showCopy && <CopyButton text={copyText} />}
         <TextViewerFrame zoom={zoom} enabled={showFontControls}>
           <Box
             sx={{
@@ -524,7 +527,7 @@ export default function CodeBlock({
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, minWidth: 0, overflow: "hidden" }}>
-      {showCopy && <CopyButton text={code} />}
+      {showCopy && <CopyButton text={copyText} />}
       <TextViewerFrame zoom={zoom} enabled={showFontControls}>
         <Box
           sx={{

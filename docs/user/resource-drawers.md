@@ -95,7 +95,8 @@ objects, events, metadata, YAML, and supported actions.
 - **Relation tabs**: show resource-specific relationships such as pods,
   endpoints, owners, subjects, rules, volumes, or Helm objects.
 - **Events tab**: shows Kubernetes events related to the resource when
-  available.
+  available. If no events match, **Clear filters** resets the search and container
+  selection. If a later page becomes empty, **First page** keeps your filters.
 - **Logs tab**: appears only for resources that stream logs directly. Today,
   pods own direct log streaming; workload drawers navigate to pods for logs.
 - **Metadata tab**: shows labels, annotations, and summary metadata. In Pod
@@ -120,6 +121,11 @@ later drawers. Full-screen mode does not replace that saved width. Drawer width
 is not edited from the Settings form.
 
 ## Common Workflows
+
+In **ConfigMap** and **Secret** → **Keys**, complete JSON objects and arrays in
+`.json` keys or keys without a recognized format are indented for reading.
+**Copy** keeps the original preview text. Truncated, invalid or oversized
+values keep their original layout.
 
 - Open a row with <kbd>Enter</kbd> or double-click.
 - Start from **Overview** to understand attention reasons, conditions, warning
@@ -147,7 +153,9 @@ resources. Actions are shown only when capability checks allow them for the
 current target.
 
 Resource Map is cache-only: opening it does not trigger Kubernetes GET/LIST or
-background discovery. Partial, stale, legacy, malformed, ambiguous, or capped
+background discovery. If the request fails, **Retry map** reads the cache again
+without reopening the drawer. An empty map with incomplete coverage cannot rule
+out relationships. Partial, stale, legacy, malformed, ambiguous, or capped
 relationship evidence is shown as degraded/truncated rather than presented as
 a complete graph. Its hard limits are depth 2, 100 nodes, 200 edges, and 50,000
 examined relationship records.

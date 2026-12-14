@@ -1,11 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Box,
-  Typography,
   Tabs,
   Tab,
   CircularProgress,
-  Chip,
   Accordion,
   AccordionSummary,
   AccordionDetails,
@@ -13,7 +11,7 @@ import {
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import { useConnectionState } from "../../../connectionState";
 import { fmtAge, fmtTs, valueOrDash } from "../../../utils/format";
-import { detectLanguageFromKey } from "../../../utils/syntaxDetect";
+import DataKeyLabel from "../../shared/DataKeyLabel";
 import Section from "../../shared/Section";
 import DrawerActionStrip from "../../shared/DrawerActionStrip";
 import KeyValueTable from "../../shared/KeyValueTable";
@@ -23,7 +21,7 @@ import AttentionSummary from "../../shared/AttentionSummary";
 import MetadataSection from "../../shared/MetadataSection";
 import EventsList from "../../shared/EventsList";
 import EventsPanel from "../../shared/EventsPanel";
-import CodeBlock from "../../shared/CodeBlock";
+import DataKeyValue from "../../shared/DataKeyValue";
 import SecretActions from "./SecretActions";
 import NamespaceDrawer from "../namespaces/NamespaceDrawer";
 import RightDrawer from "../../layout/RightDrawer";
@@ -76,15 +74,6 @@ type SecretMetadata = {
 function formatImmutable(val?: boolean) {
   if (val === undefined || val === null) return "-";
   return val ? "Yes" : "No";
-}
-
-function formatBytes(bytes?: number) {
-  if (bytes === undefined || bytes === null) return "-";
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(1)} KB`;
-  const mb = kb / 1024;
-  return `${mb.toFixed(1)} MB`;
 }
 
 export default function SecretDrawer(props: {
@@ -237,7 +226,6 @@ export default function SecretDrawer(props: {
                   ) : (
                     keys.map((k, idx) => {
                       const keyId = k.name || String(idx);
-                      const lang = detectLanguageFromKey(k.name);
 
                       return (
                         <Accordion
@@ -251,15 +239,10 @@ export default function SecretDrawer(props: {
                           }
                         >
                           <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                            <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap", flexGrow: 1 }}>
-                              <Typography variant="subtitle2" sx={{ fontFamily: "monospace" }}>
-                                {valueOrDash(k.name)}
-                              </Typography>
-                              {k.sizeBytes !== undefined && <Chip size="small" label={formatBytes(k.sizeBytes)} />}
-                            </Box>
+                            <DataKeyLabel name={k.name} sizeBytes={k.sizeBytes} />
                           </AccordionSummary>
                           <AccordionDetails>
-                            <CodeBlock code={k.value} language={lang} showCopy />
+                            <DataKeyValue name={k.name} value={k.value} />
                           </AccordionDetails>
                         </Accordion>
                       );

@@ -1,5 +1,6 @@
+import { AppButton } from "./AppActions";
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Box, Button, Chip, CircularProgress, Stack, Typography } from "@mui/material";
+import { Alert, Box, Chip, CircularProgress, Stack, Typography } from "@mui/material";
 import { apiGet } from "../../api";
 import { useActiveContext } from "../../activeContext";
 import type { ApiResourceIdentity, ResourceMapEdge, ResourceMapNode, ResourceMapResponse, ResourceOwnershipPodGroup } from "../../types/api";
@@ -101,9 +102,9 @@ export function ResourceMapView({ response, onOpenResource, canOpenResource, sho
           <Typography variant="caption" color="text.secondary">
             {historicalReplicaSetIds.length} zero-replica historical ReplicaSets {showHistoricalReplicaSets ? "shown" : "hidden"}
           </Typography>
-          <Button size="small" onClick={() => setShowHistoricalReplicaSets((shown) => !shown)} aria-expanded={showHistoricalReplicaSets}>
+          <AppButton variant="text" size="small" onClick={() => setShowHistoricalReplicaSets((shown) => !shown)} aria-expanded={showHistoricalReplicaSets}>
             {showHistoricalReplicaSets ? "Hide history" : "Show history"}
-          </Button>
+          </AppButton>
         </Stack>
       ) : null}
       {presentation.truncated ? <Alert severity="warning">Display truncated at {presentationMaxNodes} cards, including Pod groups and expanded members. This is a display limit, not a collapsed group or a full cluster total.</Alert> : null}
@@ -136,6 +137,7 @@ export default function ResourceMapPanel({ identity, token, onOpenResource }: { 
   const activeContext = useActiveContext();
   const [response, setResponse] = useState<ResourceMapResponse | null>(null);
   const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     const controller = new AbortController();
@@ -158,9 +160,9 @@ export default function ResourceMapPanel({ identity, token, onOpenResource }: { 
     apiGet<ResourceMapResponse>(`/api/dataplane/resource-map?${params.toString()}`, token, { signal: controller.signal })
       .then((next) => {
         if (!controller.signal.aborted && next.active === activeContext) setResponse(next);
-        else if (!controller.signal.aborted) setError("Resource Map context changed. Reopen the tab to retry.");
+        else if (!controller.signal.aborted) setError("Resource Map context changed.");
       })
-      .catch(() => { if (!controller.signal.aborted) setError("Resource Map is unavailable. Try again."); })
+      .catch(() => { if (!controller.signal.aborted) setError("Resource Map is unavailable."); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [
@@ -173,12 +175,15 @@ export default function ResourceMapPanel({ identity, token, onOpenResource }: { 
     identity.scope,
     identity.uid,
     identity.version,
+    retry,
     token,
   ]);
 
   const contextMatches = !response || response.active === activeContext;
   if (loading || !contextMatches) return <Box aria-label="Loading resource map" sx={{ display: "flex", justifyContent: "center", p: 5 }}><CircularProgress /></Box>;
-  if (error) return <Alert severity="error">Could not load Resource Map: {error}</Alert>;
+  if (error) return <Alert severity="error" action={activeContext && token ? (
+    <AppButton variant="text" onClick={() => setRetry(value => value + 1)}>Retry map</AppButton>
+  ) : undefined}>{error}</Alert>;
   if (!response) return null;
   const partial = response.coverage.coverage !== "full" || response.coverage.completeness !== "complete";
   return <Stack className="kview-native-scrollbar" spacing={1.25} sx={{ overflow: "auto", pb: 1 }}>
@@ -196,7 +201,13 @@ export default function ResourceMapPanel({ identity, token, onOpenResource }: { 
     </Stack>
     {partial ? <Alert severity="warning">Relationship coverage is partial. Some resources or relationship families may be absent.</Alert> : null}
     {response.truncated ? <Alert severity="warning">Map truncated at API limits{response.truncationReasons?.length ? `: ${response.truncationReasons.join(", ")}` : "."}</Alert> : null}
-    {response.nodes.length <= 1 ? <Alert severity="info">No related resources are present in the current cache.</Alert> : <ResourceMapView response={response} onOpenResource={onOpenResource} />}
-    <Typography variant="caption" color="text.secondary">Use the graph controls to fit, zoom, or center the current resource. Hover or focus resource cards and relationship markers for full identity and evidence.</Typography>
+    {response.nodes.length <= 1 ? (
+      <Alert severity="info">{partial || response.truncated
+        ? "No related resources are shown. The available data is incomplete."
+        : "No related resources were found in the current cache."}</Alert>
+    ) : <>
+      <ResourceMapView response={response} onOpenResource={onOpenResource} />
+      <Typography variant="caption" color="text.secondary">Use the graph controls to fit, zoom, or center the current resource. Hover or focus resource cards and relationship markers for full identity and evidence.</Typography>
+    </>}
   </Stack>;
 }

@@ -225,7 +225,21 @@ function EventsPanelContent<T extends EventCardEvent>({
         </Box>
       ) : remoteMode && (remoteLoading || resultKey !== requestKey) && filteredEvents.length === 0 ? (
         <Box sx={{ display: "flex", justifyContent: "center", mt: 2 }}>
-          <CircularProgress size={22} />
+          <CircularProgress size={22} aria-label="Loading events" />
+        </Box>
+      ) : filteredEvents.length === 0 && remoteMode && remoteOffset > 0 ? (
+        <Box>
+          <EmptyState message="No events on this page." />
+          <AppButton onClick={() => setRemoteOffset(0)}>First page</AppButton>
+        </Box>
+      ) : filteredEvents.length === 0 && (normalizedQuery || selectedSubResource) ? (
+        <Box>
+          <EmptyState message="No events match the current filters." />
+          <AppButton onClick={() => {
+            setQuery("");
+            setSelectedSubResource("");
+            setRemoteOffset(0);
+          }}>Clear filters</AppButton>
         </Box>
       ) : filteredEvents.length === 0 ? (
         <EmptyState message={emptyMessage} />

@@ -232,6 +232,20 @@ describe("ResourceMapPanel", () => {
     expect(vi.mocked(apiGetWithContext).mock.calls[0][3]?.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it("retries the same map and does not claim absence on incomplete coverage", async () => {
+    vi.mocked(apiGet).mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
+      ...response, nodes: response.nodes.slice(0, 1), edges: [], truncated: true,
+    });
+    render(<ActiveContextProvider value="ctx"><ResourceMapPanel identity={identity} token="token" onOpenResource={vi.fn()} /></ActiveContextProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry map" }));
+    await screen.findByText(/The available data is incomplete/);
+    expect(screen.queryByText(/Use the graph controls/)).toBeNull();
+    expect(screen.queryByText("Retry map")).toBeNull();
+    expect(apiGet).toHaveBeenCalledTimes(2);
+    const calls = vi.mocked(apiGet).mock.calls;
+    expect(calls[1].slice(0, 2)).toEqual(calls[0].slice(0, 2));
+  });
+
   it("shows errors and aborts stale requests on identity change", async () => {
     vi.mocked(apiGet).mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(response);
     const view = render(<ActiveContextProvider value="ctx"><ResourceMapPanel identity={identity} token="token" onOpenResource={vi.fn()} /></ActiveContextProvider>);

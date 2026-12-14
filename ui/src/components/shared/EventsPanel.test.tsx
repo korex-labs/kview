@@ -34,6 +34,25 @@ describe("EventsPanel", () => {
     expect(controls.firstElementChild?.contains(screen.getByRole("combobox", { name: "Container" }))).toBe(true);
     fireEvent.change(screen.getByRole("textbox", { name: "Filter events" }), { target: { value: "unmatched" } });
     expect(screen.queryByText("fixture event")).toBeNull();
+    expect(screen.getByText("No events match the current filters.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByText("fixture event")).toBeTruthy();
+  });
+  it("returns from an empty later page without losing the query", async () => {
+    api.legacy.mockResolvedValueOnce(response("initial"))
+      .mockResolvedValueOnce(response("match"))
+      .mockResolvedValueOnce({ items: [], total: 1, hasMore: false })
+      .mockResolvedValueOnce(response("match again"));
+    render(<EventsPanel endpoint="/events" token="token" />);
+    await screen.findByText("initial");
+    fireEvent.change(screen.getByPlaceholderText("Filter events"), { target: { value: "match" } });
+    await screen.findByText("match");
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(await screen.findByRole("button", { name: "First page" }));
+    await screen.findByText("match again");
+    const params = new URL(api.legacy.mock.lastCall![0], "http://test").searchParams;
+    expect(params.get("offset")).toBe("0");
+    expect(params.get("q")).toBe("match");
   });
   it("merges identity and severity filters with pagination and query without duplicate parameters", async () => {
     api.exact.mockResolvedValue(response("visible event"));
