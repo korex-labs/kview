@@ -8,7 +8,7 @@ export type SyntaxHighlightProps = {
   children: string;
   highlightRanges?: TextRange[];
   language?: string;
-  /** Preserve the original Prism palette for log output; editors follow the app theme. */
+  /** Use the log-specific JSON palette instead of the editor palette. */
   appearance?: "theme" | "prism";
   showLineNumbers?: boolean;
   wrapLongLines?: boolean;
@@ -40,8 +40,12 @@ export default function SyntaxHighlight(input: SyntaxHighlightProps) {
   const props = {
     ...input,
     // Explicit editor overlay sizes win so textarea/gutter alignment is unchanged.
-    customStyle: { fontSize, ...input.customStyle },
-    codeTagProps: { ...input.codeTagProps, style: { fontSize: "inherit", ...input.codeTagProps?.style } },
+    // Prism adds a white shadow to both pre and code, blurring Pretty logs on dark backgrounds.
+    customStyle: { fontSize, ...input.customStyle, textShadow: "none" },
+    codeTagProps: {
+      ...input.codeTagProps,
+      style: { fontSize: "inherit", ...input.codeTagProps?.style, textShadow: "none" },
+    },
   };
   const language = normalizeSyntaxLanguage(props.language);
   if (!language) return <PlainSyntax {...props} />;

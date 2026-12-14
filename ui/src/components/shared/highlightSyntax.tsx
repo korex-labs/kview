@@ -51,8 +51,23 @@ function markedRenderer(ranges: TextRange[]) {
   };
 }
 
+// Prism treats JSON colons as operators with a translucent white background.
+const lightLogs = { ...prism, operator: { color: "#755329" } };
+const darkLogs = {
+  ...prism,
+  property: { color: "#8bd5ff" },
+  string: { color: "#a6e3a1" },
+  number: { color: "#ffbf80" },
+  boolean: { color: "#d8b4fe" },
+  null: { color: "#ffabc1" },
+  keyword: { color: "#ffabc1" },
+  punctuation: { color: "#adb9cd" },
+  operator: { color: "#adb9cd" },
+};
+
 function HighlightedSyntax({ appearance, highlightRanges, ...props }: SyntaxHighlightProps) {
   const theme = useTheme();
-  const style = appearance === "prism" ? prism : theme.palette.mode === "dark" ? oneDark : oneLight;
+  const dark = theme.palette.mode === "dark";
+  const style = appearance === "prism" ? (dark ? darkLogs : lightLogs) : (dark ? oneDark : oneLight);
   return <PrismLight {...props} style={style} renderer={highlightRanges?.length ? markedRenderer(highlightRanges) : undefined} />;
 }

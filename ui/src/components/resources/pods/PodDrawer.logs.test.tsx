@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
+import { createTheme, getContrastRatio, ThemeProvider } from "@mui/material/styles";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiGet } from "../../../api";
@@ -231,7 +232,13 @@ describe("Pod logs sources", () => {
     expect(dialog.getByText("Download").closest("button")?.disabled).toBe(true);
     const from = "2026-03-04T09:00", to = "2026-03-04T10:00";
     fireEvent.change(dialog.getByLabelText("From"), { target: { value: from } });
+    fireEvent.change(dialog.getByLabelText("To"), { target: { value: from } });
+    expect(dialog.getByLabelText("To").getAttribute("aria-invalid")).toBe("true");
+    expect(dialog.getByText("Choose an end time after From.")).toBeTruthy();
+    expect(dialog.getByText("Download").closest("button")?.disabled).toBe(true);
+    expect(request).not.toHaveBeenCalled();
     fireEvent.change(dialog.getByLabelText("To"), { target: { value: to } });
+    expect(dialog.queryByText("Choose an end time after From.")).toBeNull();
     fireEvent.click(dialog.getByText("Download"));
     expect(Object.fromEntries(new URL(String(request.mock.calls[0][0]), location.origin).searchParams)).toEqual({
       uid: "fixture-pod-uid", container: "main", instance: "previous", range: "time", from: new Date(from).toISOString(), to: new Date(to).toISOString(),
@@ -337,6 +344,21 @@ describe("Pod logs sources", () => {
     expect(Socket.instances).toHaveLength(2);
   });
 
+  it.each(["dark", "light"] as const)("keeps Pretty JSON separators transparent in %s mode", async mode => {
+    await act(async () => { render(<ThemeProvider theme={createTheme({ palette: { mode } })}><Harness /></ThemeProvider>); });
+    act(() => latest().message('{"msg":"ready","n":2,"ok":true,"err":null}'));
+    const tokens = () => Array.from(document.querySelectorAll("pre code span")).filter(s => !s.childElementCount);
+    const colons = () => tokens().filter(s => s.textContent === ":");
+    await waitFor(() => expect(colons()).toHaveLength(4));
+    for (const colon of colons()) expect(getComputedStyle(colon).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    if (mode === "dark") {
+      for (const text of ['"msg"', '"ready"', "2", "true", "null", ":", "{"]) {
+        const color = getComputedStyle(tokens().find(s => s.textContent === text)!).color;
+        expect(getContrastRatio(color, "#151821"), text).toBeGreaterThanOrEqual(7);
+      }
+    }
+  });
+
   it("projects a raw JSON match across Pretty spacing and syntax tokens", async () => {
     await act(async () => { render(<Harness />); });
     act(() => latest().message('{"ok":true,"other":false}'));
@@ -344,6 +366,8 @@ describe("Pod logs sources", () => {
     await waitFor(() => expect(document.querySelectorAll("pre code mark").length).toBeGreaterThan(1));
     const code = document.querySelector("pre code")!;
     expect(code.textContent).toBe('{\n  "ok": true,\n  "other": false\n}');
+    expect(getComputedStyle(code.closest("pre")!).textShadow).toBe("none");
+    expect(getComputedStyle(code).textShadow).toBe("none");
     const marks = Array.from(code.querySelectorAll("mark"));
     expect(marks.map(mark => mark.textContent).join("")).toBe('"ok": true');
     const selection = document.createRange();

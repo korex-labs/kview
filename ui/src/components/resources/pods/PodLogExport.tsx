@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Alert, Box, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, FormGroup, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import DownloadIcon from "@mui/icons-material/Download";
+import DenseSelectField from "../../shared/DenseSelectField";
 import { AppIconButton, DialogActionButton } from "../../shared/AppActions";
 
 type Source = { name: string; kind: string };
@@ -49,6 +50,7 @@ function ExportDialog({ onClose, ...p }: Props & { onClose: () => void }) {
   const validLines = /^\d+$/.test(lines) && Number(lines) >= 1 && Number(lines) <= 100000;
   const start = new Date(from), end = new Date(to);
   const validTime = start < end;
+  const invalidOrder = !!from && !!to && !validTime;
   const valid = selected.length > 0 && selected.length <= maxContainers && (range !== "lines" || validLines) && (range !== "custom" || validTime);
   async function download() {
     if (!valid || request.current) return;
@@ -99,23 +101,25 @@ function ExportDialog({ onClose, ...p }: Props & { onClose: () => void }) {
     <DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
       <Box><Typography variant="subtitle2">Containers</Typography>
         {p.sources.length === 1 ? <Typography>{p.sources[0].name} ({p.sources[0].kind})</Typography> : <FormGroup>
-          <FormControlLabel label="Select all" control={<Checkbox disabled={busy} checked={selected.length === p.sources.length} indeterminate={selected.length > 0 && selected.length < p.sources.length} onChange={(_, checked) => setSelected(checked ? p.sources.map(s => s.name) : [])} />} />
-          {p.sources.map(s => <FormControlLabel key={s.name} label={`${s.name} (${s.kind})`} control={<Checkbox disabled={busy} checked={selected.includes(s.name)} onChange={(_, checked) => setSelected(names => checked ? [...names, s.name] : names.filter(n => n !== s.name))} />} />)}
+          <FormControlLabel label="Select all" control={<Checkbox size="small" disabled={busy} checked={selected.length === p.sources.length} indeterminate={selected.length > 0 && selected.length < p.sources.length} onChange={(_, checked) => setSelected(checked ? p.sources.map(s => s.name) : [])} />} />
+          {p.sources.map(s => <FormControlLabel key={s.name} label={`${s.name} (${s.kind})`} control={<Checkbox size="small" disabled={busy} checked={selected.includes(s.name)} onChange={(_, checked) => setSelected(names => checked ? [...names, s.name] : names.filter(n => n !== s.name))} />} />)}
         </FormGroup>}
         {selected.length > maxContainers && <Alert severity="warning">Select at most {maxContainers} containers per download.</Alert>}
       </Box>
-      <TextField select label="Instance" value={instance} disabled={busy} onChange={e => setInstance(e.target.value)}>
+      <DenseSelectField label="Instance" value={instance} disabled={busy} onChange={e => setInstance(e.target.value)}>
         <MenuItem value="current">Current</MenuItem><MenuItem value="previous">Previous</MenuItem><MenuItem value="both">Both</MenuItem>
-      </TextField>
-      <TextField select label="Range" value={range} disabled={busy} onChange={e => setRange(e.target.value as Range)}>
+      </DenseSelectField>
+      <DenseSelectField label="Range" value={range} disabled={busy} onChange={e => setRange(e.target.value as Range)}>
         <MenuItem value="lines">Last N lines per instance</MenuItem><MenuItem value="all">All available</MenuItem>
         {Object.keys(presets).map(key => <MenuItem key={key} value={key}>Last {key}</MenuItem>)}<MenuItem value="custom">Custom interval</MenuItem>
-      </TextField>
-      {range === "lines" && <TextField label="Lines per instance" type="number" value={lines} disabled={busy} error={!validLines} helperText="1–100,000" onChange={e => setLines(e.target.value)} />}
+      </DenseSelectField>
+      {range === "lines" && <TextField size="small" label="Lines per instance" type="number" value={lines} disabled={busy} error={!validLines} helperText="1–100,000" onChange={e => setLines(e.target.value)} />}
       {range === "custom" && <>
         <Typography variant="caption">Local time ({Intl.DateTimeFormat().resolvedOptions().timeZone}). From must be before To.</Typography>
-        <TextField label="From" type="datetime-local" slotProps={{ inputLabel: { shrink: true } }} value={from} disabled={busy} onChange={e => setFrom(e.target.value)} />
-        <TextField label="To" type="datetime-local" slotProps={{ inputLabel: { shrink: true } }} value={to} disabled={busy} onChange={e => setTo(e.target.value)} />
+        <TextField size="small" label="From" type="datetime-local" slotProps={{ inputLabel: { shrink: true } }} value={from} disabled={busy} onChange={e => setFrom(e.target.value)} />
+        <TextField size="small" label="To" type="datetime-local" slotProps={{ inputLabel: { shrink: true } }} value={to} disabled={busy}
+          error={invalidOrder} helperText={invalidOrder ? "Choose an end time after From." : undefined}
+          onChange={e => setTo(e.target.value)} />
       </>}
       {error && <Alert severity="error">{error}</Alert>}
       {partial && <Alert severity="warning">Partial archive downloaded. Some requested logs are incomplete or unavailable; see the archive for details.</Alert>}

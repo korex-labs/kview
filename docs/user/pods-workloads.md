@@ -71,7 +71,8 @@ wraps to two rows in narrow drawers. Icon controls have tooltips and selected st
   and choose Current, Previous or Both. **Last N lines** applies per container
   instance (1–100,000); **All available** requests the retained logs. A time preset
   uses one interval ending when you click Download. Custom From and To use the
-  displayed local time zone and are sent in UTC.
+  displayed local time zone and are sent in UTC. If **To** is not later than
+  **From**, correct the interval before downloading.
   A single source downloads as text; multiple sources download as a ZIP. If the
   archive is partial, check `errors.txt` for omitted sources. Filter,
   Pretty JSON and Wrap do not affect the file. Downloading or cancelling does not

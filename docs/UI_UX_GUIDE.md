@@ -277,6 +277,23 @@ Notes and Resource Map there. Appearance does not own panel mounting.
 - Resource list filters use a shrinkable 340px flex basis bounded by their
   container, not a viewport-only minimum width.
 
+## Syntax highlighting and text shadows
+
+Keep syntax highlighting shadow-free in both themes. The Prism palette used by
+Pod logs (Pretty JSON) adds `0 1px white` to both `pre` and `code`. This looks
+like blurred text on dark backgrounds. In `SyntaxHighlight.tsx`, explicitly set
+`textShadow: "none"` on both `customStyle` and `codeTagProps.style` after merging
+caller styles. A reset on the viewer or search matches alone is not enough.
+
+For Pretty JSON logs, replace Prism's `operator` style rather than merging it:
+its translucent white background puts a gray box behind every colon. Keep
+separators transparent in both modes and dark log tokens at least 7:1 against
+`--code-bg`. Search matches may still use a deliberate highlight.
+
+When changing highlighters, verify the loaded JSON renderer, not just its plain
+fallback. Compare Pretty on/off in dark and light themes, including a search hit.
+The regression test lives in `PodDrawer.logs.test.tsx`.
+
 ## Action controls
 
 All command-style controls use the shared action primitives in
