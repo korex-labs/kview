@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Alert, Autocomplete, Box, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, FormControlLabel, MenuItem, TextField, Typography } from "@mui/material";
-import { AppButton } from "../shared/AppActions";
+import { AppButton, DialogActionButton } from "../shared/AppActions";
 import DenseSelectField from "../shared/DenseSelectField";
 import SettingsIcon from "./SettingsIcon";
 import { SettingSection, SettingsMultiSelect } from "./shared";
@@ -114,6 +114,7 @@ function AccessPanel(props: Props) {
       <Typography variant="subtitle2">Active grants ({access.grants.length}/{access.limit})</Typography>
       <AppButton intent="primary" disabled={access.grants.length >= access.limit} onClick={() => setCreating(true)}>New grant</AppButton>
     </Box>}
+    {access?.available && access.grants.length >= access.limit && <Typography variant="body2" color="text.secondary" role="status">Grant limit reached. Wait for a grant to expire or revoke one you no longer need.</Typography>}
     {access?.available && !access.grants.length && <Typography variant="body2" color="text.secondary">No active grants. Create one to connect a trusted local MCP client.</Typography>}
     {access && access.grants.length > 0 && <TableContainer sx={{ maxHeight: 340 }}>
       <Table stickyHeader size="small" aria-label="Active MCP grants" sx={{ "& .MuiTableCell-root": { px: 1, overflowWrap: "anywhere" } }}>
@@ -132,7 +133,7 @@ function AccessPanel(props: Props) {
         <code>{access.endpoint}</code>
         <Credential value={access.credential} expires={Date.parse(access.grants.find(g => g.id === access.createdId)!.expiresAt)} />
       </DialogContent>
-      <DialogActions><AppButton intent="primary" onClick={() => setAccess({ ...access, credential: undefined, createdId: undefined })}>Done</AppButton></DialogActions>
+      <DialogActions><DialogActionButton action="primary" onClick={() => setAccess({ ...access, credential: undefined, createdId: undefined })}>Done</DialogActionButton></DialogActions>
     </Dialog>}
   </>;
 }
@@ -174,8 +175,8 @@ function GrantRow({ grant, revoke }: { grant: Grant; revoke: () => void }) {
           </>}
         </DialogContent>
         <DialogActions>
-          <AppButton onClick={close}>{dialog === "revoke" ? "Cancel" : "Close"}</AppButton>
-          {dialog === "revoke" && <AppButton intent="destructive" onClick={revoke}>Revoke grant</AppButton>}
+          <DialogActionButton action="cancel" onClick={close}>{dialog === "revoke" ? "Cancel" : "Close"}</DialogActionButton>
+          {dialog === "revoke" && <DialogActionButton action="destructive" onClick={revoke}>Revoke grant</DialogActionButton>}
         </DialogActions>
       </Dialog>}
     </TableCell>
@@ -342,8 +343,8 @@ function GrantForm({ token, activeContext, activeNamespace, persistenceAvailable
     </Alert>}
     </DialogContent>
     <DialogActions>
-      <AppButton onClick={cancel}>Cancel</AppButton>
-      <AppButton intent="primary" disabled={!ready} onClick={grant}>Grant access</AppButton>
+      <DialogActionButton action="cancel" onClick={cancel}>Cancel</DialogActionButton>
+      <DialogActionButton action="primary" disabled={!ready} onClick={grant}>Grant access</DialogActionButton>
     </DialogActions>
   </>;
 }

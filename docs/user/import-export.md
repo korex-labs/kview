@@ -108,6 +108,8 @@ See [Dashboard And Signals](dashboard-and-signals.md#snooze-and-ignore-until-cha
 
 ## Full Profile Backup
 
+**Reset to defaults** replaces your current local settings, including saved operator profiles. Export a full profile first if you want to restore them later. Choose **Cancel** or press Escape to keep your settings.
+
 Full profile export includes user settings, saved operator profiles, and browser
 navigation, favourites, and layout. It does not include server-owned signal
 records or Investigation Snapshots; use their transfer sections separately.

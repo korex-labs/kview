@@ -83,30 +83,26 @@ export function DialogActionButton({ action, variant, ...props }: DialogActionBu
 export type AppIconButtonProps = Omit<IconButtonProps, "title"> & {
   tooltip: React.ReactNode;
   label: string;
+  describeChild?: boolean;
   intent?: AppActionIntent;
 };
 
 export function AppIconButton({
   tooltip,
   label,
+  describeChild = false,
   intent = "neutral",
   color,
   size = "small",
   children,
   ...props
 }: AppIconButtonProps) {
-  return (
-    <Tooltip title={tooltip}>
-      <span>
-        <IconButton
-          aria-label={label}
-          size={size}
-          color={color || buttonColor(intent)}
-          {...props}
-        >
-          {children}
-        </IconButton>
-      </span>
-    </Tooltip>
+  const button = (
+    <IconButton aria-label={label} size={size} color={color || buttonColor(intent)} {...props}>
+      {children}
+    </IconButton>
   );
+  // Explanatory text belongs to the focusable control, not the disabled-button wrapper.
+  if (describeChild && !props.disabled) return <Tooltip describeChild title={tooltip}>{button}</Tooltip>;
+  return <Tooltip title={tooltip}><span>{button}</span></Tooltip>;
 }

@@ -1,6 +1,7 @@
 import DenseSelectField from "../shared/DenseSelectField";
 import { useStatisticsConsent, setStatisticsConsent } from "../../installationStatistics";
 import { overflowOnlyTabsProps } from "../../theme/tabTokens";
+import SettingsResetButton from "./SettingsResetButton";
 import SettingsAddDialog from "./shared/SettingsAddDialog";
 import CloseIcon from "@mui/icons-material/Close";
 import DataplaneCacheSettings from "./DataplaneCacheSettings";
@@ -106,7 +107,7 @@ import {
   updateContextDataplaneOverride,
   updateDataplane,
 } from "./dataplaneEdits";
-import { apiGet, apiGetWithContext, apiPost } from "../../api";
+import { apiGet, apiGetWithContext, apiPost, apiPostWithContext } from "../../api";
 import { useSettingsTransfer } from "./useSettingsTransfer";
 import SettingsImportReviewDialog from "./SettingsImportReviewDialog";
 import { parseSettingsImport, type SettingsImportDocument } from "./settingsImportReview";
@@ -1145,13 +1146,13 @@ export default function SettingsView({
 
   const resetActiveContextSignalHistory = async () => {
     if (!activeContext || signalHistoryResetBusy) return;
-    if (!window.confirm(`Reset all local signal memory for ${activeContext}? This does not change Kubernetes resources or saved investigations.`)) return;
     setSignalHistoryResetBusy(true);
     setSignalHistoryMessage(null);
     try {
-      const res = await apiPost<{ active: string; deleted: number }>(
+      const res = await apiPostWithContext<{ active: string; deleted: number }>(
         "/api/dataplane/signals/history/reset",
         token,
+        activeContext,
         {},
       );
       setSignalHistoryMessage({
@@ -2646,14 +2647,8 @@ export default function SettingsView({
                     kview retains at most 30 distinct UTC observation days per stable signal identity. Export it through Settings transfer, or reset the active context locally.
                   </Typography>
                 </Box>
-                <AppButton
-                  variant="outlined"
-                  color="warning"
-                  disabled={!activeContext || signalHistoryResetBusy}
-                  onClick={() => void resetActiveContextSignalHistory()}
-                >
-                  {signalHistoryResetBusy ? "Resetting…" : "Reset context memory"}
-                </AppButton>
+                <SettingsResetButton key={activeContext} context={activeContext} busy={signalHistoryResetBusy}
+                  onConfirm={resetActiveContextSignalHistory} />
               </Box>
               {signalHistoryMessage ? <Alert severity={signalHistoryMessage.severity}>{signalHistoryMessage.text}</Alert> : null}
             </Box>
@@ -2963,15 +2958,7 @@ export default function SettingsView({
         >
           Export full profile
         </AppButton>
-        <AppButton
-          intent="warning"
-          onClick={() => {
-            if (!window.confirm("Reset settings to defaults? This will overwrite the current settings profile.")) return;
-            resetSettings();
-          }}
-        >
-          Reset to defaults
-        </AppButton>
+        <SettingsResetButton onConfirm={resetSettings} />
       </Box>
       <Divider />
       <Typography variant="subtitle2">Import</Typography>

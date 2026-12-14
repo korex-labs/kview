@@ -22,7 +22,7 @@ import type {
   SignalExclusionRule,
   SignalExclusionSet,
 } from "../../settings";
-import { AppButton, AppIconButton } from "../shared/AppActions";
+import { AppButton, DialogActionButton, AppIconButton } from "../shared/AppActions";
 
 export type SignalExclusionsDialogProps = {
   open: boolean;
@@ -428,22 +428,22 @@ export default function SignalExclusionsDialog({
       </DialogContent>
       <DialogActions>
         {showUseInherited && scope === "context" && !inherited ? (
-          <AppButton color="inherit" onClick={() => { onUseInherited(); onClose(); }}>Use global rules</AppButton>
+          <DialogActionButton action="secondary" color="inherit" onClick={() => { onUseInherited(); onClose(); }}>Use global rules</DialogActionButton>
         ) : null}
         <Box sx={{ flex: 1 }} />
         {onPreview ? (
-          <AppButton
+          <DialogActionButton action="secondary"
             color="inherit"
             disabled={errors.length > 0 || previewBusy}
             onClick={() => void runPreview(false)}
           >
             {previewBusy ? "Previewing…" : "Preview matches"}
-          </AppButton>
+          </DialogActionButton>
         ) : null}
-        <AppButton color="inherit" onClick={onClose}>Cancel</AppButton>
-        <AppButton variant="contained" disabled={errors.length > 0 || previewBusy} onClick={() => void runPreview(true)}>
+        <DialogActionButton action="cancel" onClick={onClose}>Cancel</DialogActionButton>
+        <DialogActionButton action="primary" disabled={errors.length > 0 || previewBusy} onClick={() => void runPreview(true)}>
           Save exclusions
-        </AppButton>
+        </DialogActionButton>
       </DialogActions>
     </Dialog>
   );

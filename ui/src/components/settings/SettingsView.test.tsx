@@ -120,6 +120,37 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("Settings reset confirmation", () => {
+  it("keeps settings on Escape and focuses Cancel", async () => {
+    renderSettings();
+    fireEvent.click(screen.getByText("Import / Export"));
+    const before = loadUserSettings();
+    fireEvent.click(screen.getByText("Reset to defaults"));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    const dialog = await screen.findByRole("dialog", { name: "Reset settings to defaults?" });
+    expect(document.activeElement).toBe(within(dialog).getByText("Cancel"));
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(loadUserSettings()).toEqual(before);
+  });
+
+  it("resets only the named context after explicit confirmation", async () => {
+    renderSettings();
+    fireEvent.click(screen.getByText("Dataplane"));
+    fireEvent.click(await screen.findByText("Signals"));
+    const open = await screen.findByText("Reset context memory");
+    fireEvent.click(open);
+    const dialog = await screen.findByRole("dialog", { name: "Reset context memory?" });
+    expect(within(dialog).getByText(/kind-test/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByText("Cancel"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(apiPostWithContext).not.toHaveBeenCalled();
+    fireEvent.click(open);
+    fireEvent.click(within(screen.getByRole("dialog")).getByText("Reset context memory"));
+    expect(apiPostWithContext).toHaveBeenCalledExactlyOnceWith("/api/dataplane/signals/history/reset", "test-token", "kind-test", {});
+  });
+});
+
 describe("SettingsView dataplane edits", () => {
   it("autosaves cache age globally and resets a scoped snapshot TTL to inheritance", () => {
     const initial = defaultUserSettings();

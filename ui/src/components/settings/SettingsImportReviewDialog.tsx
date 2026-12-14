@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
 import {
   Alert, Box, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle,
-  FormControl, FormControlLabel, InputLabel, MenuItem, Select, Typography,
+  FormControlLabel, MenuItem, Typography,
 } from "@mui/material";
-import { AppButton } from "../shared/AppActions";
+import { AppButton, DialogActionButton } from "../shared/AppActions";
+import DenseSelectField from "../shared/DenseSelectField";
 import CodeBlock from "../shared/CodeBlock";
 import { settingsTransferMergeStrategies, type SettingsTransferMergeStrategy, type SettingsTransferSection } from "../../settings";
 import {
@@ -139,13 +140,10 @@ export default function SettingsImportReviewDialog(props: Props) {
           Unsupported or invalid fields are omitted and defaults may be filled in. The differences show the normalized import.
           <FormControlLabel control={<Checkbox size="small" checked={acknowledged} disabled={disabled} onChange={(_, value) => setAcknowledged(value)} />} label="I understand the normalization changes" />
         </Alert> : null}
-        {document.kind === "transfer" ? <FormControl size="small" fullWidth>
-          <InputLabel id="settings-import-strategy-label">Merge strategy</InputLabel>
-          <Select labelId="settings-import-strategy-label" label="Merge strategy" value={strategy} disabled={disabled}
-            onChange={(event) => setStrategy(event.target.value as SettingsTransferMergeStrategy)}>
-            {settingsTransferMergeStrategies.map((item) => <MenuItem key={item.id} value={item.id}>{item.label}</MenuItem>)}
-          </Select>
-        </FormControl> : null}
+        {document.kind === "transfer" ? <DenseSelectField fullWidth label="Merge strategy" value={strategy} disabled={disabled}
+          onChange={(event) => setStrategy(event.target.value as SettingsTransferMergeStrategy)}>
+          {settingsTransferMergeStrategies.map((item) => <MenuItem key={item.id} value={item.id}>{item.label}</MenuItem>)}
+        </DenseSelectField> : null}
         {rows.some((row) => remoteImportSections.has(row.id)) ? <Typography variant="caption" color="text.secondary">
           Remote differences compare the proposed records with saved values at preview time. The server revalidates records (including expiry and limits) on Apply. Writes are sequential; Cancel cannot undo completed writes.
         </Typography> : null}
@@ -166,8 +164,8 @@ export default function SettingsImportReviewDialog(props: Props) {
       </Box>
     </DialogContent>
     <DialogActions>
-      <AppButton variant="text" onClick={close}>{finished ? "Done" : "Cancel"}</AppButton>
-      <AppButton intent="primary" disabled={!canApply} onClick={apply}>{transferImportBusy ? "Importing..." : "Apply"}</AppButton>
+      <DialogActionButton action={finished ? "primary" : "cancel"} onClick={close}>{finished ? "Done" : "Cancel"}</DialogActionButton>
+      <DialogActionButton action="primary" disabled={!canApply} onClick={apply}>{transferImportBusy ? "Importing..." : "Apply"}</DialogActionButton>
     </DialogActions>
   </Dialog>;
 }

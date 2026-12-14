@@ -1,3 +1,4 @@
+import { AppButton, AppIconButton } from "../shared/AppActions";
 import DenseSelectField from "../shared/DenseSelectField";
 import React, { useEffect, useMemo, useState } from "react";
 import { overflowOnlyTabsProps } from "../../theme/tabTokens";
@@ -8,10 +9,8 @@ import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import {
   Alert,
   Box,
-  Button,
   Chip,
   Divider,
-  IconButton,
   MenuItem,
   Stack,
   Tab,
@@ -246,7 +245,7 @@ export default function KeyboardShortcutsEditor({
         />
         <Tooltip title="Remove overrides for built-in actions and restore this preset's defaults. Custom Command and Custom Action shortcuts are preserved.">
           <span>
-            <Button
+            <AppButton
               variant="outlined"
               startIcon={<RestartAltIcon />}
               onClick={resetAllBuiltIns}
@@ -254,7 +253,7 @@ export default function KeyboardShortcutsEditor({
               disabled={!hasBuiltInOverrides}
             >
               Restore preset defaults
-            </Button>
+            </AppButton>
           </span>
         </Tooltip>
       </Box>
@@ -278,14 +277,14 @@ export default function KeyboardShortcutsEditor({
       </Tabs>
 
       <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end" }}>
-        <Button onClick={() => setDraft(settings)} disabled={!dirty}>Cancel keyboard changes</Button>
-        <Button
-          variant="contained"
+        <AppButton variant="text" onClick={() => setDraft(settings)} disabled={!dirty}>Cancel keyboard changes</AppButton>
+        <AppButton
+          intent="primary"
           onClick={() => onChange(draft)}
           disabled={!dirty || errors.length > 0}
         >
           Apply keyboard changes
-        </Button>
+        </AppButton>
       </Box>
 
       {diagnostics.length > 0 && (
@@ -380,13 +379,13 @@ export default function KeyboardShortcutsEditor({
                           return (
                             <Box key={`${label}-${index}`} sx={{ display: "inline-flex", alignItems: "center" }}>
                               <Chip variant="outlined" label={label} sx={{ fontFamily: "monospace" }} />
-                              <IconButton
+                              <AppIconButton tooltip="Remove binding"
                                 size="small"
                                 onClick={() => setActionBindings(action.id, action.bindings.filter((_, bindingIndex) => bindingIndex !== index))}
-                                aria-label={`Remove binding ${label} from ${action.label}`}
+                                label={`Remove binding ${label} from ${action.label}`}
                               >
                                 <DeleteOutlineIcon fontSize="small" />
-                              </IconButton>
+                              </AppIconButton>
                             </Box>
                           );
                         })}
@@ -406,13 +405,13 @@ export default function KeyboardShortcutsEditor({
                   </Box>
 
                   <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: "wrap", alignContent: "flex-start" }}>
-                    <Button size="small" startIcon={<AddIcon />} onClick={() => openRecorder(action.id)} aria-label={`Add binding for ${action.label}`}>
+                    <AppButton variant="text" size="small" startIcon={<AddIcon />} onClick={() => openRecorder(action.id)} aria-label={`Add binding for ${action.label}`}>
                       Add
-                    </Button>
-                    <Button size="small" onClick={() => setActionBindings(action.id, [])} aria-label={`Disable ${action.label}`} disabled={disabled}>
+                    </AppButton>
+                    <AppButton variant="text" size="small" onClick={() => setActionBindings(action.id, [])} aria-label={`Disable ${action.label}`} disabled={disabled}>
                       Disable
-                    </Button>
-                    <Button
+                    </AppButton>
+                    <AppButton variant="text"
                       size="small"
                       startIcon={<RestartAltIcon />}
                       onClick={() => resetAction(action.id)}
@@ -420,7 +419,7 @@ export default function KeyboardShortcutsEditor({
                       disabled={!overridden}
                     >
                       Reset
-                    </Button>
+                    </AppButton>
                   </Stack>
                 </Box>
               );

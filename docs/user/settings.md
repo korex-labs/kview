@@ -172,7 +172,9 @@ Use **New grant** to allow a trusted local agent to read cached signal metadata.
 
 **Optional read access** lets you share hourly namespace signal counts from enabled History and direct workload and Service relationships from Resource Map independently. Both are off by default. History can include observations made before the grant.
 
-Create up to 16 active grants on the same endpoint. Optionally name each client, choose a lifetime from 15 minutes to 90 days, grant access and transfer the one-time key privately. Names and timestamps may reach the agent’s model provider. Revoke access to change scope or replace a lost key. Switching profiles does not revoke or extend access. Revoke affects only the selected grant. Stopping kview ends session grants. Select **Keep after restart** to store a token digest and scope locally until expiry or revocation; the key itself is not saved. This feature requires a numeric loopback listener.
+For multiple contexts, multiple namespaces or any **All** selection, review the scope and select **I authorize this wide access**. Changing the grant clears this confirmation.
+
+Create up to 16 active grants on the same endpoint. At the limit, wait for a grant to expire or revoke one you no longer need. Optionally name each client, choose a lifetime from 15 minutes to 90 days, grant access and transfer the one-time key privately. Names and timestamps may reach the agent’s model provider. Revoke access to change scope or replace a lost key. Switching profiles does not revoke or extend access. Revoke affects only the selected grant. Stopping kview ends session grants. Select **Keep after restart** to store a token digest and scope locally until expiry or revocation; the key itself is not saved. This feature requires a numeric loopback listener.
 
 ## Profiles
 

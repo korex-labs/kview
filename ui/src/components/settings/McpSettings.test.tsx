@@ -321,6 +321,7 @@ it("discards cancelled drafts without issuing access and disables creation at ca
   fireEvent.click(grant());
   fireEvent.click(await screen.findByText("Done"));
   expect(button("New grant").disabled).toBe(true);
+  expect(screen.getByText(/Grant limit reached/)).toBeTruthy();
   fireEvent.click(button("Revoke"));
   fireEvent.click(button("Cancel"));
   expect(api).toHaveBeenCalledTimes(2);
