@@ -2,11 +2,15 @@ package helm
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
 	"sort"
 
-	"helm.sh/helm/v3/pkg/release"
-	"helm.sh/helm/v3/pkg/storage"
-	"helm.sh/helm/v3/pkg/storage/driver"
+	helmrelease "helm.sh/helm/v4/pkg/release"
+
+	release "helm.sh/helm/v4/pkg/release/v1"
+	"helm.sh/helm/v4/pkg/storage"
+	"helm.sh/helm/v4/pkg/storage/driver"
 
 	"github.com/korex-labs/kview/v5/internal/cluster"
 	"github.com/korex-labs/kview/v5/internal/kube/dto"
@@ -15,8 +19,35 @@ import (
 func helmSecretStorage(c *cluster.Clients, namespace string) *storage.Storage {
 	d := driver.NewSecrets(c.Clientset.CoreV1().Secrets(namespace))
 	store := storage.Init(d)
-	store.Log = func(_ string, _ ...interface{}) {}
+	d.SetLogger(slog.DiscardHandler)
+	store.SetLogger(slog.DiscardHandler)
 	return store
+}
+
+// Both Helm 3 and Helm 4 Secrets use the v1 release schema.
+func releaseV1(item helmrelease.Releaser, err error) (*release.Release, error) {
+	if err != nil {
+		return nil, err
+	}
+	rel, ok := item.(*release.Release)
+	if !ok || rel == nil {
+		return nil, fmt.Errorf("unsupported Helm release %T", item)
+	}
+	return rel, nil
+}
+
+func releasesV1(items []helmrelease.Releaser, err error) ([]*release.Release, error) {
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*release.Release, len(items))
+	for i, item := range items {
+		out[i], err = releaseV1(item, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 func chartString(rel *release.Release) string {
@@ -87,7 +118,7 @@ func releaseToListDTO(rel *release.Release, namespace string) dto.HelmReleaseDTO
 func ListHelmReleases(_ context.Context, c *cluster.Clients, namespace string) ([]dto.HelmReleaseDTO, error) {
 	store := helmSecretStorage(c, namespace)
 
-	releases, err := store.ListReleases()
+	releases, err := releasesV1(store.ListReleases())
 	if err != nil {
 		return nil, err
 	}

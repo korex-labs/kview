@@ -3,14 +3,16 @@ package helm
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"math"
 	"strconv"
 	"strings"
 	"time"
 
-	"helm.sh/helm/v3/pkg/action"
-	"helm.sh/helm/v3/pkg/chart/loader"
-	"helm.sh/helm/v3/pkg/cli"
+	"helm.sh/helm/v4/pkg/action"
+	"helm.sh/helm/v4/pkg/chart/loader"
+	"helm.sh/helm/v4/pkg/cli"
+	helmkube "helm.sh/helm/v4/pkg/kube"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/discovery/cached/memory"
@@ -28,9 +30,9 @@ import (
 // helmActionConfig builds a Helm action.Configuration bound to a specific
 // context's rest.Config and namespace.
 func helmActionConfig(restCfg *rest.Config, namespace string) (*action.Configuration, error) {
-	cfg := new(action.Configuration)
+	cfg := action.NewConfiguration(action.ConfigurationSetLogger(slog.DiscardHandler))
 	getter := &staticRESTClientGetter{restConfig: restCfg, namespace: namespace}
-	if err := cfg.Init(getter, namespace, "secrets", func(_ string, _ ...interface{}) {}); err != nil {
+	if err := cfg.Init(getter, namespace, "secrets"); err != nil {
 		return nil, fmt.Errorf("helm config init: %w", err)
 	}
 	return cfg, nil
@@ -102,13 +104,22 @@ type HelmActionResult struct {
 	Details map[string]any `json:"details,omitempty"`
 }
 
+// Helm 4 requests SSA unconditionally for delete hooks. Keep v3 create semantics.
+type uninstallClient struct{ helmkube.Interface }
+
+func (c uninstallClient) Create(resources helmkube.ResourceList, opts ...helmkube.ClientCreateOption) (*helmkube.Result, error) {
+	return c.Interface.Create(resources, append(opts, helmkube.ClientCreateOptionServerSideApply(false, false))...)
+}
+
 func HelmUninstall(_ context.Context, c *cluster.Clients, req HelmUninstallRequest) (*HelmActionResult, error) {
 	cfg, err := helmActionConfig(c.RestConfig, req.Namespace)
 	if err != nil {
 		return nil, err
 	}
 
+	cfg.KubeClient = uninstallClient{cfg.KubeClient}
 	uninstall := action.NewUninstall(cfg)
+	uninstall.WaitStrategy = helmkube.HookOnlyStrategy
 	uninstall.KeepHistory = req.KeepHistory
 
 	resp, err := uninstall.Run(req.Release)
@@ -142,15 +153,23 @@ type HelmUpgradeRequest struct {
 	Force      bool   `json:"force"`
 }
 
+// Pin client-side updates even when a release was last written with SSA.
+func newHelmUpgrade(cfg *action.Configuration, req HelmUpgradeRequest) *action.Upgrade {
+	upgrade := action.NewUpgrade(cfg)
+	upgrade.ServerSideApply = "false"
+	upgrade.WaitStrategy = helmkube.HookOnlyStrategy
+	upgrade.Namespace = req.Namespace
+	upgrade.ForceReplace = req.Force
+	return upgrade
+}
+
 func HelmUpgrade(_ context.Context, c *cluster.Clients, req HelmUpgradeRequest) (*HelmActionResult, error) {
 	cfg, err := helmActionConfig(c.RestConfig, req.Namespace)
 	if err != nil {
 		return nil, err
 	}
 
-	upgrade := action.NewUpgrade(cfg)
-	upgrade.Namespace = req.Namespace
-	upgrade.Force = req.Force
+	upgrade := newHelmUpgrade(cfg, req)
 	if req.Version != "" {
 		upgrade.Version = req.Version
 	}
@@ -170,7 +189,7 @@ func HelmUpgrade(_ context.Context, c *cluster.Clients, req HelmUpgradeRequest) 
 		return nil, fmt.Errorf("load chart: %w", err)
 	}
 
-	rel, err := upgrade.Run(req.Release, ch, vals)
+	rel, err := releaseV1(upgrade.Run(req.Release, ch, vals))
 	if err != nil {
 		return nil, err
 	}
@@ -198,16 +217,23 @@ type HelmInstallRequest struct {
 	CreateNamespace bool   `json:"createNamespace"`
 }
 
+func newHelmInstall(cfg *action.Configuration, req HelmInstallRequest) *action.Install {
+	install := action.NewInstall(cfg)
+	install.ServerSideApply = false
+	install.WaitStrategy = helmkube.HookOnlyStrategy
+	install.ReleaseName = req.Release
+	install.Namespace = req.Namespace
+	install.CreateNamespace = req.CreateNamespace
+	return install
+}
+
 func HelmInstall(_ context.Context, c *cluster.Clients, req HelmInstallRequest) (*HelmActionResult, error) {
 	cfg, err := helmActionConfig(c.RestConfig, req.Namespace)
 	if err != nil {
 		return nil, err
 	}
 
-	install := action.NewInstall(cfg)
-	install.ReleaseName = req.Release
-	install.Namespace = req.Namespace
-	install.CreateNamespace = req.CreateNamespace
+	install := newHelmInstall(cfg, req)
 	if req.Version != "" {
 		install.Version = req.Version
 	}
@@ -227,7 +253,7 @@ func HelmInstall(_ context.Context, c *cluster.Clients, req HelmInstallRequest) 
 		return nil, fmt.Errorf("load chart: %w", err)
 	}
 
-	rel, err := install.Run(ch, vals)
+	rel, err := releaseV1(install.Run(ch, vals))
 	if err != nil {
 		return nil, err
 	}
@@ -251,6 +277,17 @@ type HelmReinstallRequest struct {
 	Force     bool   `json:"force"`
 }
 
+func newHelmReinstall(cfg *action.Configuration, req HelmReinstallRequest) *action.Upgrade {
+	upgrade := newHelmUpgrade(cfg, HelmUpgradeRequest{Namespace: req.Namespace, Force: req.Force})
+	upgrade.ReuseValues = true
+	upgrade.WaitStrategy = helmkube.LegacyStrategy
+	upgrade.RollbackOnFailure = true
+	upgrade.Timeout = 5 * time.Minute
+
+	upgrade.DryRunStrategy = action.DryRunClient
+	return upgrade
+}
+
 func HelmReinstall(ctx context.Context, c *cluster.Clients, req HelmReinstallRequest) (*HelmActionResult, error) {
 	cfg, err := helmActionConfig(c.RestConfig, req.Namespace)
 	if err != nil {
@@ -258,7 +295,7 @@ func HelmReinstall(ctx context.Context, c *cluster.Clients, req HelmReinstallReq
 	}
 
 	get := action.NewGet(cfg)
-	rel, err := get.Run(req.Release)
+	rel, err := releaseV1(get.Run(req.Release))
 	if err != nil {
 		return nil, err
 	}
@@ -291,17 +328,8 @@ func HelmReinstall(ctx context.Context, c *cluster.Clients, req HelmReinstallReq
 	}
 
 	// --- normal path: upgrade-based reinstall ---
-	upgrade := action.NewUpgrade(cfg)
-	upgrade.Namespace = req.Namespace
-	upgrade.ReuseValues = true
-	upgrade.ResetValues = false
-	upgrade.Force = req.Force
-	upgrade.Wait = true
-	upgrade.Atomic = true
-	upgrade.Timeout = 5 * time.Minute
-
-	upgrade.DryRun = true
-	preview, err := upgrade.Run(req.Release, rel.Chart, map[string]any{})
+	upgrade := newHelmReinstall(cfg, req)
+	preview, err := releaseV1(upgrade.Run(req.Release, rel.Chart, map[string]any{}))
 	if err != nil {
 		return nil, err
 	}
@@ -309,8 +337,8 @@ func HelmReinstall(ctx context.Context, c *cluster.Clients, req HelmReinstallReq
 		return nil, fmt.Errorf("reinstall aborted: rendered manifest is empty (would remove resources)")
 	}
 
-	upgrade.DryRun = false
-	res, err := upgrade.Run(req.Release, rel.Chart, map[string]any{})
+	upgrade.DryRunStrategy = action.DryRunNone
+	res, err := releaseV1(upgrade.Run(req.Release, rel.Chart, map[string]any{}))
 	if err != nil {
 		return nil, err
 	}
@@ -335,6 +363,17 @@ type HelmRollbackRequest struct {
 	Revision  int    `json:"revision"`
 }
 
+func newHelmRollback(cfg *action.Configuration, req HelmRollbackRequest) *action.Rollback {
+	rollback := action.NewRollback(cfg)
+	rollback.Version = req.Revision
+	rollback.DisableHooks = true
+	rollback.WaitStrategy = helmkube.LegacyStrategy
+	rollback.ServerSideApply = "false"
+	rollback.CleanupOnFail = true
+	rollback.Timeout = 5 * time.Minute
+	return rollback
+}
+
 func HelmRollback(_ context.Context, c *cluster.Clients, req HelmRollbackRequest) (*HelmActionResult, error) {
 	cfg, err := helmActionConfig(c.RestConfig, req.Namespace)
 	if err != nil {
@@ -344,12 +383,7 @@ func HelmRollback(_ context.Context, c *cluster.Clients, req HelmRollbackRequest
 		return nil, fmt.Errorf("rollback requires revision > 0")
 	}
 
-	rollback := action.NewRollback(cfg)
-	rollback.Version = req.Revision
-	rollback.DisableHooks = true
-	rollback.Wait = true
-	rollback.CleanupOnFail = true
-	rollback.Timeout = 5 * time.Minute
+	rollback := newHelmRollback(cfg, req)
 
 	if err := rollback.Run(req.Release); err != nil {
 		return nil, err

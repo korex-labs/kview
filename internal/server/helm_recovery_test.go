@@ -15,9 +15,10 @@ import (
 	"testing"
 
 	"github.com/korex-labs/kview/v5/internal/cluster"
-	"helm.sh/helm/v3/pkg/chart"
-	"helm.sh/helm/v3/pkg/release"
-	"helm.sh/helm/v3/pkg/storage/driver"
+	chart "helm.sh/helm/v4/pkg/chart/v2"
+	"helm.sh/helm/v4/pkg/release/common"
+	release "helm.sh/helm/v4/pkg/release/v1"
+	"helm.sh/helm/v4/pkg/storage/driver"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -26,7 +27,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 )
 
-func recoveryFixture(t *testing.T, revision int, status release.Status) corev1.Secret {
+func recoveryFixture(t *testing.T, revision int, status common.Status) corev1.Secret {
 	t.Helper()
 	client := fake.NewSimpleClientset()
 	store := driver.NewSecrets(client.CoreV1().Secrets("apps"))
@@ -55,24 +56,24 @@ func TestHelmRecovery(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			latest := recoveryFixture(t, 2, release.StatusPendingUpgrade)
-			prior := recoveryFixture(t, 1, release.StatusDeployed)
+			latest := recoveryFixture(t, 2, common.StatusPendingUpgrade)
+			prior := recoveryFixture(t, 1, common.StatusDeployed)
 			switch tc.name {
 			case "rollback":
-				latest = recoveryFixture(t, 2, release.StatusPendingRollback)
+				latest = recoveryFixture(t, 2, common.StatusPendingRollback)
 			case "failed":
-				latest = recoveryFixture(t, 2, release.StatusFailed)
+				latest = recoveryFixture(t, 2, common.StatusFailed)
 			case "deployed":
-				latest = recoveryFixture(t, 2, release.StatusDeployed)
+				latest = recoveryFixture(t, 2, common.StatusDeployed)
 			case "pending-install":
-				latest = recoveryFixture(t, 2, release.StatusPendingInstall)
+				latest = recoveryFixture(t, 2, common.StatusPendingInstall)
 			case "rev1":
-				latest = recoveryFixture(t, 1, release.StatusPendingUpgrade)
+				latest = recoveryFixture(t, 1, common.StatusPendingUpgrade)
 			case "bad-prior":
-				prior = recoveryFixture(t, 1, release.StatusFailed)
+				prior = recoveryFixture(t, 1, common.StatusFailed)
 			case "blocked-middle":
-				latest = recoveryFixture(t, 3, release.StatusPendingUpgrade)
-				prior = recoveryFixture(t, 2, release.StatusFailed)
+				latest = recoveryFixture(t, 3, common.StatusPendingUpgrade)
+				prior = recoveryFixture(t, 2, common.StatusFailed)
 			case "terminating":
 				now := metav1.Now()
 				latest.DeletionTimestamp = &now
@@ -144,7 +145,7 @@ func TestHelmRecovery(t *testing.T) {
 					}
 					items := []corev1.Secret{prior, latest}
 					if tc.name == "blocked-middle" {
-						items = append(items, recoveryFixture(t, 1, release.StatusDeployed))
+						items = append(items, recoveryFixture(t, 1, common.StatusDeployed))
 					}
 					if lists > 1 && tc.name == "changed-prior" {
 						items[0].ResourceVersion = "changed"
@@ -153,7 +154,7 @@ func TestHelmRecovery(t *testing.T) {
 						items = []corev1.Secret{latest}
 					}
 					if lists > 1 && tc.name == "new-revision" {
-						items = append(items, recoveryFixture(t, 3, release.StatusPendingUpgrade))
+						items = append(items, recoveryFixture(t, 3, common.StatusPendingUpgrade))
 					}
 					if lists > 1 && tc.name == "changed-latest" {
 						items[1].ResourceVersion = "new"

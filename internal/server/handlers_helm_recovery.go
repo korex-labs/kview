@@ -15,7 +15,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/korex-labs/kview/v5/internal/cluster"
-	"helm.sh/helm/v3/pkg/release"
+	"helm.sh/helm/v4/pkg/release/common"
+	release "helm.sh/helm/v4/pkg/release/v1"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -88,7 +89,7 @@ func decodeRecoverySecret(s *corev1.Secret, ns, name string) (*release.Release, 
 		return nil, invalid
 	}
 	switch rel.Info.Status {
-	case release.StatusDeployed, release.StatusSuperseded, release.StatusFailed, release.StatusUninstalled, release.StatusUninstalling, release.StatusPendingInstall, release.StatusPendingUpgrade, release.StatusPendingRollback:
+	case common.StatusDeployed, common.StatusSuperseded, common.StatusFailed, common.StatusUninstalled, common.StatusUninstalling, common.StatusPendingInstall, common.StatusPendingUpgrade, common.StatusPendingRollback:
 	default:
 		return nil, invalid
 	}
@@ -136,7 +137,7 @@ func recoveryHistory(ctx context.Context, c *cluster.Clients, ns, name string) (
 			return nil, nil, fmt.Errorf("bounded Helm description unavailable")
 		}
 		revision := helmRecoveryRevision{Revision: rel.Version, Status: rel.Info.Status.String(), Description: rel.Info.Description, SecretName: secret.Name, UID: string(secret.UID), ResourceVersion: secret.ResourceVersion}
-		usable := (rel.Info.Status == release.StatusDeployed || rel.Info.Status == release.StatusSuperseded) && rel.Chart != nil && rel.Chart.Metadata != nil && rel.Chart.Metadata.Name != "" && strings.TrimSpace(rel.Manifest) != ""
+		usable := (rel.Info.Status == common.StatusDeployed || rel.Info.Status == common.StatusSuperseded) && rel.Chart != nil && rel.Chart.Metadata != nil && rel.Chart.Metadata.Name != "" && strings.TrimSpace(rel.Manifest) != ""
 		// Keep only metadata between records; charts, values and manifests can
 		// be large and are never needed after deriving prior-history usability.
 		secret.Data, secret.StringData = nil, nil
@@ -150,7 +151,7 @@ func recoveryHistory(ctx context.Context, c *cluster.Clients, ns, name string) (
 		p.Previous = &helmRecoveryPrevious{Revision: previous.revision.Revision, Status: previous.revision.Status, SecretName: previous.secret.Name}
 	}
 	p.BlockedReason = "Only a pending upgrade or rollback with an immediately preceding usable deployed or superseded revision can be recovered; age does not prove writers have stopped."
-	if (p.Latest.Status == string(release.StatusPendingUpgrade) || p.Latest.Status == string(release.StatusPendingRollback)) && p.Latest.Revision > 1 && len(entries) > 1 && p.Latest.UID != "" && p.Latest.ResourceVersion != "" {
+	if (p.Latest.Status == string(common.StatusPendingUpgrade) || p.Latest.Status == string(common.StatusPendingRollback)) && p.Latest.Revision > 1 && len(entries) > 1 && p.Latest.UID != "" && p.Latest.ResourceVersion != "" {
 		if entries[1].usable {
 			p.Eligible = true
 			p.BlockedReason = ""
