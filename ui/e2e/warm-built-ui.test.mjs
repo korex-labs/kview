@@ -38,7 +38,7 @@ for(const [enabled,optIn,scenario='clean'] of [[true,true],[false,true],[true,fa
       for(const group of ['severity','rules','nodes','namespaces']) for(const row of trend[group]) Object.assign(row.points[0],{severityDelta:{high:1,medium:2,low:1},confirmedChanges:4});
       return trend;
     }
-    const {plane,visibility,coverage,resources,dataplane,signals,derived}=readyDashboardResponse().item;
+    const {plane,visibility,coverage,resources,dataplane}=readyDashboardResponse().item;
     if(path==='/api/dashboard/dataplane') return {active:context,item:{plane,visibility,coverage,resources,dataplane,...(scenario==='pod-metrics'?{usage:{podCpuMilli:321,podMemoryBytes:1048576,podsWithMetrics:7,namespaces:2,nodeCpuMilli:456,nodeMemoryBytes:2097152,nodesSampled:3}}:{})}};
     if(path==='/api/dashboard/signals') {
       const dto=denseSignals(context,namespace,identity);

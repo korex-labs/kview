@@ -5,6 +5,31 @@ import reactHooks from "eslint-plugin-react-hooks";
 export default tseslint.config(
   { ignores: ["dist/**", "node_modules/**", "**/*.d.ts"] },
   eslint.configs.recommended,
+  {
+    // Node helpers also contain callbacks evaluated in the page.
+    files: ["e2e/**/*.mjs"],
+    languageOptions: { globals: {
+      AbortSignal: "readonly",
+      Buffer: "readonly",
+      HTMLInputElement: "readonly",
+      Node: "readonly",
+      NodeFilter: "readonly",
+      ReadableStream: "readonly",
+      Response: "readonly",
+      URL: "readonly",
+      URLSearchParams: "readonly",
+      console: "readonly",
+      document: "readonly",
+      fetch: "readonly",
+      getComputedStyle: "readonly",
+      innerHeight: "readonly",
+      innerWidth: "readonly",
+      localStorage: "readonly",
+      process: "readonly",
+      setTimeout: "readonly",
+      structuredClone: "readonly",
+    } },
+  },
   ...tseslint.configs.recommended,
   {
     files: ["**/*.ts", "**/*.tsx"],

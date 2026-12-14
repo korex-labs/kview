@@ -354,7 +354,7 @@ export async function main(fixture, inspectFixturePanel, fixturePolicyOptIn=fals
       gatePNG(png,san,token,words,warmToken,stage); stage('route_availability'); assertAvailable(name);
       if(fixture){done.add(name);return;} // Pixels are verified in memory, never promoted.
       stage('promotion'); assert.equal(realpathSync(output),output);
-      const tmp=path.join(output,'.capture-'+randomUUID());try{writeFileSync(tmp,png,{flag:'wx',mode:0o644});renameSync(tmp,path.join(output,name+'.png'));}finally{try{unlinkSync(tmp);}catch{}} done.add(name);console.log('Promoted '+name+'.png');
+      const tmp=path.join(output,'.capture-'+randomUUID());try{writeFileSync(tmp,png,{flag:'wx',mode:0o644});renameSync(tmp,path.join(output,name+'.png'));}finally{try{unlinkSync(tmp);}catch{ /* Already moved or best-effort cleanup. */ }} done.add(name);console.log('Promoted '+name+'.png');
     }
     const tab=(label,root=page)=>root.getByRole('tab',{name:label,exact:true});
     const rows=s=>page.getByTestId('resource-list-'+s).locator('.MuiDataGrid-row[data-id]');

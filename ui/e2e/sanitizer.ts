@@ -112,20 +112,21 @@ class LiteralIndex {
   value?: string;
 
   add(key: string, value: string) {
-    let node: LiteralIndex = this;
+    let node: LiteralIndex | undefined;
     for (let i = 0; i < key.length; i++) {
-      let child = node.children.get(key[i]);
-      if (!child) node.children.set(key[i], child = new LiteralIndex());
-      node = child;
+      const children: Map<string, LiteralIndex> = (node ?? this).children;
+      node = children.get(key[i]);
+      if (!node) children.set(key[i], node = new LiteralIndex());
     }
-    node.value ??= value;
+    (node ?? this).value ??= value;
   }
 
   match(text: string, start: number) {
-    let node: LiteralIndex | undefined = this, hit;
+    let children = this.children, hit;
     for (let i = start; i < text.length; i++) {
-      node = node.children.get(text[i]);
+      const node = children.get(text[i]);
       if (!node) break;
+      children = node.children;
       if (node.value !== undefined) hit = {end: i + 1, value: node.value};
     }
     return hit;
