@@ -116,17 +116,13 @@ func (s *Server) registerWorkloadRoutes(api chi.Router) {
 
 		clients, active, err := s.clientsForRequest(ctx, r)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error(), "active": active})
+			writeErrorResponse(w, http.StatusInternalServerError, "Could not initialize the Kubernetes client for the selected context.")
 			return
 		}
 
 		det, err := pods.GetPodDetails(ctx, clients, ns, name)
 		if err != nil {
-			status := http.StatusInternalServerError
-			if apierrors.IsForbidden(err) {
-				status = http.StatusForbidden
-			}
-			writeJSON(w, status, map[string]any{"error": err.Error(), "active": active})
+			writeInspectionReadError(w, err)
 			return
 		}
 

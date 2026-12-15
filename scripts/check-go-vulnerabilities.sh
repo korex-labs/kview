@@ -5,7 +5,14 @@ root_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root_dir"
 
 govulncheck_version=${GOVULNCHECK_VERSION:-v1.6.0}
-govulncheck_bin=${GOVULNCHECK_BIN:-${root_dir}/.cache/tools/govulncheck-${govulncheck_version}/govulncheck}
+govulncheck_bin=${GOVULNCHECK_BIN:-}
+if [ -z "$govulncheck_bin" ]; then
+	# Restored CI caches may contain a scanner built with an older Go parser.
+	go_version=$(go env GOVERSION)
+	go_os=$(go env GOOS)
+	go_arch=$(go env GOARCH)
+	govulncheck_bin="$root_dir/.cache/tools/govulncheck-$govulncheck_version-$go_version-$go_os-$go_arch/govulncheck"
+fi
 allowlist_file=${GOVULNCHECK_ALLOWLIST_FILE:-scripts/govulncheck-allowlist.txt}
 output_file=$(mktemp)
 trap 'rm -f "$output_file"' EXIT HUP INT TERM
