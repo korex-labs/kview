@@ -24,7 +24,7 @@
     "e2e:screenshots:deployment": "playwright test --project=screenshots -g @screenshots-deployment"
   },
   "dependencies": {
-    "@dagrejs/dagre": "^3.1.4",
+    "@dagrejs/dagre": "^3.1.5",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
