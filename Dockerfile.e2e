@@ -1,5 +1,4 @@
-ARG TOOLCHAIN_IMAGE
-FROM ${TOOLCHAIN_IMAGE}
+# Appended to the digest-pinned Dockerfile by make e2e-image.
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends chromium \
