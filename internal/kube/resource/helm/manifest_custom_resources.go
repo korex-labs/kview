@@ -41,7 +41,7 @@ var builtInManifestKinds = map[string]struct{}{
 // stored manifests of latest Helm release revisions in a namespace.
 func ListManifestCustomResources(ctx context.Context, c *cluster.Clients, namespace string, crds []dto.CRDListItemDTO) ([]dto.CustomResourceInstanceDTO, error) {
 	store := helmSecretStorage(c, namespace)
-	releases, err := store.ListReleases()
+	releases, err := releasesV1(store.ListReleases())
 	if err != nil {
 		return nil, err
 	}

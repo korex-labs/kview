@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"helm.sh/helm/v3/pkg/release"
+	release "helm.sh/helm/v4/pkg/release/v1"
 	syaml "sigs.k8s.io/yaml"
 
 	"github.com/korex-labs/kview/v5/internal/cluster"
@@ -16,7 +16,7 @@ import (
 func GetHelmReleaseDetails(_ context.Context, c *cluster.Clients, namespace, releaseName string) (*dto.HelmReleaseDetailsDTO, error) {
 	store := helmSecretStorage(c, namespace)
 
-	history, err := store.History(releaseName)
+	history, err := releasesV1(store.History(releaseName))
 	if err != nil {
 		return nil, fmt.Errorf("helm release %q not found: %w", releaseName, err)
 	}

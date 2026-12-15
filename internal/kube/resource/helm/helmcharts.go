@@ -6,9 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"helm.sh/helm/v3/pkg/release"
-	"helm.sh/helm/v3/pkg/storage"
-	"helm.sh/helm/v3/pkg/storage/driver"
+	release "helm.sh/helm/v4/pkg/release/v1"
 
 	"github.com/korex-labs/kview/v5/internal/cluster"
 	"github.com/korex-labs/kview/v5/internal/kube/dto"
@@ -41,11 +39,9 @@ func GetHelmChartDetails(ctx context.Context, c *cluster.Clients, chartName stri
 
 func listHelmCharts(_ context.Context, c *cluster.Clients, onlyChartName string, includeManifests bool) ([]dto.HelmChartDTO, error) {
 	// Query Helm secrets across all namespaces.
-	d := driver.NewSecrets(c.Clientset.CoreV1().Secrets(""))
-	store := storage.Init(d)
-	store.Log = func(_ string, _ ...interface{}) {}
+	store := helmSecretStorage(c, "")
 
-	allReleases, err := store.ListReleases()
+	allReleases, err := releasesV1(store.ListReleases())
 	if err != nil {
 		return nil, err
 	}

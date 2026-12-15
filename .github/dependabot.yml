@@ -19,7 +19,7 @@ updates:
           - "sigs.k8s.io/structured-merge-diff/v6" # two-component path
       helm:
         patterns:
-          - "helm.sh/helm/v3"                    # full module path required; /* would not match
+          - "helm.sh/helm/v4"                    # full module path required; /* would not match
 
   - package-ecosystem: "npm"
     directory: "/ui"
