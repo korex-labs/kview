@@ -196,7 +196,9 @@ e2e-image: docker-image
 ifeq ($(DOCKER_BUILD),0)
 	docker image inspect "$(E2E_IMAGE)" >/dev/null
 else
-	docker build --build-arg TOOLCHAIN_IMAGE="$(DOCKER_IMAGE)" -t "$(E2E_IMAGE)" - < Dockerfile.e2e
+	@set -e; recipe=$$(mktemp); trap 'rm -f "$$recipe"' EXIT; \
+	cat Dockerfile Dockerfile.e2e > "$$recipe"; \
+	docker build -t "$(E2E_IMAGE)" - < "$$recipe"
 endif
 
 e2e: e2e-image prepare-e2e-kubeconfig

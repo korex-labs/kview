@@ -11,7 +11,9 @@ it.each(["h list ", "h status shop ", "h get values -n green s", "h status s -n 
 // Marker denotes a UTF-16 cursor position before and after the edit.
 function complete(input: string, namespace?: string) {
   const cursor = input.indexOf("|");
-  const result = completeLocalCommand(input.replace("|", ""), cursor, ["pods", "po", "svc", "persistentvolumes", "persistentvolumeclaims"], [], namespace);
+  if (cursor < 0) throw new Error("Missing cursor marker");
+  const line = input.slice(0, cursor) + input.slice(cursor + 1);
+  const result = completeLocalCommand(line, cursor, ["pods", "po", "svc", "persistentvolumes", "persistentvolumeclaims"], [], namespace);
   return { text: result.line.slice(0, result.cursor) + "|" + result.line.slice(result.cursor), options: result.options };
 }
 
