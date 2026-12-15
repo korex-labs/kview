@@ -83,4 +83,33 @@ run_case allowed-unexpected fail allowed-unexpected 'GO-2026-5932' 'govulncheck:
 run_case failure-after-allowed fail failure-after-allowed 'GO-2026-5932' 'govulncheck: scanner failed with exit status 1'
 run_case failure-without-ids fail failure-without-ids 'GO-2026-5932' 'govulncheck: scanner failed with exit status 1'
 
-printf '%s\n' 'govulncheck wrapper tests: 5 passed'
+# A restored cache can contain the same scanner built with an older Go.
+# Only the matching toolchain and platform may be reused. No network installs.
+mkdir -p "$tmp_dir/scripts" "$tmp_dir/bin"
+cp "$checker" "$tmp_dir/scripts/"
+cache="$tmp_dir/.cache/tools/govulncheck-v1.6.0"
+for suffix in '' '-go1.26.0-linux-amd64' '-go1.27.0-linux-arm64' '-go1.27.0-darwin-amd64'; do
+	mkdir -p "$cache$suffix"
+	printf '%s\n' '#!/bin/sh' 'exit 1' >"$cache$suffix/govulncheck"
+	chmod +x "$cache$suffix/govulncheck"
+done
+cat >"$tmp_dir/bin/go" <<'EOF'
+#!/bin/sh
+case "$*" in
+	'env GOVERSION') echo go1.27.0 ;;
+	'env GOOS') echo linux ;;
+	'env GOARCH') echo amd64 ;;
+	*) exit 1 ;;
+esac
+EOF
+chmod +x "$tmp_dir/bin/go"
+current="$cache-go1.27.0-linux-amd64"
+mkdir -p "$current"
+cp "$self" "$current/govulncheck"
+PATH="$tmp_dir/bin:$PATH" GOVULNCHECK_BIN='' GOVULNCHECK_VERSION=v1.6.0 \
+	GOVULNCHECK_ALLOWLIST_FILE="$tmp_dir/clean.allowlist" \
+	GOVULNCHECK_TEST_SCANNER=1 GOVULNCHECK_TEST_MODE=clean \
+	sh "$tmp_dir/scripts/check-go-vulnerabilities.sh" >"$tmp_dir/cache.output"
+grep -Fq 'govulncheck: no reachable vulnerabilities' "$tmp_dir/cache.output"
+
+printf '%s\n' 'govulncheck wrapper tests: 6 passed'
