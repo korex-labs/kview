@@ -32,15 +32,30 @@ const details = {
   yaml: "apiVersion: v1\nkind: Pod\nmetadata:\n  name: api\n",
 };
 
-function Harness({ search = false }: { search?: boolean }) {
+function Harness({ search = false, token = "test" }: { search?: boolean; token?: string }) {
   return <ActiveContextProvider value="test"><UserSettingsProvider><KeyboardProvider
     settingsOpen={false} keyboardSettings={defaultKeyboardSettings()}
     onFocusGlobalSearch={vi.fn()} onSelectSection={vi.fn()} onOpenSettings={vi.fn()}
   >{search ? <DataplaneSearchDrawer token="test" item={{ cluster: "west", kind: "pods", namespace: "prod", name: "api" }} onClose={vi.fn()} />
-      : <PodDrawer open token="test" namespace="prod" podName="api" onClose={vi.fn()} />}</KeyboardProvider></UserSettingsProvider></ActiveContextProvider>;
+      : <PodDrawer open token={token} namespace="prod" podName="api" onClose={vi.fn()} />}</KeyboardProvider></UserSettingsProvider></ActiveContextProvider>;
 }
 
 afterEach(() => { cleanup(); localStorage.clear(); vi.clearAllMocks(); vi.unstubAllGlobals(); setApiDefaultContext(""); });
+
+it("retries failed Pod details in place using the drawer context", async () => {
+  vi.mocked(apiGet).mockRejectedValueOnce(Object.assign(new Error("Service Unavailable"), { status: 503 }))
+    .mockResolvedValueOnce({ active: "test", item: details });
+  vi.mocked(apiGetWithContext).mockResolvedValue({ active: "test", items: [] });
+  render(<Harness token="retry-test" />);
+  expect(await screen.findByText(/HTTP 503.*Service Unavailable/)).toBeTruthy();
+  expect(apiGet).toHaveBeenCalledTimes(1);
+  setApiDefaultContext("other");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await screen.findByRole("tab", { name: "Overview" });
+  expect(screen.queryByText(/Service Unavailable/)).toBeNull();
+  expect(apiGet).toHaveBeenCalledTimes(2);
+  expect(apiGet).toHaveBeenLastCalledWith("/api/namespaces/prod/pods/api", "retry-test", expect.objectContaining({ headers: { "X-Kview-Context": "test" } }));
+});
 
 it("automatically matches loaded Pod labels on Overview without another Pod read", async () => {
   vi.mocked(apiGet).mockResolvedValue({ active: "test", item: details });
