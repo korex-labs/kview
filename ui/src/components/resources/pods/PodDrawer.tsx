@@ -418,7 +418,7 @@ function PodDrawerContent(props: PodDrawerProps) {
   const [detailContext, setDetailContext] = useState("");
   const [details, setDetails] = useState<PodDetails | null>(null);
   const [detailSignals, setDetailSignals] = useState<DashboardSignalItem[]>([]);
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState<ApiError | null>(null);
   const objectTabActions = useMemo(() => !loading && !err ? [
     { id: "drawer.tab.metadata", label: "Object details", run: () => setTab(6) },
     { id: "drawer.tab.yaml", label: "Object YAML", run: () => setTab(7) },
@@ -710,7 +710,7 @@ function PodDrawerContent(props: PodDrawerProps) {
     setPortForwardDialogOpen(false);
     const controller = new AbortController();
     let cancelled = false;
-    setErr("");
+    setErr(null);
     setDetails(null);
     setDetailSignals([]);
     setSelected([]);
@@ -786,10 +786,10 @@ function PodDrawerContent(props: PodDrawerProps) {
       setEnvShowRefsByContainer({});
       setEnvPrettyByContainer({});
     })()
-      .catch((e) => { if (!cancelled) setErr(String(e)); })
+      .catch((e) => { if (!cancelled) setErr(toApiError(e)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; controller.abort(); };
-  }, [activeContext, props.initialTab, props.open, name, ns, props.token, retryNonce, detailRefreshNonce, offline, stopLogs, requestKey]);
+  }, [activeContext, props.initialTab, props.open, name, ns, props.token, retryNonce, detailRefreshNonce, offline, stopLogs, setSelected, requestKey]);
 
   // Snapshot-level per-resource signals from the dataplane cache
   // (pod_restarts, pod_oomkilled, etc.). Detail-level signals
@@ -1330,7 +1330,10 @@ function PodDrawerContent(props: PodDrawerProps) {
             <CircularProgress />
           </Box>
         ) : err ? (
-          <ErrorState message={err} />
+          <Box role="alert" sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+            <ErrorState status={err.status} message={`Could not load Pod details${err.status ? ` (HTTP ${err.status})` : ""}: ${err.message}`} />
+            <AppButton disabled={offline} onClick={() => setDetailRefreshNonce(value => value + 1)}>Retry</AppButton>
+          </Box>
         ) : (
           <>
             <Tabs value={tab === 7 ? 6 : tab} onChange={(_, v) => setTab(v)}>
