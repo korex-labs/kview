@@ -6,42 +6,41 @@ repository.
 
 ## Recent Highlights
 
-- **v5.20.0 (2026-12-04):** Inspect **Storage Classes**, **Volume Attachments**,
-  and **Pod Disruption Budgets**. Follow Pod-to-PVC-to-PV links, check volume
-  attachments on demand, and open budgets matching a Pod's labels.
-- Service **Endpoints** now shows backend addresses and ports, readiness,
-  serving, and termination conditions, with links to reported Nodes and Pods.
-  Unknown or partial coverage stays distinct from a complete, empty result.
-- Inspect **API Services** and validating or mutating webhook configurations
-  under **Extensions**. Follow a Pod's **Priority Class** or an Ingress's explicit
-  **Ingress Class** link. These read-only views require Kubernetes permissions;
-  webhook inspection does not contact or test destinations.
-- Select up to 50 objects in supported lists and use **Actions** to review and
-  confirm bulk operations. Supported workloads offer restart or scale, CronJobs
-  offer suspend or resume, and many lists offer delete. Identity checks guard
-  against replaced objects, with results shown per object.
-- **Dashboard → History** separates chart **Type** from **Filter**, adds severity
-  change bars and multi-tag Node and Namespace selection, and keeps series colors
-  distinct and stable. Period-aware **Detail** includes 15-minute observations
-  retained for the last day; missing observations remain gaps.
-- Activate a History legend label to **View current signals** or inspect a
-  related Node or Namespace. Signal results describe the current view, not the
-  historical interval shown in the chart.
-- **Settings → Dataplane → History** now uses one off-by-default **Record signal
-  history** switch, preserving existing consent during upgrade. Choose 30- or
-  90-day retention and **Retained size (MiB)**, defaulting to 256 MiB per context.
-  Older hours expire when either limit is reached; disabling recording preserves
-  stored data but hides graphs until re-enabled.
-- Dashboard totals and signals appear progressively while saved cache data loads,
-  with partial coverage marked. Compact, searchable signal filters show contextual
-  counts, and verification times show the latest known evidence.
-- Scaling and endpoint warnings require stronger evidence, and Ingress routes
-  sharing an affected backend are grouped together. Reaching an HPA's maximum
-  replica count alone no longer implies a scaling issue.
-- CronJobs show **Schedule overdue** when cached evidence suggests an active Job
-  overlaps a later scheduled time, with timing details and verified resource-map
-  links. Job **Failed attempts** counts failed Pods without incorrectly treating
-  a still-running Job as terminally failed.
+- **v5.21.0 (2026-12-15):** Open **Local terminals → New Terminal** for supported
+  read-only kubectl and Helm commands. Sessions keep their original context and
+  namespace, with completion, command history and formatted JSON/YAML output.
+  Inspect resources, follow logs and observe rollouts without a host shell.
+- **Settings → Integrations → MCP** lets you grant trusted local agents read-only
+  access to cached signals with per-context namespace scopes, expiry and
+  revocation. Persistence across restarts is optional. History counts and
+  Resource Map relationships each require separate, off-by-default access.
+- Watch up to eight Pod containers together with colored container prefixes.
+  Adding or removing one keeps other streams intact. Log filters highlight hits;
+  **Match context** shows up to three buffered lines before and after each match.
+- Use **Download logs…** to export selected containers and current, previous or
+  both instances within line and time limits. Get text for one source or a ZIP
+  for multiple sources without interrupting live logs. Partial archives identify
+  omitted sources in `errors.txt`; byte limits still apply.
+- **Dashboard → History** shows additions and removals separately, distinguishing
+  first-seen discoveries and reclassified signals. **Expand chart** keeps data
+  and selections intact, and returning to History reuses charts after checking
+  recording policy. Missing evidence remains distinct from zero activity.
+- Signal explanations are more compact and include failing rollout Pods.
+  **Priority / source → All** pages through matching signals without a priority
+  or recency cap; namespace search reaches beyond the current page.
+- **Maximize activity panel** expands your workspace without restarting sessions.
+  Pod actions retain their originating context, with improved terminal cleanup,
+  session refresh and Job debugging recovery.
+- Open **Cluster details** to inspect context information and a credential-free
+  kubeconfig template. If an explicitly chosen forwarding port is busy, select
+  **Use a free port** to retry.
+- Settings cards support title-based reordering and clearer add/edit flows;
+  resets require confirmation and pending History edits survive tab changes.
+  Namespace favourites update without a list reload. Seasonal header logos are
+  on by default and can be disabled in **Appearance**.
+- Resource lists distinguish filtered results from unavailable data, and Pod
+  detail errors offer in-place retry. Helm management and recovery use Helm 4,
+  with more reliable local release inspection in large namespaces.
 
 ## Full History
 

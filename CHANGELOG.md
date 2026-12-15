@@ -3,6 +3,74 @@
 Release notes for kview are kept in this file. The format is newest first, with
 each release summarizing user-facing changes from the previous tag.
 
+## v5.21.0 - 2026-12-15
+
+- Added read-only local terminals for supported kubectl and Helm inspection,
+  bound to their original context and namespace. Explore resources, follow Pod
+  or Deployment logs, inspect rollouts, and use bounded waits, command history,
+  completion, and structured JSON/YAML output without a host shell.
+- Added opt-in local MCP access for trusted agents to read cached signals and
+  namespace inventory. Grants have per-context namespace scopes, expiry and
+  revocation, with optional persistence across restarts. History counts and
+  Resource Map relationships require separate, off-by-default read access;
+  these tools do not trigger Kubernetes reads or cluster mutations.
+- Added multi-container Pod logs with colored container prefixes and independent
+  streams for up to eight regular, init or ephemeral containers. Filter hits
+  are highlighted, and **Match context** shows nearby buffered lines without
+  reconnecting. Improved JSON contrast and handling of live log bursts.
+- Added **Download logs…** for selected containers and current, previous or both
+  instances, with line and time limits. Single sources download as text and
+  multiple sources as ZIP archives, with errors listed for omitted sources.
+  Exports leave the live viewer running, enforce raw-byte limits and reject
+  detected container restarts or invalid time intervals.
+- Expanded **Dashboard → History** with directional additions and removals,
+  distinct first-seen and reclassified changes, and expandable charts that keep
+  their data and selections. Returning to History reuses charts after checking
+  recording policy. Fixed period-change identities, historical time boundaries,
+  and stale series under blocked filters; pending charts stay neutral.
+- Made signal explanations more compact and included failing rollout Pods in
+  workload evidence. **Priority / source → All** now pages through matching
+  signals without a priority or recency cap, and namespace search includes
+  matching namespaces beyond the current page. Hardened acknowledgement writes
+  and scoped History changes against concurrent or partial updates.
+- Added fullscreen Activity without restarting terminal sessions, plus clearer
+  fullscreen actions, aligned drawers and improved keyboard focus restoration.
+  Pod actions remain bound to their originating context; terminal cleanup and
+  session refresh discard obsolete connections and results. Job debugging now
+  guards stops by object identity, cleans up failed starts and bounds output
+  while preserving final status.
+- Added **Cluster details** with context information and a credential-free
+  kubeconfig template. Port forwarding now offers **Use a free port** after an
+  explicitly chosen local port conflicts, leaving the retry under user control.
+- Streamlined Settings editing with title-based card reordering, explicit add
+  dialogs and confirmed resets. Pending History edits survive tab changes, and
+  namespace favourites update without reloading the list. Added seasonal header
+  logos and occasion tooltips, enabled by default with an Appearance opt-out.
+- Clarified filtered, empty and unavailable list states, Dashboard search and
+  History feedback, and drawer recovery actions. Pod details preserve error
+  status and offer in-place retry; Secret and ConfigMap key views preserve raw
+  values. Unified shared action controls and restored search focus after clearing
+  Event and Signal filters.
+- Migrated Helm release management and recovery to Helm 4.3.3. Local Helm
+  inspection now pages through metadata in large namespaces, bounds storage
+  reads and rejects incomplete release output. Cluster clients use one
+  configuration generation per operation, and dataplane scheduling reclaims
+  cancelled work without sharing runner slots incorrectly.
+- Refreshed Kubernetes, Go and UI dependencies and pinned CI actions, with
+  Go 1.27.5 and Node.js 26.15.0 build toolchains. Builds verify command-catalog
+  parity and fresh UI assets before embedding; browser-test settings are isolated
+  from normal builds, and vulnerability-scan caches track Go version and platform.
+  Release-note tooling accepts an optional local Codex model catalog.
+- Expanded regression coverage for context and session ownership, logs, History,
+  Secrets, cache rollback, launcher modes and offline MCP/API contracts. CI adds
+  bounded affected Go and mounted UI tests after baseline checks, with offline
+  Node checks separated from browser capture workflows. Hardened read-only
+  screenshot capture and identity sanitization.
+- Refreshed resource, Signals and History screenshots and in-app Help, documented
+  local API contracts with OpenAPI route coverage checks, and reorganized the
+  README around operator workflows. Consolidated contributor guidance, clarified
+  read ownership and terminal lifetimes, and retired the public roadmap.
+
 ## v5.20.0 - 2026-12-04
 
 - Expanded resource inspection with read-only Storage Classes, Volume Attachments,
