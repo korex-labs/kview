@@ -20,7 +20,7 @@ require (
 	k8s.io/client-go v0.37.4
 	k8s.io/kubectl v0.37.4
 	k8s.io/metrics v0.37.4
-	k8s.io/streaming v0.37.4
+	k8s.io/streaming v0.38.0
 	sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730
 	sigs.k8s.io/yaml v1.6.0
 )
